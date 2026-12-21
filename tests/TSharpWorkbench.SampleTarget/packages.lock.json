@@ -5,14 +5,14 @@
       "tsharpworkbench.testing": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[1.2.0, )"
+          "TSharpVision": "[1.5.0, )"
         }
       },
       "TSharpVision": {
         "type": "CentralTransitive",
-        "requested": "[1.2.0, )",
-        "resolved": "1.2.0",
-        "contentHash": "4tPGhnEfMOk4LOHMYbKe1s/ZXEqvbJD207u3yXe00/p/9vyXI0Yd4KsO++wYz3x+P0Zk3zUId6m8DbD3abwzRw=="
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "ON+3/kpFEqCSgSUOffaS0pm2jXdtJ44Ns0CNLuxvNHI1CZ56NIIGkMAKJQFGCo9nfrMP/PG/1y76MgUV0TxOpA=="
       }
     }
   }

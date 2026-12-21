@@ -14,18 +14,18 @@
       },
       "TSharpVision.Drivers.Console": {
         "type": "Direct",
-        "requested": "[1.2.0, )",
-        "resolved": "1.2.0",
-        "contentHash": "Yn9RfeoAPhbTGisuUXzw7feIjIWKqjmBLuloaMrBpAvgccTsReAFJPbe7x9bZYMhOD5kh6+EyiKL73l4yJYbjA==",
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "BeyQNXQRSMj7Zxa99yCi5MaRG+pVojg5iOMnKUOnHIqivBxhBmT+Nsl0FJbB3Rxvwp6W+ZUM0yCjXPg6/tmfWw==",
         "dependencies": {
-          "TSharpVision": "1.2.0"
+          "TSharpVision": "1.5.0"
         }
       },
       "TSharpVision.Drivers.SDL": {
         "type": "Direct",
-        "requested": "[1.2.0, )",
-        "resolved": "1.2.0",
-        "contentHash": "L5BhsROHfUfJwycvn1Z6wZ/mb73DGIS/1mv8/spvvdHJ9q1aOAi8aBzMstD10wMFR8j6e4Ttl3df2AMY4ew/WA==",
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "KN28dUbXwjZZsk1SabXP+fF8MQFda+XTX9ReR+or5MtNBM0MmRRxaJyHy9yBuogJV4X+2Qfr14Q+9Eo/eR65vA==",
         "dependencies": {
           "SDL3-CS": "3.4.10.2",
           "SDL3-CS.Linux": "3.4.10.2",
@@ -37,7 +37,7 @@
           "SDL3-CS.Windows": "3.4.10.2",
           "SDL3-CS.Windows.Shadercross": "3.0.0.2",
           "SDL3-CS.Windows.TTF": "3.2.2.2",
-          "TSharpVision": "1.2.0"
+          "TSharpVision": "1.5.0"
         }
       },
       "xunit": {
@@ -174,23 +174,23 @@
       "tsharpworkbench.proxy": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[1.2.0, )",
-          "TSharpVision.Drivers.Console": "[1.2.0, )",
-          "TSharpVision.Drivers.SDL": "[1.2.0, )",
-          "TSharpWorkbench.Testing": "[1.0.0, )"
+          "TSharpVision": "[1.5.0, )",
+          "TSharpVision.Drivers.Console": "[1.5.0, )",
+          "TSharpVision.Drivers.SDL": "[1.5.0, )",
+          "TSharpWorkbench.Testing": "[1.2.0-preview.1, )"
         }
       },
       "tsharpworkbench.testing": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[1.2.0, )"
+          "TSharpVision": "[1.5.0, )"
         }
       },
       "TSharpVision": {
         "type": "CentralTransitive",
-        "requested": "[1.2.0, )",
-        "resolved": "1.2.0",
-        "contentHash": "4tPGhnEfMOk4LOHMYbKe1s/ZXEqvbJD207u3yXe00/p/9vyXI0Yd4KsO++wYz3x+P0Zk3zUId6m8DbD3abwzRw=="
+        "requested": "[1.5.0, )",
+        "resolved": "1.5.0",
+        "contentHash": "ON+3/kpFEqCSgSUOffaS0pm2jXdtJ44Ns0CNLuxvNHI1CZ56NIIGkMAKJQFGCo9nfrMP/PG/1y76MgUV0TxOpA=="
       }
     }
   }
