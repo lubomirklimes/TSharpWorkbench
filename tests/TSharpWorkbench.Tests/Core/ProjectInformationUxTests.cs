@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.Json;
 using TSharpVision.Constants;
+using TSharpWorkbench.Storage;
 using TSharpWorkbench.Testing;
 using TSharpWorkbench.Tests.Infrastructure;
 using Xunit;
@@ -20,13 +21,12 @@ public sealed class ProjectInformationUxTests
 
     // ── logical captures (before / after) ────────────────────────────────────────────
 
-    [Theory]
+    [OnRequestTheory("TSWB_PROJECT_INFORMATION_CAPTURE", "a directory for the captures")]
     [InlineData(120, 36)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     public async Task Captures(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("TSWB_PROJECT_INFORMATION_CAPTURE") is not { Length: > 0 }) return;
         string root = Temp(), home = Path.Combine(root, "home");
         try
         {
@@ -56,6 +56,7 @@ public sealed class ProjectInformationUxTests
             {
                 await Wait(bridge, () => app.Start);
                 await Capture(bridge, "start-page-many");
+                Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 Send(WorkbenchApp.About); await Wait(bridge, () => Modal(app, "About TSharpWorkbench"));
                 await Capture(bridge, "about"); Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "About TSharpWorkbench") is null);
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(sample), sample));
@@ -96,7 +97,7 @@ public sealed class ProjectInformationUxTests
         {
             WorkbenchPreferences.Update(Path.Combine(root, "settings.json"), p =>
             {
-                for (int i = 1; i <= recents; i++) p = p.WithRecent(SaveProject(Path.Combine(root, "projects"), $"P{i}.twproj", new WorkbenchProject { Name = $"Project {i}", Target = Target, OutputRoot = Path.Combine(root, "runs-" + i) }));
+                for (int i = 1; i <= recents; i++) p = p.WithRecent(SaveNative(root, $"P{i}.tsw", new WorkbenchProject { Name = $"Project {i}", Target = Target, OutputRoot = Path.Combine(root, "runs-" + i) }));
                 return p;
             });
             await Drive(width, height, root, home, async (app, bridge) =>
@@ -124,7 +125,7 @@ public sealed class ProjectInformationUxTests
                     if (height >= 25) { Assert.Equal(WorkbenchStartWindow.Gap + 1, heading - version); Assert.True(string.IsNullOrWhiteSpace(Inner(1)), "top margin row"); }
                     // The list (name and path, scroll bar), then the three buttons; the window fits the desktop.
                     Assert.Equal(heading + 1, start.Recent.origin.y);
-                    Assert.Contains(rows, r => r.Contains("Project 1") && r.Contains("P1.twproj"));
+                    Assert.Contains(rows, r => r.Contains(" P1 ") && r.Contains("P1.tsw"));
                     Assert.Contains(Children(start), v => v is TScrollBar);
                     var buttons = Children(start).OfType<TButton>().OrderBy(b => b.origin.x).ToArray();
                     Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project..."], buttons.Select(b => b.Title).ToArray());
@@ -164,7 +165,7 @@ public sealed class ProjectInformationUxTests
                     Assert.Null(Modal(app, WorkbenchProjectInfoDialog.DialogTitle));
                     Assert.Contains(app.Notifications.History, n => n.Level == NoticeLevel.Warning && n.Message.StartsWith("No project is open"));
                 });
-                // With a project: F3 is exactly Project > Information...; repeated presses never stack a second dialog.
+                // With a project: F3 is exactly Project > Properties...; repeated presses never stack a second dialog.
                 string project = SaveProject(Path.Combine(root, "p"), "f3.twproj", new WorkbenchProject { Name = "F3 sample", Target = Target, OutputRoot = Path.Combine(root, "runs-f3") });
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
@@ -181,9 +182,9 @@ public sealed class ProjectInformationUxTests
                 });
                 await CaptureAs(bridge, "f3-project-info");
                 Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
-                // Menu parity: the same command, F3 printed on Project > Information...
+                // Menu parity: the same command, F3 printed on Project > Properties...
                 Press(Keys.kbAltP); await Until(bridge, () => MenuOpen(app));
-                Press((ushort)'i'); await Wait(bridge, () => Modal(app, WorkbenchProjectInfoDialog.DialogTitle));
+                Press((ushort)'p'); await Wait(bridge, () => Modal(app, WorkbenchProjectInfoDialog.DialogTitle));
                 Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
                 // Inside an application-modal dialog F3 does nothing (Project Properties stays on top, nothing stacks).
                 Press(Keys.kbF4);
@@ -204,7 +205,7 @@ public sealed class ProjectInformationUxTests
     }
 
     [Fact]
-    public void ProjectMenuIsGroupedWithF3AndF4AndTheTargetActions()
+    public void ProjectAndSettingsMenusAreGroupedWithF3AndF4AndTheTargetActions()
     {
         using var driver = new DriverScope(120, 36);
         string root = Temp();
@@ -212,13 +213,19 @@ public sealed class ProjectInformationUxTests
         {
             using var app = new WorkbenchApp(Target, Path.Combine(root, "runs"), new(Target, Path.Combine(root, "runs"), null, "80x25") { StoragePath = Path.Combine(root, "settings.json") });
             var project = Items(app.MenuBar!.Menu!.Items).Single(i => i.Name == "~P~roject").SubMenu!;
-            string[] shape = Items(project.Items).Select(i => i.Name is null ? "-" : i.Name + (i.Param is { Length: > 0 } p ? " " + p : "")).ToArray();
-            Assert.Equal(["~N~ew project... Ctrl+N", "~O~pen project... Ctrl+O", "~S~ave Ctrl+S", "Save ~a~s...", "~C~lose project", "-",
-                "~I~nformation... F3", "~P~roperties... F4", "-",
-                "Target ~d~iagnostics...", "P~r~epare a copy...", "~F~ix original target...", "-", "E~x~it Alt+X"], shape);
-            Assert.Equal(WorkbenchDialog.ProjectInfo, Items(project.Items).Single(i => i.Name == "~I~nformation...").Command);
-            var letters = Items(project.Items).Where(i => i.Name is not null).Select(i => char.ToLowerInvariant(i.Name![i.Name.IndexOf('~') + 1])).ToArray();
-            Assert.Equal(letters.Length, letters.Distinct().Count());
+            var settings = Items(app.MenuBar!.Menu!.Items).Single(i => i.Name == "Settin~g~s").SubMenu!;
+            static string[] Shape(TMenu menu) => Items(menu.Items).Select(i => i.Name is null ? "-" : i.Name + (i.Param is { Length: > 0 } p ? " " + p : "")).ToArray();
+            Assert.Equal(["~N~ew... Ctrl+N", "~O~pen... Ctrl+O", "~S~ave Ctrl+S", "Save ~A~s...", "~C~lose", "-",
+                "~P~roperties... F3", "-", "E~x~it Alt+X"], Shape(project));
+            Assert.Equal(["~P~roject... F4", "~E~nvironments...", "-",
+                "Target ~D~iagnostics...", "Prepare Target ~C~opy...", "~F~ix Original Target..."], Shape(settings));
+            Assert.Equal(WorkbenchDialog.ProjectInfo, Items(project.Items).Single(i => i.Name == "~P~roperties...").Command);
+            Assert.Equal(WorkbenchDialog.Advanced, Items(settings.Items).Single(i => i.Name == "~P~roject...").Command);
+            foreach (var menu in new[] { project, settings })
+            {
+                var letters = Items(menu.Items).Where(i => i.Name is not null).Select(i => char.ToLowerInvariant(i.Name![i.Name.IndexOf('~') + 1])).ToArray();
+                Assert.Equal(letters.Length, letters.Distinct().Count());
+            }
         }
         finally { Delete(root); }
     }
@@ -236,7 +243,7 @@ public sealed class ProjectInformationUxTests
             {
                 var main = await Loaded(app, bridge, 16);
                 await bridge.Invoke(() => app.Notifications.Clear()); await Settle(bridge);
-                string all = " F1 Help  F2 Refresh  F3 Info  F4 Properties  F5 Run  F6 Results  F10 Menu  Space Mark  Ins Mark next";
+                string all = " F1 Help  F2 Refresh  F3 Project  F4 Properties  F5 Run  F6 Results  F10 Menu  Space Mark  Ins Mark next";
                 await bridge.Invoke(() => Assert.StartsWith(all, Rows()[^1]));
                 await CaptureAs(bridge, "workspace-status");
                 // With a warning the notice keeps its room; trailing keys are hidden first, the F-keys stay in order.
@@ -245,7 +252,7 @@ public sealed class ProjectInformationUxTests
                 await bridge.Invoke(() =>
                 {
                     string status = Rows()[^1];
-                    Assert.StartsWith(" F1 Help  F2 Refresh  F3 Info  F4 Properties  F5 Run  F6 Results  F10 Menu", status);
+                    Assert.StartsWith(" F1 Help  F2 Refresh  F3 Project  F4 Properties  F5 Run  F6 Results  F10 Menu", status);
                     Assert.Contains("Target not ready", status);
                     if (width < 140) Assert.DoesNotContain("Ins Mark next", status);
                 });
@@ -308,10 +315,9 @@ public sealed class ProjectInformationUxTests
         Assert.Equal("Version " + WorkbenchHelp.WorkbenchVersion, WorkbenchHelp.About()[2]);
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public void PrepareACopyAlwaysDeploysSdlAndOffersOnlyTheConsoleOption()
     {
-        if (TvDemoDeploymentUxTests.Payload() is null || FixIssuesTests.Original() is null) return;
         using var driver = new DriverScope(140, 40);
         string root = Temp();
         try
@@ -327,10 +333,10 @@ public sealed class ProjectInformationUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task PrepareTargetWindowShowsNoSdlOption()
     {
-        if (TvDemoDeploymentUxTests.Payload() is not { } payload || FixIssuesTests.Original() is not { } exe) return;
+        string payload = TvDemoDeploymentUxTests.Payload()!, exe = FixIssuesTests.Original()!;
         string root = Temp(), home = Path.Combine(root, "home");
         try
         {
@@ -339,6 +345,7 @@ public sealed class ProjectInformationUxTests
             string project = SaveProject(Path.Combine(root, "p"), "ordinary.twproj", new WorkbenchProject { Name = "Ordinary", Target = exe, OutputRoot = Path.Combine(root, "runs-o") });
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
+                await Wait(bridge, () => app.Start); Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.ProjectPath == project ? p : null, 60);
                 Send(WorkbenchDialog.PrepareTargetCommand);
@@ -366,6 +373,19 @@ public sealed class ProjectInformationUxTests
 
     internal static string SaveProject(string folder, string name, WorkbenchProject project)
     { Directory.CreateDirectory(folder); string path = Path.Combine(folder, name); project.Save(path); return path; }
+    // A native project (.tsw), the only kind the Start Page lists. Its workspace stays below the test's root.
+    internal static string SaveNative(string root, string name, WorkbenchProject project)
+    {
+        string path = Path.Combine(root, "projects", name); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        string? previous = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot ??= Path.Combine(root, "work");
+        try
+        {
+            using var native = NativeProject.Create(path, project.Name);
+            native.Store(project); native.Session.Close(CloseChoice.Save);
+            return path;
+        }
+        finally { NativeProject.WorkspaceRoot = previous; }
+    }
     internal static string Temp() => Path.Combine(Path.GetTempPath(), "uxc2-" + Guid.NewGuid().ToString("N")[..10]);
     internal static void Delete(string root)
     {
@@ -416,9 +436,9 @@ public sealed class ProjectInformationUxTests
     internal static async Task Drive(int width, int height, string root, string home, Func<WorkbenchApp, Bridge, Task> body, bool showStart = false, string? target = null)
     {
         Directory.CreateDirectory(root);
-        string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home;
+        string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home; string? previousWork = NativeProject.WorkspaceRoot;
         target ??= Target;
-        ProjectLocation.Home = home;
+        ProjectLocation.Home = home; NativeProject.WorkspaceRoot ??= Path.Combine(root, "work");
         try
         {
             using var driver = new DriverScope((ushort)width, (ushort)height);
@@ -447,7 +467,7 @@ public sealed class ProjectInformationUxTests
             Assert.True(worker.Wait(TimeSpan.FromSeconds(240)), "Worker did not stop.");
             Assert.Null(failure);
         }
-        finally { ProjectLocation.Home = previousHome; }
+        finally { ProjectLocation.Home = previousHome; NativeProject.WorkspaceRoot = previousWork; }
     }
     internal static async Task<WorkbenchDialog> Loaded(WorkbenchApp app, Bridge bridge, int count) =>
         await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= count ? p : null, 60);

@@ -34,13 +34,6 @@ public sealed class TvDemoDeploymentUxTests
             if (candidate is { Length: > 0 } && File.Exists(candidate)) return Path.GetFullPath(candidate);
         return null;
     }
-    // As TargetDiagnosticsUxTests: without the payload or the original deployment these tests return (the report names the environment).
-    private static bool Available()
-    {
-        if (Payload() is null || Original() is null) return false;
-        Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, Payload());
-        return true;
-    }
     // A disposable slim copy of the original deployment, in its own folder.
     private static string CopyOriginal(string root, string name = "app")
     {
@@ -88,10 +81,10 @@ public sealed class TvDemoDeploymentUxTests
 
     // ── A. inspection and planning ──────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public void MissingProxyIsDetectedAndThePlanDeploysTheProxyClosure()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -112,7 +105,10 @@ public sealed class TvDemoDeploymentUxTests
             Assert.Contains(plan.Entries, e => e.Action == PlanAction.Keep && e.Path == "TSharpVision.Drivers.SDL.dll");
             Assert.Contains(plan.Entries, e => e.Action == PlanAction.Provided && e.Path == "SDL3.dll");
             Assert.Equal("Compatible", plan.Components.Single(c => c.Name == "Framework").State);
-            Assert.Equal("Missing (fixable)", plan.Components.Single(c => c.Name == "Proxy and Testing").State);   // Wording
+            // Framework 2.x: the Proxy also needs TSharpVision.Graphics.dll, which the application ships and keeps.
+            Assert.Contains(plan.Entries, e => e.Action == PlanAction.Keep && e.Path == "TSharpVision.Graphics.dll");
+            var proxy = plan.Components.Single(c => c.Name == "Proxy and Testing");
+            Assert.Equal(("Partial", "2 to add, 0 to replace"), (proxy.State, proxy.Detail));
             Assert.Contains(plan.Compatibility, l => l.StartsWith("Framework: TSharpVision " + payload.FrameworkVersion + ": identical build", StringComparison.Ordinal));
             // Planning is read-only: nothing was created.
             Assert.False(Directory.Exists(Path.Combine(root, "prepared")));
@@ -122,10 +118,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task PreparedCopySucceedsLeavesTheOriginalUnchangedAndIsReady()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -171,10 +167,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task PreparedTvDemoRunsAboutAndMenuOnEveryBackendAndCleansUp()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -186,8 +182,7 @@ public sealed class TvDemoDeploymentUxTests
             // Runtime activation of the prepared copy (headless Proxy handshake), then the real scenarios on every backend.
             var verified = await new ScenarioRunner().VerifyAsync(prepared, true);
             Assert.True(verified.Proxy && verified.Cleanup);
-            string scenarios = Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios");
-            var catalog = ExternalScenarios.Merge([], [ExternalScenarios.Load(Path.Combine(scenarios, "about.scenario.json")), ExternalScenarios.Load(Path.Combine(scenarios, "menu.scenario.json"))]).ToArray();
+            var catalog = ExternalScenarios.Merge([], [ExternalScenarios.Load(Fixtures.TvDemoDocument("about.scenario.json")), ExternalScenarios.Load(Fixtures.TvDemoDocument("menu.scenario.json"))]).ToArray();
             var lines = new List<string>();
             foreach (string backend in new[] { "NullDriver", "SDLDriver", "SDLGpuDriver", "Win32ConsoleDriver" })
             {
@@ -204,10 +199,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public void IncompatibleAndUncertainFrameworksAndConflictsAreRefused()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -225,13 +220,13 @@ public sealed class TvDemoDeploymentUxTests
             // Another framework version: incompatible, never replaced, for both methods.
             string incompatible = CopyOriginal(root, "incompatible");
             string deps = Path.ChangeExtension(incompatible, ".deps.json");
-            File.WriteAllText(deps, File.ReadAllText(deps).Replace("\"TSharpVision/" + version + "\"", "\"TSharpVision/2.0.0-other\"").Replace("\"TSharpVision\": \"" + version + "\"", "\"TSharpVision\": \"2.0.0-other\""));
+            File.WriteAllText(deps, File.ReadAllText(deps).Replace("\"TSharpVision/" + version + "\"", "\"TSharpVision/3.0.0-other\"").Replace("\"TSharpVision\": \"" + version + "\"", "\"TSharpVision\": \"3.0.0-other\""));
             File.AppendAllText(Path.Combine(Path.GetDirectoryName(incompatible)!, "TSharpVision.dll"), "x");
             foreach (var strategy in new[] { PreparationStrategy.PreparedCopy, PreparationStrategy.InPlaceInstallation })
             {
                 var refused = Plan(service, incompatible, strategy);
                 Assert.Equal("Version mismatch", refused.Components.Single(c => c.Name == "Framework").State);   // Was "Incompatible"
-                Assert.Contains(refused.Problems, p => p.Contains("2.0.0-other") && p.Contains("major"));
+                Assert.Contains(refused.Problems, p => p.Contains("3.0.0-other") && p.Contains("major"));
             }
             // A conflicting native library refuses the plan (natives are never identified by version). The
             // SDL component is always deployed, so it refuses even when only the headless Proxy is asked for.
@@ -249,10 +244,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public void UnsupportedTargetsAreExplainedAndNeverPrepared()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -291,10 +286,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task ChangedSourceMissingSourceFileAndInsufficientSpaceAreRefused()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -316,10 +311,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task CancellationAndFailuresNeverPublishAndKeepThePreviousDeployment()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -357,10 +352,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task StaleAndCorruptPreparedDeploymentsAreDetected()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -405,10 +400,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task DuplicateExecutableNamesDoNotCollideAndLinksAreRefused()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -432,7 +427,7 @@ public sealed class TvDemoDeploymentUxTests
                 using var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{outside}\"") { CreateNoWindow = true, UseShellExecute = false })!;
                 mklink.WaitForExit();
             }
-            if (!Directory.Exists(link)) return; // neither a symbolic link nor a junction could be created
+            Assert.True(Directory.Exists(link), "neither a symbolic link nor a junction could be created");
             var plan = Plan(service, linked);
             Assert.Contains(plan.Problems, p => p.Contains("outside is a symbolic link or junction"));
             Assert.DoesNotContain(plan.Entries, e => e.Path.Contains("secret.txt"));
@@ -443,10 +438,10 @@ public sealed class TvDemoDeploymentUxTests
 
     // ── B. in-place installation ───────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task InPlaceInstallationAddsOnlyListedFilesAndPreservesEverythingElse()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -478,10 +473,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task InPlaceReplacementIsBackedUpAndRolledBackOnFailureAndCancellation()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -510,10 +505,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public void RollbackNeverDeletesFilesModifiedAfterInstallation()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -540,10 +535,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task InPlacePermissionFailuresAndProtectedLocationsAreReportedClearly()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -576,21 +571,21 @@ public sealed class TvDemoDeploymentUxTests
 
     // ── C. UI ───────────────────────────────────────────────────────────────────────────
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.TvDemoPackage)]
     [InlineData(120, 36)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     public async Task PrepareTargetFromTheWorkspaceUsesThePreparedCopyExplicitly(int width, int height)
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
             Directory.CreateDirectory(root);
             string exe = CopyOriginal(root);
             string original = Snapshot(Path.GetDirectoryName(exe)!).Count.ToString();
-            string about = Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json");
-            string menu = Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "menu.scenario.json");
+            string about = Fixtures.TvDemoDocument("about.scenario.json");
+            string menu = Fixtures.TvDemoDocument("menu.scenario.json");
             string projectPath = Path.Combine(root, "tvdemo.twproj");
             new WorkbenchProject { Name = "TVDemo", Target = exe, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [about, menu], SelectedIds = ["tvdemo/about"],
                 ScreenSizes = ["80x25"], ProxyBackend = "SDLDriver" }.Save(projectPath);
@@ -698,16 +693,16 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task RunConfigurationOffersPrepareAndResumesTheDraftWithoutRunning()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
             Directory.CreateDirectory(root);
             string exe = CopyOriginal(root);
-            string about = Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json");
+            string about = Fixtures.TvDemoDocument("about.scenario.json");
             string projectPath = Path.Combine(root, "tvdemo.twproj");
             new WorkbenchProject { Name = "TVDemo", Target = exe, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [about], SelectedIds = ["tvdemo/about"],
                 ScreenSizes = ["80x25"], ProxyBackend = "SDLDriver" }.Save(projectPath);
@@ -756,10 +751,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task ProgressIsResponsiveAndCancellationLeavesNothingReady()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -767,7 +762,7 @@ public sealed class TvDemoDeploymentUxTests
             string exe = CopyOriginal(root);
             string projectPath = Path.Combine(root, "tvdemo.twproj");
             new WorkbenchProject { Name = "TVDemo", Target = exe, OutputRoot = Path.Combine(root, "runs"),
-                ScenarioFiles = [Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json")] }.Save(projectPath);
+                ScenarioFiles = [Fixtures.TvDemoDocument("about.scenario.json")] }.Save(projectPath);
             using var gate = new ManualResetEventSlim(false);
             int written = 0;
             await Drive(140, 40, root, async (app, bridge) =>
@@ -813,10 +808,10 @@ public sealed class TvDemoDeploymentUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public async Task PropertiesOfferPrepareContextuallyAndCompatibilityConflictsAreShown()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -827,13 +822,13 @@ public sealed class TvDemoDeploymentUxTests
             string badDeps = Path.ChangeExtension(bad, ".deps.json");
             string deployed = TargetDiagnostics.Inspect(bad).FrameworkPackageVersion!;
             string originalDeps = File.ReadAllText(badDeps);
-            string conflictingDeps = originalDeps.Replace("\"TSharpVision/" + deployed + "\"", "\"TSharpVision/2.0.0-other\"")
-                .Replace("\"TSharpVision\": \"" + deployed + "\"", "\"TSharpVision\": \"2.0.0-other\"");
+            string conflictingDeps = originalDeps.Replace("\"TSharpVision/" + deployed + "\"", "\"TSharpVision/3.0.0-other\"")
+                .Replace("\"TSharpVision\": \"" + deployed + "\"", "\"TSharpVision\": \"3.0.0-other\"");
             Assert.NotEqual(originalDeps, conflictingDeps);
             File.WriteAllText(badDeps, conflictingDeps);
             string projectPath = Path.Combine(root, "tvdemo.twproj");
             new WorkbenchProject { Name = "TVDemo", Target = exe, OutputRoot = Path.Combine(root, "runs"), SelectedIds = ["tvdemo/about"],
-                ScenarioFiles = [Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json")] }.Save(projectPath);
+                ScenarioFiles = [Fixtures.TvDemoDocument("about.scenario.json")] }.Save(projectPath);
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(projectPath), projectPath));
@@ -857,7 +852,7 @@ public sealed class TvDemoDeploymentUxTests
                 {
                     Assert.True(conflict.PrepareButton.GetState(Views.sfDisabled));
                     Assert.Equal(PreparationVerdict.RequiresRebuild, conflict.OutcomeText);
-                    Assert.Contains("2.0.0-other", conflict.NotesText);
+                    Assert.Contains("3.0.0-other", conflict.NotesText);
                     Assert.Contains("Framework            Version mismatch", conflict.Text);
                 });
                 await Shot(bridge, "compatibility-conflict-140x40", "Prepare Target: different framework version, Prepare unavailable");

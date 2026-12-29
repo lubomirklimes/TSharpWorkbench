@@ -9,7 +9,7 @@ namespace TSharpWorkbench.Tests.Core;
 
 // External compatibility: explicit baseline identity mapping (manifest executionScenario) and fixture-aware native
 // eligibility. Core tests use synthetic screens and descriptors; the Commander tests read the Commander repository
-// read-only (TSWB_RESULTS_COMMANDER_ROOT, default C:\TurboVision\GIT\TSharpCommander) and work on scratch copies only; the
+// read-only (TSWB_RESULTS_COMMANDER_ROOT; skipped without it) and work on scratch copies only; the
 // Commander runtime test additionally needs TSWB_RESULTS_COMMANDER_TARGET (diagnostic Commander executable) and
 // TSWB_COMMANDER_PROJECT (CommanderExternal.twproj). Optional evidence: TSWB_RESULTS_EVIDENCE=<flat directory>.
 [Collection("NonParallel")]
@@ -489,7 +489,7 @@ public sealed class ExternalCompatTests
             using var json = JsonDocument.Parse(File.ReadAllBytes(f));
             return (json.RootElement.GetProperty("id").GetString()!, json.RootElement.TryGetProperty("fixture", out var x) ? x.GetString()! : "", f);
         }).ToArray();
-    internal static string CommanderRoot => Environment.GetEnvironmentVariable("TSWB_RESULTS_COMMANDER_ROOT") is { Length: > 0 } custom ? custom : @"C:\TurboVision\GIT\TSharpCommander";
+    internal static string CommanderRoot => Environment.GetEnvironmentVariable("TSWB_RESULTS_COMMANDER_ROOT") is { Length: > 0 } custom ? custom : "";
     private static void Evidence(string name, object value)
     {
         if (Environment.GetEnvironmentVariable("TSWB_RESULTS_EVIDENCE") is not { Length: > 0 } evidence) return;
@@ -508,8 +508,8 @@ public sealed class ExternalCompatTests
     {
         public CommanderFactAttribute()
         {
-            if (!File.Exists(Path.Combine(CommanderRoot, "diagnostics", "CommanderTestTarget", "VisualBaselines", "visual-baselines.json")))
-                Skip = "Commander repository not found (TSWB_RESULTS_COMMANDER_ROOT).";
+            if (CommanderRoot.Length == 0 || !File.Exists(Path.Combine(CommanderRoot, "diagnostics", "CommanderTestTarget", "VisualBaselines", "visual-baselines.json")))
+                Skip = "Set TSWB_RESULTS_COMMANDER_ROOT to a Commander repository.";
         }
     }
     public sealed class CommanderRuntimeFactAttribute : FactAttribute

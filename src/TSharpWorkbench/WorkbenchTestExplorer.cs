@@ -177,6 +177,7 @@ internal static class WorkbenchTestExplorer
             dialog.Refresh = Refresh;
             void Refresh()
             {
+                if (project.Native is null) return;   // the project was closed while a dialog of the explorer was open
                 session = project.Native!.Session;
                 scenarios = session.Scenarios.ToDictionary(s => s.Id);
                 string[] groups = ["All", .. session.Tests.Select(Organization).Distinct().Order()];

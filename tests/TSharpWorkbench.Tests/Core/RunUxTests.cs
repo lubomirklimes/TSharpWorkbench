@@ -284,8 +284,8 @@ public sealed class RunUxTests
                 await bridge.Invoke(() => { dialog.Sizes.value = 3; dialog.Sizes.DrawView(); Nudge(dialog); });
                 Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not WorkbenchRunDialog);
                 await bridge.Invoke(() => Assert.Equal(["64x20"], main.SessionRun.ScreenSizes));
-                // Ctrl+S writes the project defaults, never the session-only settings; the CLI keeps reading them.
-                await bridge.Invoke(() => Assert.True(main.SaveProject(false)));
+                // A .twproj session is saved only by its CLI document: Save refuses and the file keeps the defaults.
+                await bridge.Invoke(() => { Assert.False(main.SaveProject(false)); Assert.Contains(app.Notifications.History, n => n.Message.Contains("no native project")); });
                 Assert.Equal(["80x25"], WorkbenchProject.Load(project).ScreenSizes);
                 var stdout = new StringWriter();
                 Assert.Equal(0, await Cli.RunAsync(["run", project], stdout, new StringWriter()));
@@ -307,15 +307,14 @@ public sealed class RunUxTests
                     // Never written automatically: Ctrl+S remains the explicit save.
                 });
                 Assert.Equal(["80x25"], WorkbenchProject.Load(project).ScreenSizes);
-                await bridge.Invoke(() => Assert.True(main.SaveProject(false)));
-                Assert.Equal(["64x20"], WorkbenchProject.Load(project).ScreenSizes);
-                // Saving identical defaults does not dirty the project.
+                string[] groups = main.ChangedGroups().ToArray();
+                // Identical defaults change nothing more.
                 Press(Keys.kbF5);
                 dialog = await Wait(bridge, () => app.DeskTop!.TopView() as WorkbenchRunDialog);
                 await bridge.Invoke(() => { dialog.SaveDefaults.value = 1; dialog.SaveDefaults.DrawView(); Nudge(dialog); dialog.RunButton.Select(); });
                 Press(Keys.kbEnter);
                 await Until(bridge, () => main.Busy); await Until(bridge, () => !main.Busy, 60);
-                await bridge.Invoke(() => Assert.False(main.Dirty));
+                await bridge.Invoke(() => { Assert.Equal(["64x20"], main.CaptureProject().ScreenSizes); Assert.Equal(groups, main.ChangedGroups()); });
             });
         }
         finally { Delete(root); }
@@ -508,10 +507,13 @@ public sealed class RunUxTests
                 confirm = await Confirmation(() => Send(WorkbenchApp.OpenProject));
                 Send(Views.cmClose); await Until(bridge, () => Modal(app, WorkbenchDialog.RunningTitle) is null);
                 await bridge.Invoke(() => { Assert.True(main.Busy); Assert.Null(Modal(app, "Open project")); });
-                // Project > New with an explicit cancellation: cleanup first, then the Unsaved Changes check (Cancel default).
+                // Project > New with an explicit cancellation: cleanup first, then the file of the new project and the Unsaved Changes check (Cancel default).
                 await bridge.Invoke(() => main.TestList.Toggle(Status));
                 confirm = await Confirmation(() => Send(WorkbenchApp.NewProject));
                 await bridge.Invoke(() => Command(confirm, Views.cmYes));
+                var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"), 60);
+                await bridge.Invoke(() => { Assert.False(main.Busy); picker.fileName!.SetData(Path.Combine(root, "next.tsw")); });
+                Press(Keys.kbEnter);
                 var unsaved = await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
                 await bridge.Invoke(() =>
                 {
@@ -522,6 +524,7 @@ public sealed class RunUxTests
                 });
                 Press(Keys.kbEsc); await Until(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle) is null);
                 await bridge.Invoke(() => { Assert.Same(main, app.Project); Assert.True(main.Dirty); });
+                Assert.False(File.Exists(Path.Combine(root, "next.tsw")));
                 // Duplicate cancellation requests are refused while cleanup runs.
                 await StartRun();
                 await bridge.Invoke(() => { Send(WorkbenchDialog.CancelRun); Send(WorkbenchDialog.CancelRun); });
@@ -623,15 +626,8 @@ public sealed class RunUxTests
 
     // ── F. ordinary application (Proxy) catalog: driver/evidence availability and a real TVDemo run ───────────
 
-    // Uses the maintained TVDemo example on the source-mode deployment from scripts/prepare-tvdemo.ps1 (disposable copy,
-    // temporary runs folder). Skipped when that deployment is absent.
-    public sealed class TvDemoTheoryAttribute : TheoryAttribute
-    {
-        public TvDemoTheoryAttribute() { if (!File.Exists(TvDemoProject)) Skip = "Run scripts/prepare-tvdemo.ps1 (source mode) first."; }
-    }
-    private static string TvDemoProject => Path.Combine(RepositoryRoot(), "artifacts", "tvdemo", "current", "tvdemo.twproj");
-
-    [TvDemoTheory]
+    // A temporary copy of the TVDemo project (scripts/test-fixtures.ps1) with its own runs folder.
+    [FixtureTheory(Needs.TvDemoProject)]
     [InlineData(140, 40, true)]
     [InlineData(160, 50, false)]
     [InlineData(120, 36, false)]
@@ -641,7 +637,7 @@ public sealed class RunUxTests
         try
         {
             string runs = Path.Combine(root, "runs");
-            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(TvDemoProject) with { OutputRoot = runs });
+            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(Fixtures.TvDemoProject!) with { OutputRoot = runs });
             await Drive(width, height, root, async (app, bridge) =>
             {
                 await Loaded(app, bridge);

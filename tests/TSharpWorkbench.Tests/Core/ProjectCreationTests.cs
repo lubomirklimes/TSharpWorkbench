@@ -21,65 +21,57 @@ public sealed class ProjectCreationTests
     public async Task NewProjectIsSavedBeforeAnyRunAndReopens()
     {
         string root = Temp(), home = Path.Combine(root, "home");
-        string expected = Path.Combine(home, "MyTests", "MyTests.twproj"), runs = Path.Combine(home, "MyTests", "runs");
+        string expected = Path.Combine(home, "MyTests.tsw"), runs = Path.Combine(home, "runs");
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
             await Wait(bridge, () => app.Start);
+            // New project asks for the project file first; the suggestion is in the user's projects folder, not the current directory.
             Press(Keys.kbCtrlN);
+            var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+            await bridge.Invoke(() => { Assert.Equal(Path.Combine(home, "Untitled.tsw"), picker.fileName!.Data); Assert.False(Directory.Exists(home)); });
+            await Shot(bridge, "save-as-suggested-file");
+            await bridge.Invoke(() => picker.fileName!.SetData("")); Type(Path.Combine(home, "MyTests")); Press(Keys.kbEnter);
+            await Overview(app, bridge);
+            var main = app.Project!;
+            await bridge.Invoke(() =>
+            {
+                Assert.Equal(expected, main.ProjectPath); Assert.False(File.Exists(expected), "Nothing is written before the first Save.");
+                Assert.False(Directory.Exists(runs));
+            });
+            Press(Keys.kbF4);
             var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() =>
             {
-                Assert.True(props.ExecutableField.GetState(Views.sfFocused));
-                Assert.Equal(Path.Combine(home, "Untitled project", "runs"), props.RunsField.Data);   // provisional, not the current directory
-                Assert.StartsWith("not saved yet; Save as suggests ", props.ProjectFileText); Assert.EndsWith(Path.Combine("Untitled project", "Untitled project.twproj"), props.ProjectFileText);
-                Assert.StartsWith("Automatic", props.RunsNote);
+                Assert.Equal("MyTests", props.NameField.Data); Assert.EndsWith("MyTests.tsw", props.ProjectFileText);
+                Assert.Equal(runs, props.RunsField.Data); Assert.StartsWith("Automatic", props.RunsNote);
                 Assert.Equal("", props.StoreField.Data); Assert.StartsWith("Optional", props.StoreNote);
             });
             await Shot(bridge, "new-project-properties-empty");
-            // Alt+N, name; Alt+E, executable. The typed name is kept; the automatic Runs folder follows the name.
-            Press(Keys.kbAltN); await Settle(bridge); Type("MyTests");   // entering the field selects its value: typing replaces it
-            Press(Keys.kbAltE); await Settle(bridge); Type(Target); await Settle(bridge);
-            await bridge.Invoke(() =>
-            {
-                Assert.Equal("MyTests", props.NameField.Data); Assert.Equal(runs, props.RunsField.Data);
-                Assert.Contains(Path.Combine("MyTests", "MyTests.twproj"), props.ProjectFileText);
-            });
+            // Alt+E, executable: the name of the project is kept.
+            Press(Keys.kbAltE); await Settle(bridge); Type(Target); await Until(bridge, () => props.ExecutableField.Data == Target);
+            await bridge.Invoke(() => { Assert.Equal("MyTests", props.NameField.Data); Assert.Equal(runs, props.RunsField.Data); });
             await Shot(bridge, "new-project-before-save");
             Press(Keys.kbEnter);
             await Until(bridge, () => Modal(app, "Project Properties") is null);
-            var main = app.Project!;
-            // Ctrl+S at once: discovery may still run; Save does not wait for it and needs no run.
+            // Ctrl+S at once: discovery may still run; Save does not wait for it, needs no run and asks nothing.
             Press(Keys.kbCtrlS);
-            var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
-            await bridge.Invoke(() => Assert.Equal(expected, picker.fileName!.Data));
-            await Shot(bridge, "save-as-suggested-file");
-            Press(Keys.kbEnter);
             await Until(bridge, () => File.Exists(expected) && !main.Dirty);
             await Wait(bridge, () => main is { Busy: false } && main.TestList.Strings.Count >= 16 ? main : null, 60);
             await bridge.Invoke(() =>
             {
-                Assert.Equal(expected, main.ProjectPath); Assert.Contains("(MyTests.twproj)", main.title); Assert.DoesNotContain("not saved", main.title);
-                Assert.Contains("Output    runs", main.HeaderText);
+                Assert.Null(Modal(app, "Save project as")); Assert.False(main.Dirty);
                 Assert.False(Directory.Exists(runs), "Save never creates the runs folder; the first run does.");
-                Assert.Empty(Directory.GetDirectories(Path.GetDirectoryName(expected)!));
+                Assert.Equal([expected], Directory.GetFiles(home, "*.tsw")); Assert.Empty(Directory.GetDirectories(home));
             });
             await Shot(bridge, "new-project-after-save");
-            // Existing project: Properties shows the file and the automatic folder, no "not saved yet".
-            Press(Keys.kbAltO);
-            props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
-            await bridge.Invoke(() => { Assert.EndsWith(Path.Combine("MyTests", "MyTests.twproj"), props.ProjectFileText); Assert.DoesNotContain("not saved", props.ProjectFileText); Assert.Equal(runs, props.RunsField.Data); Assert.StartsWith("Automatic", props.RunsNote); });
-            await Shot(bridge, "new-project-reopened-properties");
-            Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Project Properties") is null);
             // Close and reopen.
             await bridge.Invoke(() => Command(app, WorkbenchApp.CloseProject));
             await Until(bridge, () => app.Project is null);
-            await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(expected), expected));
-            var reopened = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
+            var reopened = await OpenNative(app, bridge, expected);
             await bridge.Invoke(() => { Assert.False(reopened.Dirty); Assert.Equal(expected, reopened.ProjectPath); });
         }, showStart: true);
-        var project = WorkbenchProject.Load(expected);
+        var project = Read(root, expected);
         Assert.Equal("MyTests", project.Name); Assert.Equal(Target, project.Target); Assert.Equal(runs, project.OutputRoot);
-        using (var json = JsonDocument.Parse(File.ReadAllText(expected))) Assert.Equal("runs", json.RootElement.GetProperty("outputRoot").GetString());
         Assert.False(Directory.Exists(runs));
         Delete(root);
     }
@@ -88,80 +80,87 @@ public sealed class ProjectCreationTests
     [Fact]
     public async Task SaveSucceedsWhileScenariosAreLoading()
     {
-        string root = Temp(), home = Path.Combine(root, "home"), path = Path.Combine(root, "loading.twproj");
+        string root = Temp(), home = Path.Combine(root, "home");
+        string path = ProjectInformationUxTests.SaveNative(root, "loading.tsw", new WorkbenchProject { Name = "Loading", Target = Target, OutputRoot = Path.Combine(root, "runs") });
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
-            var main = await Loaded(app, bridge);
+            await Loaded(app, bridge);
+            var main = await OpenNative(app, bridge, path);
             await bridge.Invoke(() =>
             {
+                main.TestList.Toggle("sample/status/context"); Assert.True(main.Dirty);
                 Command(main, WorkbenchDialog.Load);
                 Assert.True(main.Busy);
-                Assert.True(main.SaveProject(false, path));
-                Assert.DoesNotContain(app.Notifications.History, n => n.Message.Contains("Wait for the run"));
+                Assert.True(main.SaveProject(false)); Assert.False(main.Dirty);
+                Assert.DoesNotContain(app.Notifications.History, n => n.Message.Contains("Tests are running"));
                 Send(WorkbenchDialog.Advanced);   // Project Properties opens while loading continues
             });
             var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() => Assert.DoesNotContain(app.Notifications.History, n => n.Message.Contains("Scenarios are loading")));
             Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Project Properties") is null);
             await Wait(bridge, () => main is { Busy: false } ? main : null, 60);
+            await bridge.Invoke(() => Assert.False(main.Dirty, string.Join("; ", main.ChangedGroups())));   // finishing the load changes no project data
         });
-        Assert.True(File.Exists(path)); WorkbenchProject.Load(path);
+        Assert.Equal(["sample/status/context"], Read(root, path).SelectedIds);
         Delete(root);
     }
 
-    // B: Save routing, Save after save, Save as to a separate file (automatic runs move along, the old file stays),
-    // cancelled Save as, and invalid paths with useful errors.
+    // B: Save after save, Save as to a separate file (automatic runs move along, the old file stays), cancelled New and
+    // Save as, and invalid paths with useful errors.
     [Fact]
     public async Task SaveSaveAsCancelAndInvalidPaths()
     {
         string root = Temp(), home = Path.Combine(root, "home"), other = Path.Combine(root, "elsewhere");
         Directory.CreateDirectory(other);
-        string first = Path.Combine(home, "Untitled project", "Untitled project.twproj"), second = Path.Combine(other, "copy.twproj");
+        string first = Path.Combine(home, "Untitled.tsw"), second = Path.Combine(other, "copy.tsw");
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
             await Wait(bridge, () => app.Start);
-            Press(Keys.kbCtrlN);
-            await Wait(bridge, () => Modal(app, "Project Properties"));
-            Press(Keys.kbEnter);     // no executable yet: a project needs only a name and a Runs folder
-            await Until(bridge, () => Modal(app, "Project Properties") is null);
-            var main = app.Project!;
-            // Cancelled Save as creates nothing, not even the suggested folder.
-            Press(Keys.kbCtrlS); await Wait(bridge, () => Modal(app, "Save project as"));
+            // Cancelled New creates nothing, not even the suggested folder.
+            Press(Keys.kbCtrlN); await Wait(bridge, () => Modal(app, "Save project as"));
             Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Save project as") is null);
-            await bridge.Invoke(() => { Assert.Null(main.ProjectPath); Assert.False(Directory.Exists(Path.GetDirectoryName(first))); });
-            // Save on an unnamed project routes to Save as; Enter accepts the suggested file.
-            Press(Keys.kbCtrlS); await Wait(bridge, () => Modal(app, "Save project as")); Press(Keys.kbEnter);
-            await Until(bridge, () => File.Exists(first) && !main.Dirty);
+            await bridge.Invoke(() => { Assert.Null(app.Project); Assert.False(Directory.Exists(home)); });
+            // Enter accepts the suggested file.
+            Press(Keys.kbCtrlN); await Wait(bridge, () => Modal(app, "Save project as")); Press(Keys.kbEnter);
+            await Overview(app, bridge);
+            var main = app.Project!;
+            Press(Keys.kbCtrlS); await Until(bridge, () => File.Exists(first) && !main.Dirty);
             // Save after the first save updates that file without asking.
-            Press(Keys.kbAltO); var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() => { props.NameField.SetData("Renamed"); props.AllowField.value = 1; });
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
             await bridge.Invoke(() => Assert.True(main.Dirty));
             Press(Keys.kbCtrlS); await Until(bridge, () => !main.Dirty);
             await bridge.Invoke(() => Assert.Null(Modal(app, "Save project as")));
-            Assert.Equal("Renamed", WorkbenchProject.Load(first).Name); Assert.Equal(["network"], WorkbenchProject.Load(first).Allow);
-            string before = File.ReadAllText(first);
+            byte[] before = File.ReadAllBytes(first);
+            // Cancelled Save as changes nothing.
+            Send(WorkbenchApp.SaveAsProject); await Wait(bridge, () => Modal(app, "Save project as"));
+            Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Save project as") is null);
+            await bridge.Invoke(() => Assert.Equal(first, main.ProjectPath));
             // Save as: a separate file elsewhere; the automatic runs folder moves next to it.
             Send(WorkbenchApp.SaveAsProject);
             var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
             await bridge.Invoke(() => picker.fileName!.SetData("")); Type(Path.Combine(other, "copy")); Press(Keys.kbEnter);
-            await Until(bridge, () => File.Exists(second) && !main.Dirty);
-            await bridge.Invoke(() => Assert.Equal(second, main.ProjectPath));
-            Assert.Equal(before, File.ReadAllText(first));
-            Assert.Equal(Path.Combine(other, "runs"), WorkbenchProject.Load(second).OutputRoot);
-            // Invalid targets: a missing folder that is not the suggested one, and a wrong extension.
-            Task missing = bridge.Invoke(() => Assert.False(main.SaveProject(false, Path.Combine(root, "missing", "x.twproj"))));
-            var error = await Wait(bridge, () => Modal(app, "Cannot Save Project"));
+            await Until(bridge, () => File.Exists(second) && !main.Dirty && main.ProjectPath == second);
+            Assert.Equal(before, File.ReadAllBytes(first));
+            await bridge.Invoke(() => Assert.Equal(Path.Combine(other, "runs"), main.CaptureProject().OutputRoot));
+            // A folder that does not exist is refused with the reason; the project stays at its file.
+            Task missing = bridge.Invoke(() => Assert.False(main.SaveProject(true, Path.Combine(root, "missing", "x.tsw"))));
+            await Wait(bridge, () => Modal(app, "Cannot Save Project"));
             await bridge.Invoke(() => Assert.Contains("the folder does not exist", Text()));
             await Shot(bridge, "save-invalid-folder-error");
             Press(Keys.kbEsc); await missing;
-            Task extension = bridge.Invoke(() => Assert.False(main.SaveProject(false, Path.Combine(other, "x.txt"))));
+            // Not a project file name.
+            Task extension = bridge.Invoke(() => Assert.False(main.SaveProject(true, Path.Combine(other, "x.txt"))));
             await Wait(bridge, () => Modal(app, "Cannot Save Project"));
-            await bridge.Invoke(() => Assert.Contains(".twproj extension", Text()));
+            await bridge.Invoke(() => Assert.Contains(".tsw", Text()));
             Press(Keys.kbEsc); await extension;
+            await bridge.Invoke(() => Assert.Equal(second, main.ProjectPath));
             Assert.False(Directory.Exists(Path.Combine(root, "missing"))); Assert.False(File.Exists(Path.Combine(other, "x.txt")));
         }, showStart: true);
-        Assert.False(Directory.Exists(Path.Combine(other, "runs")));
+        Assert.Equal("Renamed", Read(root, first).Name); Assert.Equal(["network"], Read(root, first).Allow); Assert.Equal(Path.Combine(home, "runs"), Read(root, first).OutputRoot);
+        Assert.Equal("Renamed", Read(root, second).Name); Assert.Equal(Path.Combine(other, "runs"), Read(root, second).OutputRoot);
+        Assert.False(Directory.Exists(Path.Combine(other, "runs"))); Assert.False(Directory.Exists(Path.Combine(home, "runs")));
         Delete(root);
     }
 
@@ -171,7 +170,7 @@ public sealed class ProjectCreationTests
     public async Task BaselineManifestSelectionAndNewFileName()
     {
         string root = Temp(), home = Path.Combine(root, "home");
-        string project = SaveProject(root, "store.twproj", new WorkbenchProject { Name = "Store sample", Target = Target, OutputRoot = Path.Combine(root, "runs") });
+        string project = ProjectInformationUxTests.SaveNative(root, "store.tsw", new WorkbenchProject { Name = "Store sample", Target = Target, OutputRoot = Path.Combine(root, "runs") });
         string manifest = Manifest(root), invalid = Path.Combine(root, "store", "broken.json");
         File.WriteAllText(invalid, "{ \"format\": \"something else\" }");
         string manifestBefore = File.ReadAllText(manifest), invalidBefore = File.ReadAllText(invalid);
@@ -179,14 +178,13 @@ public sealed class ProjectCreationTests
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
             await Loaded(app, bridge);
-            await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
-            var main = await LoadedProject(app, bridge);
+            var main = await OpenNative(app, bridge, project);
             // Empty baseline: OK accepted.
-            Press(Keys.kbAltO); var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
             await bridge.Invoke(() => Assert.False(main.Dirty));
             // Existing manifest through the picker (Alt+O inside the dialog).
-            Press(Keys.kbAltO); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             Press(Keys.kbAltO); var picker = (TFileDialog)await Wait(bridge, () => app.DeskTop!.TopView() as TFileDialog);
             await bridge.Invoke(() => Assert.Equal(WorkbenchPropertiesDialog.ManifestPickerTitle, picker.title));
             await bridge.Invoke(() => picker.fileName!.SetData("")); Type(manifest); Press(Keys.kbEnter);
@@ -204,12 +202,13 @@ public sealed class ProjectCreationTests
             Press(Keys.kbEnter); await Until(bridge, () => ReferenceEquals(app.DeskTop!.TopView(), props));
             await bridge.Invoke(() => { Assert.Equal(fresh, props.StoreField.Data); Assert.StartsWith("New manifest:", props.StoreNote); });
             await Shot(bridge, "baseline-manifest-new-file-accepted");
-            Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
-            await bridge.Invoke(() => { Assert.True(main.Dirty); Assert.True(main.SaveProject(false)); });
+            // OK offers to copy the source into the project; Cancel leaves everything as it was.
+            Press(Keys.kbEnter); await Wait(bridge, () => Modal(app, "Adopt Baseline Store"));
+            Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
+            await bridge.Invoke(() => { Assert.False(main.Dirty); Assert.Null(main.CaptureProject().BaselineStore); });
             Assert.False(Directory.Exists(Path.Combine(root, "new-store")), "A new manifest name creates nothing.");
-            Assert.Equal(Path.Combine("new-store", "visual-baselines.json"), Raw(project, "baselineStore"));
             // Invalid entries are refused on OK with the reason; the dialog stays open.
-            Press(Keys.kbAltO); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             foreach (var (value, reason) in new[] { (Path.Combine(root, "store", "baselines.txt"), "must end in .json"), (Path.Combine(root, "store"), "is a folder"),
                 (invalid, "is not a readable baseline manifest"), ("bad\0name.json", "the path is not valid") })
             {
@@ -223,7 +222,7 @@ public sealed class ProjectCreationTests
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
             await bridge.Invoke(() => Assert.True(main.SaveProject(false)));
         });
-        Assert.Null(WorkbenchProject.Load(project).BaselineStore);
+        Assert.Null(Read(root, project).BaselineStore);
         Assert.Equal(manifestBefore, File.ReadAllText(manifest)); Assert.Equal(invalidBefore, File.ReadAllText(invalid));
         Delete(root);
     }
@@ -235,22 +234,23 @@ public sealed class ProjectCreationTests
     {
         string root = Temp(), home = Path.Combine(root, "home"), custom = Path.Combine(root, "my-output");
         string other = Path.Combine(root, "target-copy.exe");
-        Directory.CreateDirectory(root); File.Copy(Target, other);
+        string path = Path.Combine(root, "saved", "custom.tsw"), automatic = Path.Combine(root, "saved", "runs"), copy = Path.Combine(root, "copy.tsw");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!); File.Copy(Target, other);
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
             await Wait(bridge, () => app.Start);
-            Press(Keys.kbCtrlN);
+            Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
+            await bridge.Invoke(() => Assert.True(app.CreateNativeProject(path)));
+            await Overview(app, bridge);
+            Press(Keys.kbF4);
             var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() =>
             {
-                // Deterministic: the same name gives the same folder; an untouched name follows the executable.
-                Assert.Equal(ProjectLocation.DefaultRuns(null, "Untitled project"), props.RunsField.Data);
+                // Deterministic: next to the project file, whatever the name or the executable.
+                Assert.Equal(automatic, props.RunsField.Data); Assert.StartsWith("Automatic", props.RunsNote);
                 props.ExecutableField.SetData(Target); Nudge(props);
-            });
-            await bridge.Invoke(() =>
-            {
-                string name = Path.GetFileNameWithoutExtension(Target);
-                Assert.Equal(name, props.NameField.Data); Assert.Equal(Path.Combine(home, name, "runs"), props.RunsField.Data);
+                props.NameField.SetData("Other"); Nudge(props);
+                Assert.Equal(automatic, props.RunsField.Data);
                 // Manual override.
                 props.RunsField.SetData(custom); Nudge(props);
                 Assert.StartsWith("Custom folder", props.RunsNote);
@@ -264,24 +264,27 @@ public sealed class ProjectCreationTests
             await Shot(bridge, "new-project-custom-runs");
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
             var main = app.Project!;
-            string path = Path.Combine(root, "saved", "custom.twproj"); Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await bridge.Invoke(() => Assert.True(main.SaveProject(true, path)));
-            Assert.Equal(custom, WorkbenchProject.Load(path).OutputRoot);   // custom folder kept on Save as
+            await bridge.Invoke(() => { Assert.True(main.SaveProject(false)); Assert.Equal(custom, main.CaptureProject().OutputRoot); });
+            // A custom folder is kept on Save as.
+            await Until(bridge, () => !main.Busy, 60);
+            await bridge.Invoke(() => { Assert.True(main.SaveProject(true, copy)); Assert.Equal(custom, main.CaptureProject().OutputRoot); });
+            await Until(bridge, () => !main.Busy, 60);
+            await bridge.Invoke(() => Command(app, WorkbenchApp.CloseProject)); await Until(bridge, () => app.Project is null);
+            main = await OpenNative(app, bridge, path);
+            await bridge.Invoke(() => Assert.Equal(custom, main.CaptureProject().OutputRoot));
             // Relative folder resolves against the saved project folder.
-            Press(Keys.kbAltO); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() => { props.RunsField.SetData(Path.Combine("out", "runs")); Nudge(props); });
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
-            await bridge.Invoke(() => Assert.True(main.SaveProject(false)));
-            Assert.Equal(Path.Combine(root, "saved", "out", "runs"), WorkbenchProject.Load(path).OutputRoot);
-            Assert.Equal(Path.Combine("out", "runs"), Raw(path, "outputRoot"));
+            await bridge.Invoke(() => { Assert.True(main.SaveProject(false)); Assert.Equal(Path.Combine(root, "saved", "out", "runs"), main.CaptureProject().OutputRoot); });
             // Empty on a saved project: the automatic folder next to the project file.
-            Press(Keys.kbAltO); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            Press(Keys.kbF4); props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
             await bridge.Invoke(() => { props.RunsField.SetData(""); Nudge(props); });
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
             await bridge.Invoke(() => Assert.True(main.SaveProject(false)));
-            Assert.Equal("runs", Raw(path, "outputRoot"));
         }, showStart: true);
-        Assert.False(Directory.Exists(custom)); Assert.False(Directory.Exists(Path.Combine(root, "saved", "out"))); Assert.False(Directory.Exists(Path.Combine(root, "saved", "runs")));
+        Assert.Equal(automatic, Read(root, path).OutputRoot); Assert.Equal(custom, Read(root, copy).OutputRoot);
+        Assert.False(Directory.Exists(custom)); Assert.False(Directory.Exists(Path.Combine(root, "saved", "out"))); Assert.False(Directory.Exists(automatic));
         Assert.False(Directory.Exists(home));
         Delete(root);
     }
@@ -373,7 +376,7 @@ public sealed class ProjectCreationTests
     }
 
     // F: legacy projects. An existing project with a custom runs folder ("../runs"), arguments and a baseline manifest loads,
-    // shows its values, and OK + Save leave the file content unchanged (no silent migration).
+    // shows its values, and OK leaves it unchanged. Save needs a native project: it is refused with the reason and the file stays as it was (no silent migration).
     [Fact]
     public async Task LegacyProjectLoadsAndIsNotMigrated()
     {
@@ -407,8 +410,9 @@ public sealed class ProjectCreationTests
                 Assert.Equal(manifest, props.StoreField.Data); Assert.Equal(4u, props.AllowField.value);
             });
             Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
-            await bridge.Invoke(() => { Assert.False(main.Dirty); Assert.True(main.SaveProject(false)); });
+            await bridge.Invoke(() => { Assert.False(main.Dirty); Assert.False(main.SaveProject(false)); Assert.Contains(app.Notifications.History, n => n.Message.Contains("no native project")); });
         });
+        Assert.Equal(before, File.ReadAllText(path));
         var loaded = WorkbenchProject.Load(path);
         Assert.Equal(Path.Combine(root, "legacy", "runs"), loaded.OutputRoot); Assert.Equal(manifest, loaded.BaselineStore); Assert.Equal(["devices"], loaded.Allow);
         Assert.Equal("../runs", Raw(path, "outputRoot").Replace('\\', '/'));
@@ -445,11 +449,28 @@ public sealed class ProjectCreationTests
         return store;
     }
 
+    // A native project opens Project Information first; Esc closes it.
+    private static async Task Overview(WorkbenchApp app, Bridge bridge)
+    { await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null); }
+    private static async Task<WorkbenchDialog> OpenNative(WorkbenchApp app, Bridge bridge, string path)
+    {
+        await bridge.Invoke(() => Assert.True(app.OpenNativeProject(path)));
+        await Overview(app, bridge);
+        return await LoadedProject(app, bridge);
+    }
+    private static WorkbenchProject Read(string root, string path)
+    {
+        string? previous = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        try { using var native = NativeProject.Open(path); var project = native.Read(); native.Session.Close(TSharpWorkbench.Storage.CloseChoice.Discard); return project; }
+        finally { NativeProject.WorkspaceRoot = previous; }
+    }
+
     private static async Task Drive(int width, int height, string root, string home, Func<WorkbenchApp, Bridge, Task> body, bool showStart = false)
     {
         Directory.CreateDirectory(root);
         string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home;
-        ProjectLocation.Home = home;
+        string? previousWork = NativeProject.WorkspaceRoot;
+        ProjectLocation.Home = home; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
         try
         {
             using var driver = new DriverScope((ushort)width, (ushort)height);
@@ -461,6 +482,12 @@ public sealed class ProjectCreationTests
                 try
                 {
                     await body(app, bridge);
+                    // A saved native project is closed like a user closes it; otherwise the next open would offer its recovery.
+                    if (app.Project is { Native: not null } open)
+                    {
+                        await Until(bridge, () => !open.Busy, 60);
+                        await bridge.Invoke(() => { if (!open.Dirty) Command(app, WorkbenchApp.CloseProject); });
+                    }
                     await bridge.Invoke(() => { app.Project?.CloseApproved(); app.EndModal(Views.cmQuit); });
                 }
                 catch (Exception ex)
@@ -478,7 +505,7 @@ public sealed class ProjectCreationTests
             Assert.True(worker.Wait(TimeSpan.FromSeconds(90)), "Worker did not stop.");
             Assert.Null(failure);
         }
-        finally { ProjectLocation.Home = previousHome; }
+        finally { ProjectLocation.Home = previousHome; NativeProject.WorkspaceRoot = previousWork; }
     }
     private static async Task<WorkbenchDialog> Loaded(WorkbenchApp app, Bridge bridge) =>
         await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= 16 ? p : null, 60);

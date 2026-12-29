@@ -247,10 +247,10 @@ public sealed class PublishTests
 
     // ── an ordinary target with a refused payload: nothing is planned, the application is untouched ──
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public void TamperedPayloadBlocksFixIssuesAndLeavesTheApplicationUntouched()
     {
-        if (TvDemoDeploymentUxTests.Payload() is null || FixIssuesTests.Original() is not { } original) return;
+        string original = FixIssuesTests.Original()!;
         string root = Temp();
         string? saved = Environment.GetEnvironmentVariable(ProxyPayload.EnvironmentOverride);
         var previous = TargetDiagnostics.Preparation;
@@ -293,10 +293,10 @@ public sealed class PublishTests
 
     // ── a real published payload (optional) ──────────────────────────────────────────────
 
-    [Fact]
+    [OnRequestFact("TSWB_PUBLISHED_PAYLOAD", "a published proxy-payload directory")]
     public void PublishedPayloadIsLeanVerifiedAndCarriesItsRidOnly()
     {
-        if (Environment.GetEnvironmentVariable("TSWB_PUBLISHED_PAYLOAD") is not { Length: > 0 } published || !Directory.Exists(published)) return;
+        string published = Environment.GetEnvironmentVariable("TSWB_PUBLISHED_PAYLOAD")!;
         var manifest = PayloadManifest.Load(published);
         Assert.Equal("publish", manifest.Kind);
         Assert.Equal("package", manifest.FrameworkMode);

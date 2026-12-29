@@ -284,18 +284,22 @@ public sealed class ProxyDriverTests : IDisposable
     }
 
     // Explicitly executed separately; successful execution means actual Windows SDL resources, not native-pixel parity.
-    [Fact]
+    [SdlFact]
     [Trait("Category", "SDL")]
     public void SdlRendererLimitedLifecycleAndLogicalCheckpoint() => SdlLifecycle("SDLDriver");
 
-    [Fact]
+    [SdlFact]
     [Trait("Category", "SDL")]
     public void SdlGpuLifecycleAndLogicalCheckpoint() => SdlLifecycle("SDLGpuDriver");
 
+    // Real SDL windows need a desktop session: a visible skip without the explicit variable (scripts/test-fixtures.ps1 sets it on Windows).
+    private sealed class SdlFactAttribute : FactAttribute
+    {
+        public SdlFactAttribute() { if (Environment.GetEnvironmentVariable("TSW_PROXY_SDL_TEST") != "1") Skip = "Set TSW_PROXY_SDL_TEST=1 (opens a real SDL window)."; }
+    }
+
     private void SdlLifecycle(string backend)
     {
-        if (Environment.GetEnvironmentVariable("TSW_PROXY_SDL_TEST") != "1")
-            throw new InvalidOperationException("Run this SDL qualification explicitly with TSW_PROXY_SDL_TEST=1, or exclude Category=SDL.");
         Environment.SetEnvironmentVariable("TSHARPVISION_DRIVER", backend);
         Environment.SetEnvironmentVariable("TSHARPVISION_DRIVER_DECORATOR", Provider);
         var proxy = Assert.IsAssignableFrom<WorkbenchProxyDriver>(ScreenDriverFactory.CreateScreenDriver());

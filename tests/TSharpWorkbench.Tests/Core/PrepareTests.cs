@@ -8,13 +8,12 @@ using Xunit;
 namespace TSharpWorkbench.Tests.Core;
 
 // one Prepare / Fix experience. Targets (each copied into a disposable folder first):
-//  * ProxyOrdinary: the package-mode diagnostics/ProxyOrdinary build (TSWB_PRODUCT_TARGET, else ../ProxyOrdinary/<config>/ beside
+//  * ProxyOrdinary: the package-mode diagnostics/ProxyOrdinary build (TSWB_ORDINARY_TARGET, else ../ProxyOrdinary/<config>/ beside
 //    this test output), an ordinary application without the Workbench Proxy;
-//  * TVDemo package build: TSWB_TVDEMO_ORIGINAL (the public 1.1.0 package family, byte-identical to the payload);
-//  * TVDemo local framework build: TSWB_TVDEMO_LOCAL, else the TSharpVision checkout's samples/.../bin/Debug/net10.0 build
-//    (ProjectReference to a modified framework working tree: same version 1.1.0, different content).
+//  * TVDemo package build: TSWB_TVDEMO_ORIGINAL (the published package family, byte-identical to the payload);
+//  * TVDemo local framework build: TSWB_TVDEMO_LOCAL (project references: the same framework version, different content).
 // The Workbench Proxy payload: TSWB_PROXY_PAYLOAD. Logical screenshots (NullDriver cell rendering, NOT native): TSWB_PUBLISH_CAPTURE.
-// A test whose environment is missing returns early and writes the reason to TSWB_PUBLISH_SKIPS (so a skip is never silent).
+// A test whose inputs are missing is skipped with the reason (Fixtures).
 [Collection("NonParallel")]
 public sealed class PrepareTests
 {
@@ -22,29 +21,6 @@ public sealed class PrepareTests
 
     // ── environment ──────────────────────────────────────────────────────────────────
 
-    private static string? LocalTvDemo()
-    {
-        foreach (string? candidate in new[] { Environment.GetEnvironmentVariable("TSWB_TVDEMO_LOCAL"),
-            @"C:\TurboVision\GIT\TSharpVision\samples\TSharpVision.Samples.TVDemo\bin\Debug\net10.0\" + TvDemoExe })
-            if (candidate is { Length: > 0 } && File.Exists(candidate)) return Path.GetFullPath(candidate);
-        return null;
-    }
-    private static bool Available(string test, bool ordinary = true, bool package = false, bool local = false)
-    {
-        var missing = new List<string>();
-        if (TvDemoDeploymentUxTests.Payload() is null) missing.Add("payload (TSWB_PROXY_PAYLOAD)");
-        if (ordinary && FixIssuesTests.Original() is null) missing.Add("ProxyOrdinary (TSWB_PRODUCT_TARGET)");
-        if (package && TvDemoDeploymentUxTests.Original() is null) missing.Add("TVDemo package build (TSWB_TVDEMO_ORIGINAL)");
-        if (local && LocalTvDemo() is null) missing.Add("TVDemo local framework build (TSWB_TVDEMO_LOCAL)");
-        if (missing.Count > 0)
-        {
-            if (Environment.GetEnvironmentVariable("TSWB_PUBLISH_SKIPS") is { Length: > 0 } skips)
-                File.AppendAllText(skips, $"{test}: skipped, missing {string.Join(", ", missing)}{Environment.NewLine}");
-            return false;
-        }
-        Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, TvDemoDeploymentUxTests.Payload());
-        return true;
-    }
     private static string Temp() => Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "artifacts", "tsw-product-3a", "prepare", "t", Guid.NewGuid().ToString("N")[..8]);
     // A disposable copy of a deployment: top-level files (no PDB unless asked), Help/ and runtimes/<this RID>/.
     private static string Copy(string exe, string root, string name, bool symbols = false)
@@ -91,7 +67,7 @@ public sealed class PrepareTests
     }
     internal static string Project(string root, string exe, bool tvdemo)
     {
-        string scenario = tvdemo ? Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json")
+        string scenario = tvdemo ? Fixtures.TvDemoDocument("about.scenario.json")
             : Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "diagnostics", "ProxyOrdinary", "counter.scenario.json");
         string projectPath = Path.Combine(root, (tvdemo ? "tvdemo" : "ordinary") + ".twproj");
         new WorkbenchProject { Name = tvdemo ? "TVDemo" : "Ordinary", Target = exe, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [scenario],
@@ -105,20 +81,20 @@ public sealed class PrepareTests
 
     // ── visual: Target Diagnostics, Fix Issues, Prepare Target and Preparation Files at the three grids ─────────
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.Ordinary | Needs.TvDemoLocal)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     [InlineData(120, 36)]
     public async Task CapturePrepareAndFixWindows(int width, int height)
     {
-        if (!Available(nameof(CapturePrepareAndFixWindows), local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary | Needs.TvDemoLocal);
         string root = Temp();
         try
         {
             Directory.CreateDirectory(root);
             string grid = $"{width}x{height}";
             string ordinary = Ordinary(root);
-            string local = Copy(LocalTvDemo()!, root, "tvdemo-local");
+            string local = Copy(CompatibilityTests.LocalTvDemo()!, root, "tvdemo-local");
             Service(root);
             foreach (var (exe, tag, tvdemo) in new[] { (ordinary, "ordinary-proxy-missing", false), (local, "tvdemo-local-framework", true) })
             {
@@ -161,10 +137,10 @@ public sealed class PrepareTests
 
     private static TargetRepairService Repair(TargetPreparationService service) => new(service) { IsRunning = _ => false };
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task CompatibleProxyOrdinaryPlansBothModesFromOnePayloadAndFixCopiesOnlyMissingFiles()
     {
-        if (!Available(nameof(CompatibleProxyOrdinaryPlansBothModesFromOnePayloadAndFixCopiesOnlyMissingFiles))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -209,10 +185,10 @@ public sealed class PrepareTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
     public void TvDemoPackageBuildIsCompatibleInBothModes()
     {
-        if (!Available(nameof(TvDemoPackageBuildIsCompatibleInBothModes), ordinary: false, package: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
@@ -235,14 +211,14 @@ public sealed class PrepareTests
 
     // ── The local framework build (same version: supported; another version: refused) ─────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoLocal)]
     public async Task LocalFrameworkBuildOfTvDemoIsDecidedByVersion()
     {
-        if (!Available(nameof(LocalFrameworkBuildOfTvDemoIsDecidedByVersion), ordinary: false, local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoLocal);
         string root = Temp();
         try
         {
-            string exe = Copy(LocalTvDemo()!, root, "tvdemo-local");
+            string exe = Copy(CompatibilityTests.LocalTvDemo()!, root, "tvdemo-local");
             string folder = Path.GetDirectoryName(exe)!;
             var before = Snapshot(folder);
             var service = Service(root);
@@ -295,17 +271,17 @@ public sealed class PrepareTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoLocal | Needs.TvDemoPackage)]
     public void SameVersionSdlDriverBuildIsKeptAndOtherVersionRefused()
     {
-        if (!Available(nameof(SameVersionSdlDriverBuildIsKeptAndOtherVersionRefused), ordinary: false, package: true, local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoLocal | Needs.TvDemoPackage);
         string root = Temp();
         try
         {
             string exe = Copy(TvDemoDeploymentUxTests.Original()!, root, "tvdemo-mixed");
             string folder = Path.GetDirectoryName(exe)!;
             // The package build with the SDL driver of the local framework build (same version = supported, kept).
-            string local = Path.Combine(Path.GetDirectoryName(LocalTvDemo()!)!, "TSharpVision.Drivers.SDL.dll");
+            string local = Path.Combine(Path.GetDirectoryName(CompatibilityTests.LocalTvDemo()!)!, "TSharpVision.Drivers.SDL.dll");
             File.Copy(local, Path.Combine(folder, "TSharpVision.Drivers.SDL.dll"), true);
             var before = Snapshot(folder);
             var service = Service(root);
@@ -330,10 +306,10 @@ public sealed class PrepareTests
 
     // ── protected destination and cancellation ───────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Windows | Needs.Payload | Needs.Ordinary)]
     public async Task ProtectedDestinationAndCancellationChangeNothing()
     {
-        if (!Available(nameof(ProtectedDestinationAndCancellationChangeNothing)) || !OperatingSystem.IsWindows()) return;
+        Fixtures.Use(Needs.Windows | Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -379,13 +355,13 @@ public sealed class PrepareTests
 
     // ── UI: one chooser in both windows, Fix disabled when nothing is fixable, Cancel default ──────────
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.Ordinary | Needs.TvDemoLocal)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     [InlineData(120, 36)]
     public async Task ModeChooserSwitchesBetweenCopyAndFixAndCancelChangesNothing(int width, int height)
     {
-        if (!Available(nameof(ModeChooserSwitchesBetweenCopyAndFixAndCancelChangesNothing), local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary | Needs.TvDemoLocal);
         string root = Temp();
         try
         {
@@ -393,7 +369,7 @@ public sealed class PrepareTests
             string grid = $"{width}x{height}";
             string exe = Ordinary(root);
             string folder = Path.GetDirectoryName(exe)!;
-            string local = Copy(LocalTvDemo()!, root, "tvdemo-local");
+            string local = Copy(CompatibilityTests.LocalTvDemo()!, root, "tvdemo-local");
             var before = Snapshot(folder);
             Service(root);
             string projectPath = Project(root, exe, tvdemo: false);
@@ -478,14 +454,14 @@ public sealed class PrepareTests
     // Evidence only (opt-in TSWB_PUBLISH_LOAD_EXPERIMENT=1): what the runtime does when the package-built Proxy is put by hand beside
     // the local framework build, in a disposable copy. The product never does this (it refuses the deployment); the
     // experiment shows why version metadata cannot decide: a load that happens to succeed is still not identity.
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoLocal | Needs.LoadExperiment)]
     public async Task LoadBehaviourOfThePackageProxyBesideTheLocalFrameworkBuild()
     {
-        if (Environment.GetEnvironmentVariable("TSWB_PUBLISH_LOAD_EXPERIMENT") != "1" || !Available(nameof(LoadBehaviourOfThePackageProxyBesideTheLocalFrameworkBuild), ordinary: false, local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoLocal | Needs.LoadExperiment);
         string root = Temp();
         try
         {
-            string exe = Copy(LocalTvDemo()!, root, "experiment");
+            string exe = Copy(CompatibilityTests.LocalTvDemo()!, root, "experiment");
             string payload = TvDemoDeploymentUxTests.Payload()!;
             foreach (string file in new[] { TargetDiagnostics.ProxyFile, TargetDiagnostics.TestingFile })
                 File.Copy(Path.Combine(payload, file), Path.Combine(Path.GetDirectoryName(exe)!, file));

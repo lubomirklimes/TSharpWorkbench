@@ -196,7 +196,7 @@ public sealed class TestWorkbenchCommanderTests
             catch (Exception ex)
             {
                 failure = ex;
-                await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); });
+                await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.Project?.CloseApproved();app.EndModal(Views.cmQuit); });
             }
         });
         int code = AppLifecycleGuard.Run(app);
@@ -286,7 +286,7 @@ public sealed class TestWorkbenchCommanderTests
                     main.CloseApproved(); Command(app, Views.cmQuit);
                 });
             }
-            catch (Exception ex) { failure = ex; await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); }); }
+            catch (Exception ex) { failure = ex; await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.Project?.CloseApproved();app.EndModal(Views.cmQuit); }); }
         });
         AppLifecycleGuard.Run(app); Assert.True(worker.Wait(TimeSpan.FromSeconds(10))); Assert.Null(failure);
     }
@@ -360,7 +360,7 @@ public sealed class TestWorkbenchCommanderTests
                 });
                 await bridge.Invoke(() => { Assert.Contains(scenario, Children(main).OfType<ScenarioList>().Single().MarkedIds); main.CloseApproved(); Command(app, Views.cmQuit); });
             }
-            catch (Exception ex) { failure = ex; await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); }); }
+            catch (Exception ex) { failure = ex; await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.Project?.CloseApproved();app.EndModal(Views.cmQuit); }); }
         });
         AppLifecycleGuard.Run(app); Assert.True(worker.Wait(TimeSpan.FromSeconds(10))); Assert.Null(failure);
     }

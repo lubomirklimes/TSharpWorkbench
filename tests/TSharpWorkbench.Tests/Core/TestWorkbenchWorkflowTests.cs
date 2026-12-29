@@ -73,7 +73,9 @@ public sealed class TestWorkbenchWorkflowTests
         using var driver = new DriverScope();
         using var app = new TApplication();
         using var status = WorkbenchApp.CreateStatusLine(app.GetExtent());
-        var main = status.Defs!;
+        // The help window has its own keys (F1 is its index); the Workspace and every other context follow.
+        Assert.Equal(WorkbenchHelpWindow.Context, status.Defs!.Min);
+        var main = status.Defs.Next!;
         Assert.Equal(WorkbenchDialog.Context,main.Min);
         Assert.Equal(WorkbenchResultsDialog.Context,main.Next!.Min);
         var results = new List<TStatusItem>();

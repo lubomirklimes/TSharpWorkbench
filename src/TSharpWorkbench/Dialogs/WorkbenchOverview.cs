@@ -131,7 +131,7 @@ internal sealed partial class WorkbenchDialog
         var settings = CaptureProject();
         yield return ("Archive", ProjectPath ?? "", true);
         yield return ("Target", settings.Target.Length == 0 ? "Choose an executable in Settings (F4)" : settings.Target, settings.Target.Length > 0);
-        yield return ("Readiness", summary.State.Replace("Project > Properties", "Settings > Project...", StringComparison.Ordinal), false);
+        yield return ("Readiness", summary.State, false);
         yield return ("Run output (external)", settings.OutputRoot, true);
         string store = settings.BaselineStore is null ? "Not configured"
             : Native!.OwnedBaselineArtifact(settings.BaselineStore) is not null ? "Project-owned store" : "External: " + settings.BaselineStore;

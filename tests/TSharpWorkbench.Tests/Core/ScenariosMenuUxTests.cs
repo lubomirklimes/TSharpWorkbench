@@ -18,13 +18,12 @@ public sealed class ScenariosMenuUxTests
 
     // ── logical captures (before / after) ────────────────────────────────────────────
 
-    [Theory]
+    [OnRequestTheory("TSWB_SCENARIOS_MENU_CAPTURE", "a directory for the captures")]
     [InlineData(120, 36)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     public async Task Captures(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("TSWB_SCENARIOS_MENU_CAPTURE") is not { Length: > 0 }) return;
         string root = Temp(), home = Path.Combine(root, "home"), docs = Path.Combine(root, "docs");
         try
         {
@@ -35,6 +34,7 @@ public sealed class ScenariosMenuUxTests
             string proxy = SaveProject(Path.Combine(root, "p"), "Proxy.twproj", new WorkbenchProject { Name = "Proxy documents", Target = Target, OutputRoot = Path.Combine(root, "runs-p"), ScenarioFiles = [a, b] });
             await Drive(width, height, root, home, async (app, bridge) =>
             {
+                await Loaded(app, bridge, 16);   // opening a project while the first target loads is refused by design
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(sample), sample));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
                 await bridge.Invoke(() => app.Notifications.Clear());
@@ -89,7 +89,7 @@ public sealed class ScenariosMenuUxTests
             [
                 ["New...|Ctrl+N", "Open...|Ctrl+O", "Save|Ctrl+S", "Save As...", "Close", "-", "Properties...|F3", "-", "Exit|Alt+X"],
                 ["Test Explorer...", "-", "Scenario Manager..."],
-                ["Run Explorer...", "-", "New Run...|F5", "Cancel Run", "-", "Results...|F6", "History...", "-", "Open Output Folder"],
+                ["Run Explorer...", "-", "New Run...|F5", "Cancel Run", "-", "Launch Application|Ctrl+F9", "Stop Application|Ctrl+F2", "-", "Results...|F6", "History...", "-", "Open Output Folder"],
                 ["Baseline Explorer...", "-", "Review Candidates...", "Compare..."],
                 ["Project...|F4", "Environments...", "-", "Target Diagnostics...", "Prepare Target Copy...", "Fix Original Target..."],
                 ["Test Explorer", "Scenario Manager|Alt+2", "Run Explorer|Alt+3", "Results|Alt+4",
@@ -104,7 +104,7 @@ public sealed class ScenariosMenuUxTests
             Assert.Equal("About TSharpWorkbench", help[^1].Name!.Replace("~", ""));
             Assert.Equal(WorkbenchDialog.ProjectInfo, Commands(0).ElementAt(5));
             Assert.Equal([WorkbenchTestExplorer.Command, WorkbenchDialog.ManageScenarios], Commands(1));
-            Assert.Equal([WorkbenchDialog.ProgressWindow, WorkbenchDialog.Run, WorkbenchDialog.CancelRun, WorkbenchDialog.Results, WorkbenchDialog.RunHistory, WorkbenchDialog.OpenOutput], Commands(2));
+            Assert.Equal([WorkbenchDialog.ProgressWindow, WorkbenchDialog.Run, WorkbenchDialog.CancelRun, WorkbenchApp.LaunchApplication, WorkbenchApp.StopApplication, WorkbenchDialog.Results, WorkbenchDialog.RunHistory, WorkbenchDialog.OpenOutput], Commands(2));
             Assert.Equal([WorkbenchDialog.BaselineBrowse, WorkbenchDialog.ReviewCandidates, WorkbenchDialog.CompareResult], Commands(3));
             Assert.Equal([WorkbenchDialog.Advanced, WorkbenchApp.Environments, WorkbenchDialog.DiagnoseTarget,
                 WorkbenchDialog.PrepareTargetCommand, WorkbenchDialog.FixIssuesCommand], Commands(4));
@@ -112,7 +112,7 @@ public sealed class ScenariosMenuUxTests
                 WorkbenchDialog.ProgressWindow, WorkbenchDialog.Results, WorkbenchApp.ComparisonWindow, WorkbenchApp.MessagesWindow,
                 Views.cmNext, Views.cmPrev, Views.cmResize, Views.cmZoom, Views.cmClose], Commands(5));
             Assert.Equal([Keys.kbCtrlN, Keys.kbCtrlO, Keys.kbCtrlS, Keys.kbNoKey, Keys.kbNoKey, Keys.kbNoKey, Keys.kbAltX], KeyCodes(0));
-            Assert.Equal([Keys.kbNoKey, Keys.kbF5, Keys.kbNoKey, Keys.kbF6, Keys.kbNoKey, Keys.kbNoKey], KeyCodes(2));
+            Assert.Equal([Keys.kbNoKey, Keys.kbF5, Keys.kbNoKey, Keys.kbCtrlF9, Keys.kbCtrlF2, Keys.kbF6, Keys.kbNoKey, Keys.kbNoKey], KeyCodes(2));
             app.Idle();
             Assert.False(TView.CommandEnabled(WorkbenchDialog.CancelRun));
             Assert.False(TView.CommandEnabled(WorkbenchDialog.Advanced));
@@ -139,6 +139,7 @@ public sealed class ScenariosMenuUxTests
             string project = SaveProject(Path.Combine(root, "p"), "keys.twproj", new WorkbenchProject { Name = "Keys", Target = Target, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [doc] });
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
+                await Loaded(app, bridge, 16);   // opening a project while the first target loads is refused by design
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 1 ? p : null, 60);
                 async Task Check(string where)
@@ -179,18 +180,19 @@ public sealed class ScenariosMenuUxTests
             string project = SaveProject(Path.Combine(root, "p"), "remove.twproj", new WorkbenchProject { Name = "Remove", Target = Target, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [a, b] });
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
+                await Loaded(app, bridge, 16);   // opening a project while the first target loads is refused by design
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 2 ? p : null, 60);
                 // The Workspace's focused external scenario is the selection: Edit opens the internal editor for its file.
                 await bridge.Invoke(() => { main.TestList.Select(); main.TestList.FocusItemNum(Array.FindIndex(main.TestList.Strings.ToArray(), s => s.Contains("Alpha"))); });
-                Press(Keys.kbAltS); await Until(bridge, () => MenuOpen(app)); Press('e');
+                Send(WorkbenchDialog.OpenScenario);
                 var editor = await Wait(bridge, () => main.ScenarioEditors.FirstOrDefault());
                 await bridge.Invoke(() => Assert.Equal(a, editor.Document.Path));
                 await bridge.Invoke(() => main.CloseScenarioEditors());
                 await Until(bridge, () => ReferenceEquals(app.DeskTop!.current, main));
                 // Remove: the confirmation says the file is not deleted; Cancel (the default) changes nothing.
                 await bridge.Invoke(() => { main.TestList.Select(); main.TestList.FocusItemNum(Array.FindIndex(main.TestList.Strings.ToArray(), s => s.Contains("Alpha"))); });
-                Press(Keys.kbAltS); await Until(bridge, () => MenuOpen(app)); Press('r');
+                Send(WorkbenchDialog.RemoveScenario);
                 await Wait(bridge, () => Modal(app, WorkbenchDialog.RemoveTitle));
                 await bridge.Invoke(() =>
                 {
@@ -259,6 +261,7 @@ public sealed class ScenariosMenuUxTests
             WorkbenchPreferences.Update(Path.Combine(root, "settings.json"), p => p.WithViewState(project, new WorkbenchViewState("", null, [], true)));
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
+                await Loaded(app, bridge, 16);   // opening a project while the first target loads is refused by design
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.ProjectPath == project && p.TestList.Strings.Count >= 16 ? p : null, 60);
                 await bridge.Invoke(() =>

@@ -28,54 +28,48 @@ public sealed class ScenarioManagementTests
             await bridge.Invoke(() =>
             {
                 var top = Items(app.MenuBar!.Menu!.Items).ToArray();
-                Assert.Equal(["Project", "Scenarios", "Test", "Results", "Baselines", "Window", "Help"], top.Select(i => i.Name!.Replace("~", "")).ToArray());
+                Assert.Equal(["Project", "Tests", "Runs", "Baselines", "Settings", "Window", "Help"], top.Select(i => i.Name!.Replace("~", "")).ToArray());
                 Assert.Equal(top.Length, top.Select(i => Mnemonic(i.Name!)).Distinct().Count());
-                Assert.Equal('S', Mnemonic(top[1].Name!));
-                var items = Items(top[1].SubMenu.Items).Where(i => i.Name is not null).ToArray();
-                Assert.Equal(["New scenario...", "Edit scenario...", "Remove scenario...", "Add files...", "Add folder...", "Manage scenarios...", "Validate scenarios", "Refresh catalog"],
-                    items.Select(i => i.Name!.Replace("~", "")).ToArray());
-                Assert.Equal(items.Length, items.Select(i => Mnemonic(i.Name!)).Distinct().Count());
-                // Every top-level mnemonic is free in the Workspace window (the menu bar would take it first).
-                foreach (var shortcut in new[] { 'G', 'E', 'C', 'D', 'U', 'L', 'O' }) Assert.DoesNotContain(shortcut, top.Select(i => Mnemonic(i.Name!)));
-                // Window menu: Scenarios is window 2, the second entry, Alt+2.
-                var window = Items(top[5].SubMenu.Items).Where(i => i.Name is not null).Select(i => i.Name!.Replace("~", "")).ToArray();
-                Assert.Equal("Scenarios", window[1]);
+                // Tests lists its two windows; the document operations are buttons of Scenario Manager.
+                Assert.Contains(Items(top[1].SubMenu.Items), i => i.Command == WorkbenchDialog.ManageScenarios);
+                var window = Items(top[5].SubMenu.Items).Where(i => i.Name is not null).ToArray();
+                Assert.Equal(("Scenario Manager", "Alt+2"), (window[1].Name!.Replace("~", ""), window[1].Param));
                 // No project: every Scenarios command is disabled, and keys explain why.
                 foreach (ushort c in ScenarioCommands) Assert.False(TView.CommandEnabled(c));
             });
+            // The Start Page is modal; the menu bar and the window keys work after Esc.
+            Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
             PressAlt('2'); await Settle(bridge);
             await bridge.Invoke(() => Assert.Contains(app.Notifications.History, n => n.Message.StartsWith("No project is open")));
-            // Open the menu by keyboard (Alt+S) without a project: it opens; Esc closes.
-            Press(Keys.kbAltS); await Until(bridge, () => app.DeskTop!.TopView() is not WorkbenchStartWindow || MenuOpen(app));
+            // Open the menu by keyboard (Alt+T) without a project: it opens; Esc closes.
+            Press(Keys.kbAltT); await Until(bridge, () => MenuOpen(app));
             await Shot(bridge, "scenarios-menu-no-project");
             Press(Keys.kbEsc); await Settle(bridge);
             // A project: every Scenarios command is enabled (Edit/Remove explain a missing selection).
-            Press(Keys.kbCtrlN); await Wait(bridge, () => Modal(app, "Project Properties")); Press(Keys.kbEsc);
-            await Until(bridge, () => app.Project is not null && Modal(app, "Project Properties") is null);
-            await Settle(bridge);
+            await bridge.Invoke(() => Assert.True(app.CreateNativeProject(Path.Combine(home, "Menu.tsw"))));
+            await Overview(app, bridge);
             await bridge.Invoke(() =>
             {
                 foreach (ushort c in ScenarioCommands) Assert.True(TView.CommandEnabled(c), $"command {c:x}");
-                Assert.Contains("none - Scenarios > Add files", app.Project!.HeaderText);
+                Assert.Contains("none - Scenario Manager > Add files", app.Project!.HeaderText);
             });
-            // Alt+S, M: Manage scenarios opens the Scenarios window (keyboard activation through the menu).
-            Press(Keys.kbAltS); await Until(bridge, () => MenuOpen(app));
+            // Alt+T, S: Scenario Manager opens (keyboard activation through the menu).
+            Press(Keys.kbAltT); await Until(bridge, () => MenuOpen(app));
             await Shot(bridge, "scenarios-menu-project");
-            Press('m');
+            Press((ushort)char.ToLowerInvariant(Mnemonic(Items(Items(app.MenuBar!.Menu!.Items).ElementAt(1).SubMenu.Items).Single(i => i.Command == WorkbenchDialog.ManageScenarios).Name!)));
             var window = await Wait(bridge, () => app.Project!.ScenariosWindow);
             await bridge.Invoke(() =>
             {
                 Assert.Same(window, app.DeskTop!.current);
                 Assert.Empty(window.Items); Assert.Equal("Scenarios: 0 | Ready: 0 | Problems: 0", window.SummaryText);
-                Assert.StartsWith("No external scenarios are attached", window.Entries.GetText(0, 200));
             });
             await Shot(bridge, "scenarios-window-empty");
+            // Scenario Manager of a native project is modal: Esc closes it, Alt+2 opens it again.
+            Press(Keys.kbEsc); await Until(bridge, () => app.Project!.ScenariosWindow is null);
             // F10 still opens the menu bar.
             Press(Keys.kbF10); await Until(bridge, () => MenuOpen(app)); Press(Keys.kbEsc); await Settle(bridge);
-            // Alt+2 again: the same window, never a second one.
-            await bridge.Invoke(() => app.Project!.Select());
-            PressAlt('2'); await Until(bridge, () => ReferenceEquals(app.DeskTop!.current, window));
-            await bridge.Invoke(() => Assert.Single(Children(app.DeskTop!).OfType<WorkbenchScenariosWindow>()));
+            PressAlt('2'); await Until(bridge, () => app.Project!.ScenariosWindow is not null);
+            await bridge.Invoke(() => { Assert.Same(app.Project!.ScenariosWindow, app.DeskTop!.current); Assert.Single(Children(app.DeskTop!).OfType<WorkbenchScenariosWindow>()); });
         }, showStart: true);
         Delete(root);
     }
@@ -94,18 +88,13 @@ public sealed class ScenarioManagementTests
         string manifest = Write(docs, "visual-baselines.json", """{ "version": 1, "baselines": [] }""");
         string missing = Path.Combine(docs, "missing.json");
         var before = Directory.GetFiles(docs).ToDictionary(f => f, File.ReadAllBytes);
-        string project = Path.Combine(home, "Attach", "Attach.twproj");
+        string project = ProjectInformationUxTests.SaveNative(root, "Attach.tsw", new WorkbenchProject { Name = "Attach", Target = Target, OutputRoot = Path.Combine(root, "runs") });
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
-            await Wait(bridge, () => app.Start);
-            Press(Keys.kbCtrlN);
-            var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
-            Press(Keys.kbAltN); await Settle(bridge); Type("Attach");
-            Press(Keys.kbAltE); await Settle(bridge); Type(Target); await Settle(bridge);
-            await bridge.Invoke(() => Assert.Contains("none attached - Scenarios > Add files or Add folder", Text()));
-            Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null);
-            var main = app.Project!;
-            await Wait(bridge, () => main is { Busy: false } ? main : null, 60);
+            await Loaded(app, bridge, 16);
+            await bridge.Invoke(() => Assert.True(app.OpenNativeProject(project)));
+            await Overview(app, bridge);
+            var main = await Loaded(app, bridge, 16);
             // Add files: each Add attaches one validated file and reopens the dialog in the same folder; Done ends.
             Send(WorkbenchDialog.AddScenarioFiles);
             var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Add scenario files"));
@@ -115,7 +104,7 @@ public sealed class ScenarioManagementTests
             await AddFile(app, bridge, b);
             await Wait(bridge, () => Modal(app, "Add scenario files (2 added)"));
             // Refused files: the project is unchanged, the error names the file and the cause.
-            foreach (var (file, cause) in new[] { (a, "already attached"), (duplicate, "Duplicate"), (malformed, "Not valid JSON"),
+            foreach (var (file, cause) in new[] { (a, "Duplicate"), (duplicate, "Duplicate"), (malformed, "Not valid JSON"),
                 (unsupported, "Unsupported"), (manifest, "Not a scenario document"), (missing, "does not exist") })
             {
                 await AddFile(app, bridge, file);
@@ -129,8 +118,8 @@ public sealed class ScenarioManagementTests
             await Wait(bridge, () => main is { Busy: false } && main.TestList.Strings.Count == 2 ? main : null, 30);
             await bridge.Invoke(() =>
             {
-                Assert.Equal([a, b], main.ScenarioFileList);
-                Assert.True(main.Dirty); Assert.Contains(" *", main.title);
+                Attached(main);
+                Assert.True(main.Dirty);
                 Assert.Contains("attached scenario files (now 2 attached)", main.ChangedGroups());
                 Assert.Equal(["Alpha", "Beta"], main.TestList.Strings.ToArray());
                 Assert.Contains("2 loaded from 2 files", main.HeaderText);
@@ -138,32 +127,35 @@ public sealed class ScenarioManagementTests
                 // Mark one; Save before any run.
                 main.TestList.FocusItemNum(1); main.TestList.Toggle("ext/beta");
             });
-            Press(Keys.kbCtrlS); await Wait(bridge, () => Modal(app, "Save project as")); Press(Keys.kbEnter);
-            await Until(bridge, () => File.Exists(project) && !main.Dirty);
+            Press(Keys.kbCtrlS); await Until(bridge, () => !main.Dirty);
             await bridge.Invoke(() => Command(app, WorkbenchApp.CloseProject));
             await Until(bridge, () => app.Project is null);
-            await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
+            await bridge.Invoke(() => Assert.True(app.OpenNativeProject(project)));
+            await Overview(app, bridge);
             var reopened = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count == 2 ? p : null, 30);
             await bridge.Invoke(() =>
             {
-                Assert.Equal([a, b], reopened.ScenarioFileList); Assert.False(reopened.Dirty);
+                Attached(reopened); Assert.False(reopened.Dirty);
                 Assert.Equal(["ext/beta"], reopened.TestList.MarkedIds.ToArray());
             });
-        }, showStart: true);
-        using (var json = JsonDocument.Parse(File.ReadAllText(project)))
+        });
+        Assert.False(Directory.Exists(Path.Combine(root, "projects", "runs")));
+        // The project owns byte-identical copies; the source documents are never moved or rewritten.
+        void Attached(WorkbenchDialog main)
         {
-            Assert.Equal([Path.Combine("..", "..", "docs", "alpha.scenario.json"), Path.Combine("..", "..", "docs", "beta.scenario.json")],
-                json.RootElement.GetProperty("scenarioFiles").EnumerateArray().Select(e => e.GetString()).ToArray());
-            Assert.Equal("runs", json.RootElement.GetProperty("outputRoot").GetString());     // Runs default unchanged
-            Assert.False(json.RootElement.TryGetProperty("baselineStore", out var store) && store.ValueKind != JsonValueKind.Null);
+            Assert.Equal(2, main.ScenarioFileList.Length);
+            Assert.DoesNotContain(main.ScenarioFileList, f => f == a || f == b);
+            Assert.Equal([before[a], before[b]], main.ScenarioFileList.Select(File.ReadAllBytes));
         }
-        Assert.False(Directory.Exists(Path.Combine(home, "Attach", "runs")));
-        // Documents are never copied, moved or rewritten.
         Assert.Equal(before.Keys.Order(), Directory.GetFiles(docs).Order());
         foreach (var (file, bytes) in before) Assert.Equal(bytes, File.ReadAllBytes(file));
-        // Relocation: Save as elsewhere recomputes relative references; the documents resolve from the new place.
+        // A .twproj of the CLI references the documents: Save elsewhere recomputes the relative references.
+        string portable = SaveProject(root, "portable.twproj", new WorkbenchProject { Name = "Portable", Target = Target, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [a, b] });
         string moved = Path.Combine(root, "elsewhere", "deeper", "moved.twproj"); Directory.CreateDirectory(Path.GetDirectoryName(moved)!);
-        WorkbenchProject.Load(project).Save(moved);
+        WorkbenchProject.Load(portable).Save(moved);
+        using (var json = JsonDocument.Parse(File.ReadAllText(moved)))
+            Assert.Equal([Path.Combine("..", "..", "docs", "alpha.scenario.json"), Path.Combine("..", "..", "docs", "beta.scenario.json")],
+                json.RootElement.GetProperty("scenarioFiles").EnumerateArray().Select(e => e.GetString()).ToArray());
         Assert.Equal([a, b], WorkbenchProject.Load(moved).ScenarioFiles);
         Delete(root);
     }
@@ -329,16 +321,16 @@ public sealed class ScenarioManagementTests
             Press(Keys.kbF2);
             await Wait(bridge, () => main is { Busy: false } && main.TestList.Strings.FirstOrDefault() == "Other, edited" ? main : null, 30);
             await bridge.Invoke(() => { Assert.Equal(["win/other"], main.TestList.MarkedIds.ToArray()); Assert.Equal("Other, edited", window.Items.Last().Info.Document!.Scenario.Name); });
-            // Close (Esc) and reopen from the Window menu command: one window. A moved window's geometry is saved on
-            // close (user settings) and restored on reopen, like Results, Comparison, Messages and the Run Monitor.
-            var moved = new TRect(1, 1, 1 + window.size.x, 1 + window.size.y);
+            // Close (Esc) and reopen from the Window menu command: one window, opened maximized. A moved window's geometry
+            // is saved on close (user settings); restoring the reopened window (F5 zoom) returns to it.
+            var moved = new TRect(1, 1, 121, 31);
             await bridge.Invoke(() => window.Locate(moved));
             Press(Keys.kbEsc); await Until(bridge, () => main.ScenariosWindow is null);
             await bridge.Invoke(() => Assert.Equal(moved, WorkbenchPreferences.Load(app.PreferencesPath).Window("scenarios")));
             Send(WorkbenchDialog.ManageScenarios); Send(WorkbenchDialog.ManageScenarios);
             var again = await Wait(bridge, () => main.ScenariosWindow);
             await Settle(bridge);
-            await bridge.Invoke(() => { Assert.Single(Children(app.DeskTop!).OfType<WorkbenchScenariosWindow>()); Assert.Equal(2, again.Items.Length); Assert.Equal(moved, again.GetBounds()); });
+            await bridge.Invoke(() => { Assert.Single(Children(app.DeskTop!).OfType<WorkbenchScenariosWindow>()); Assert.Equal(2, again.Items.Length); Assert.Equal(app.DeskTop!.GetExtent(), again.GetBounds()); again.Zoom(); Assert.Equal(moved, again.GetBounds()); });
         });
         Assert.True(File.Exists(good) && File.Exists(bad) && File.Exists(other));
         Delete(root);
@@ -471,11 +463,11 @@ public sealed class ScenarioManagementTests
 
     // Proxy: an ordinary application (TVDemo) with no files explains the empty catalog at once (no 45 s handshake wait,
     // no recompilation); a real Proxy document attached from disk and a New Scenario Proxy template both run.
-    [TvDemoFact]
+    [FixtureFact(Needs.TvDemoProject)]
     public async Task ProxyScenarioOnTvDemoRunsWithoutSpecialCompilation()
     {
         string root = Temp(), home = Path.Combine(root, "home"), runs = Path.Combine(root, "runs");
-        var tvdemo = WorkbenchProject.Load(TvDemoProject);
+        var tvdemo = WorkbenchProject.Load(Fixtures.TvDemoProject!);
         string about = tvdemo.ScenarioFiles.Single(f => f.EndsWith("about.scenario.json", StringComparison.Ordinal));
         string path = SaveProject(root, "ordinary.twproj", new WorkbenchProject { Name = "Ordinary", Target = tvdemo.Target, OutputRoot = runs, ScreenSizes = ["80x25"] });
         string smoke = Path.Combine(root, "smoke.scenario.json");
@@ -489,7 +481,7 @@ public sealed class ScenarioManagementTests
             {
                 Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(15), "an ordinary application without files is not launched for discovery");
                 Assert.Contains(app.Notifications.History, n => n.Message.StartsWith(ScenarioFiles.NoneAttached) && n.Message.Contains("does not need to be recompiled"));
-                Assert.Contains("none - Scenarios > Add files", main.HeaderText);
+                Assert.Contains("none - Scenario Manager > Add files", main.HeaderText);
                 Assert.Contains(Lines(main.DetailPane), l => l.StartsWith("No external scenarios are attached."));
             });
             await Shot(bridge, "workspace-empty-catalog-ordinary-app");
@@ -533,7 +525,7 @@ public sealed class ScenarioManagementTests
     public async Task LegacyProjectsAndCompiledSelfTestsAreUnchanged()
     {
         string root = Temp(), home = Path.Combine(root, "home");
-        string example = Path.Combine(RepositoryRoot(), "examples", "TVDemo", "tvdemo.twproj");
+        string example = Fixtures.TvDemoDocument("tvdemo.twproj");
         var legacy = WorkbenchProject.Load(example);
         Assert.Equal(6, legacy.ScenarioFiles.Length);
         Assert.All(legacy.ScenarioFiles, f => Assert.True(File.Exists(f)));
@@ -661,12 +653,6 @@ public sealed class ScenarioManagementTests
     private static BatchResult LastRun(string runs) =>
         WorkbenchRunHistory.Load(Path.Combine(Directory.GetDirectories(runs, "run-*").OrderByDescending(Directory.GetCreationTimeUtc).First(), "run.json")).Batch;
 
-    public sealed class TvDemoFactAttribute : FactAttribute
-    {
-        public TvDemoFactAttribute() { if (!File.Exists(TvDemoProject)) Skip = "Run scripts/prepare-tvdemo.ps1 first."; }
-    }
-    private static string TvDemoProject => Environment.GetEnvironmentVariable("TSW_TVDEMO_PROJECT") is { Length: > 0 } custom ? custom
-        : Path.Combine(RepositoryRoot(), "artifacts", "tvdemo", "current", "tvdemo.twproj");
     private static string RepositoryRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
@@ -674,11 +660,16 @@ public sealed class ScenarioManagementTests
         return AppContext.BaseDirectory;
     }
 
+    // A native project opens Project Information first; Esc closes it.
+    private static async Task Overview(WorkbenchApp app, Bridge bridge)
+    { await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null); }
+
     private static async Task Drive(int width, int height, string root, string home, Func<WorkbenchApp, Bridge, Task> body, bool showStart = false)
     {
         Directory.CreateDirectory(root);
         string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home;
-        ProjectLocation.Home = home;
+        string? previousWork = NativeProject.WorkspaceRoot;
+        ProjectLocation.Home = home; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
         try
         {
             using var driver = new DriverScope((ushort)width, (ushort)height);
@@ -707,7 +698,7 @@ public sealed class ScenarioManagementTests
             Assert.True(worker.Wait(TimeSpan.FromSeconds(240)), "Worker did not stop.");
             Assert.Null(failure);
         }
-        finally { ProjectLocation.Home = previousHome; }
+        finally { ProjectLocation.Home = previousHome; NativeProject.WorkspaceRoot = previousWork; }
     }
     private static async Task<WorkbenchDialog> Loaded(WorkbenchApp app, Bridge bridge, int count) =>
         await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= count ? p : null, 60);

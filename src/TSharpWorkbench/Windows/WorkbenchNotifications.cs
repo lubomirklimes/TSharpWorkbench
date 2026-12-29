@@ -127,6 +127,7 @@ internal sealed class WorkbenchMessagesWindow : TWindow
     private static TRect DefaultBounds(TDeskTop desktop, TRect? remembered)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
+        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(60, dw) && r.b.y - r.a.y >= Math.Min(10, dh)) return r;
         int w = Math.Min(dw, Math.Max(60, remembered is { } bounds ? bounds.b.x - bounds.a.x : dw - 8));
         int h = Math.Min(dh, Math.Max(10, remembered is { } saved ? saved.b.y - saved.a.y : 18));
         int x = (dw - w) / 2, y = (dh - h) / 2;

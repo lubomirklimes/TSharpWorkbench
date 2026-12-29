@@ -1,0 +1,15 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "tvdemo/menu",
+  "title": "TVDemo File menu",
+  "description": "The File menu opens over the desktop.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {"kind": "key", "key": "kbAltF"},
+    {"kind": "checkpoint", "id": "menu", "retry": {"attempts": 10, "intervalMilliseconds": 100}, "assertions": [{"id": "menu-1", "kind": "screen-contains", "text": "New demonstration window"}, {"id": "menu-2", "kind": "screen-contains", "text": "Open file viewer..."}]},
+    {"kind": "key", "key": "kbEsc"},
+    {"kind": "key", "key": "kbEsc"}
+  ]
+}

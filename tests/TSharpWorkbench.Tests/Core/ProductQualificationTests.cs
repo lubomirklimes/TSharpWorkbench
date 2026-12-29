@@ -130,7 +130,7 @@ public sealed class ProductQualificationTests
                 // Alt+E focuses Executable; typing a different path shows the consequence line on screen.
                 Press(Keys.kbAltE); await Settle(bridge);
                 await bridge.Invoke(() => { Assert.True(props.ExecutableField.GetState(Views.sfFocused)); props.ExecutableField.SetData(""); });   // inside a group box since the redesign
-                Type(Path.Combine(root, "other.exe")); await Settle(bridge);
+                Type(Path.Combine(root, "other.exe")); await Until(bridge, () => props.ExecutableField.Data == Path.Combine(root, "other.exe"));
                 await bridge.Invoke(() => Assert.Contains("clears the 1 marked scenario", Text()));
                 await Shot(bridge, "project-properties", "consequence-visible", "properties");
                 // Enter = OK with a missing executable: the dialog stays open and says why, on screen.
@@ -158,47 +158,55 @@ public sealed class ProductQualificationTests
     [Fact]
     public async Task Workflow1NewProjectPropertiesDiscoverMarkAndSave()
     {
-        string root = Temp();
+        string root = Temp(), home = ProjectLocation.Home; string? workspace = NativeProject.WorkspaceRoot;
+        ProjectLocation.Home = Path.Combine(root, "home"); NativeProject.WorkspaceRoot = Path.Combine(root, "work");
         try
         {
-            string saved = Path.Combine(root, "wf1-new.twproj");
+            string saved = Path.Combine(root, "wf1-new.tsw");
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await Wait(bridge, () => app.Start);
                 await Shot(bridge, "start", "first-launch", "wf1");
-                // Ctrl+N: an untitled project; Project Properties opens with focus on Executable.
+                // Ctrl+N asks for the project file; Project Information opens; F4 is Project Properties.
                 Press(Keys.kbCtrlN);
+                var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+                await bridge.Invoke(() => { Assert.Same(picker.fileName, picker.current); picker.fileName!.SetData(""); });
+                Type(saved);
+                await Shot(bridge, "save-project-as", "file-name-typed", "wf1");
+                Press(Keys.kbEnter);
+                await Wait(bridge, () => app.Overview); await Shot(bridge, "project-information", "new-project", "wf1");
+                Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
+                await bridge.Invoke(() => { Assert.Null(app.Start); Assert.False(File.Exists(saved), "nothing is written before the first Save"); });
+                Press(Keys.kbF4);
                 var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
-                await bridge.Invoke(() => { Assert.True(props.ExecutableField.GetState(Views.sfFocused)); Assert.Null(app.Start); });
+                Press(Keys.kbAltE); await Settle(bridge);
+                await bridge.Invoke(() => Assert.True(props.ExecutableField.GetState(Views.sfFocused)));
                 Type(Target);
-                await Settle(bridge);
-                await bridge.Invoke(() => Assert.Equal(Target, props.ExecutableField.Data));
+                await Until(bridge, () => props.ExecutableField.Data == Target);   // every typed key has arrived
                 await Shot(bridge, "project-properties", "new-project-target-typed", "wf1");
                 // Enter = OK (default): the target applies and discovery starts.
                 Press(Keys.kbEnter);
                 var main = await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
-                await bridge.Invoke(() => { Assert.Null(main.ProjectPath); Assert.Contains("Scenarios  16 loaded", main.HeaderText); });
-                // Alt+C focuses Scenarios; Space marks; Down + Space marks a second one.
-                Press(Keys.kbAltC); await Until(bridge, () => ReferenceEquals(main.current, main.TestList));
-                Press(Keys.kbHome); Press(' '); Press(Keys.kbDown); Press(' '); await Settle(bridge);
-                await bridge.Invoke(() => { Assert.Equal(2, main.TestList.MarkedIds.Count); Assert.True(main.Dirty); Assert.Contains("*", main.title); });
+                // The workspace list is a controller behind the native project's own windows: two scenarios are marked there.
+                await bridge.Invoke(() =>
+                {
+                    Assert.Equal(saved, main.ProjectPath);
+                    main.TestList.Toggle(Status); main.TestList.Toggle(Dialog);
+                    Assert.Equal(2, main.TestList.MarkedIds.Count); Assert.True(main.Dirty); Assert.Contains("*", main.title);
+                });
                 await Shot(bridge, "workspace", "new-project-marked", "wf1");
-                // Ctrl+S on an untitled project asks for a file name (Save project as); Enter saves.
+                // The file is known since New: Ctrl+S writes it without asking.
                 Press(Keys.kbCtrlS);
-                var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
-                await bridge.Invoke(() => Assert.Same(picker.fileName, picker.current));
-                await bridge.Invoke(() => picker.fileName!.SetData(""));    // the input starts with the folder wildcard; replace it
-                Type(saved);
-                await Shot(bridge, "save-project-as", "file-name-typed", "wf1");
-                Press(Keys.kbEnter);
                 await Until(bridge, () => File.Exists(saved) && !main.Dirty, 30);
                 await bridge.Invoke(() => { Assert.Equal(saved, main.ProjectPath); Assert.DoesNotContain("*", main.title); });
                 await Shot(bridge, "workspace", "new-project-saved", "wf1");
+                Send(WorkbenchApp.CloseProject); await Until(bridge, () => app.Project is null);
             }, showStart: true);
-            var project = WorkbenchProject.Load(saved);
-            Assert.Equal(Target, project.Target); Assert.Equal(2, project.SelectedIds.Length); Assert.Equal(1, project.Version);
+            using var native = NativeProject.Open(saved);
+            var project = native.Read(); native.Session.Close(TSharpWorkbench.Storage.CloseChoice.Discard);
+            Assert.Equal(Target, project.Target); Assert.Equal(new[] { Status, Dialog }.Order(), project.SelectedIds.Order()); Assert.Equal(1, project.Version);
         }
-        finally { Delete(root); }
+        finally { ProjectLocation.Home = home; NativeProject.WorkspaceRoot = workspace; Delete(root); }
     }
 
     // ── Workflow 2: functional run ───────────────────────────────────────────────────
@@ -215,11 +223,18 @@ public sealed class ProductQualificationTests
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await Wait(bridge, () => app.Start);
-                // Ctrl+O: the framework file dialog; the full path is typed and Enter opens the project.
+                // Ctrl+O opens native projects only: a .twproj file is refused with the reason, and nothing is opened.
                 Press(Keys.kbCtrlO);
                 var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Open project"));
                 await bridge.Invoke(() => picker.fileName!.SetData(""));
                 Type(project); Press(Keys.kbEnter);
+                await Until(bridge, () => app.Notifications.History.Any(n => n.Message.Contains("Native projects use the .tsw extension")));
+                await Settle(bridge);
+                await bridge.Invoke(() => { while (app.DeskTop!.TopView() is TDialog d and not WorkbenchStartWindow) { d.EndModal(Views.cmCancel); break; } });
+                await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
+                await bridge.Invoke(() => Assert.Null(app.Project));
+                // The .twproj session (command line --project) keeps the workspace with its scenario list.
+                await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
                 // Mark the passing dialog scenario and the expected-failure scenario (assertion inspection).
                 Press(Keys.kbAltC); await Until(bridge, () => ReferenceEquals(main.current, main.TestList));
@@ -245,7 +260,7 @@ public sealed class ProductQualificationTests
                 var results = await Wait(bridge, () => main.ResultsWindow);
                 await bridge.Invoke(() =>
                 {
-                    Assert.Same(results, app.DeskTop!.current); Assert.Contains("Verdict   FAILED", results.HeaderText);
+                    Assert.Same(results, app.DeskTop!.current); Assert.Contains("Overall   FAILED", results.HeaderText);
                     Assert.Contains(results.ExecutionRows, r => r.Contains("Failed (expected)") && r.Contains(Failure));
                     Assert.Contains(results.ExecutionRows, r => r.Contains("Passed") && r.Contains(Dialog));
                     // Default focus is the first problem execution.
@@ -315,8 +330,8 @@ public sealed class ProductQualificationTests
                 await Shot(bridge, "run-configuration", "visual-keep-candidates", "wf3");
                 Press(Keys.kbEnter); await Until(bridge, () => main.Busy, 30); await Until(bridge, () => !main.Busy, 120);
                 string first = Directory.GetDirectories(runs, "run-*").Single();
-                // The finish notice uses the Results verdict (formerly "FAILED (1 passed / 0 failed / 0 blocked)").
-                await bridge.Invoke(() => Assert.Contains(app.Notifications.History, n => n.Message.StartsWith("Run finished: PASSED - VISUAL FAILED (1 passed / 0 failed / 0 blocked)", StringComparison.Ordinal)));
+                // The finish notice uses the Results verdict.
+                await bridge.Invoke(() => Assert.Contains(app.Notifications.History, n => n.Message.StartsWith("Run finished: VISUAL FAILED (1 passed / 0 failed / 0 blocked)", StringComparison.Ordinal)));
                 // Results → Compare (Alt+C): the candidate only (no approved baseline yet).
                 Press(Keys.kbF6); var results = await Wait(bridge, () => main.ResultsWindow);
                 await bridge.Invoke(() => Assert.Contains(results.ExecutionRows, r => r.Contains("MISSING")));
@@ -350,7 +365,7 @@ public sealed class ProductQualificationTests
                 await Shot(bridge, "candidate-review", "confirmation-ticked", "wf3");
                 Press(Keys.kbAltA);
                 var confirm = await Wait(bridge, () => Modal(app, WorkbenchBaselineDialogs.ConfirmTitle(false)));
-                await bridge.Invoke(() => Assert.Equal("Cancel", (confirm.current as TButton)?.Title));
+                await bridge.Invoke(() => Assert.Equal("~C~ancel", (confirm.current as TButton)?.Title));
                 await Shot(bridge, "approval-confirmation", "cancel-default", "wf3");
                 Press(Keys.kbAltA); await Until(bridge, () => File.Exists(approved));
                 Assert.Equal(Hash(Path.Combine(first, key + ".candidate.tvs1")), Hash(approved));
@@ -374,28 +389,15 @@ public sealed class ProductQualificationTests
 
     // ── Workflow 4: native evidence on the ordinary TVDemo target ─────────────────────
 
-    public sealed class TvDemoFactAttribute : FactAttribute
-    {
-        public TvDemoFactAttribute() { if (!File.Exists(TvDemoProject)) Skip = "Run scripts/prepare-tvdemo.ps1 first."; }
-    }
-    public sealed class TvDemoTheoryAttribute : TheoryAttribute
-    {
-        public TvDemoTheoryAttribute() { if (!File.Exists(TvDemoProject)) Skip = "Run scripts/prepare-tvdemo.ps1 first."; }
-    }
-    // TSW_TVDEMO_PROJECT selects another prepared deployment (for example a package-mode OutputRoot).
-    private static string TvDemoProject => Environment.GetEnvironmentVariable("TSW_TVDEMO_PROJECT") is { Length: > 0 } custom ? custom
-        : Path.Combine(RepositoryRoot(), "artifacts", "tvdemo", "current", "tvdemo.twproj");
-
-    [TvDemoFact]
+    [FixtureFact(Needs.TvDemoProject | Needs.Windows)]
     public async Task Workflow4NativeEvidenceProvenanceOnTvDemo()
     {
-        if (!OperatingSystem.IsWindows()) return;
         string root = Temp(); var opened = new List<(string Path, bool Folder)>();
         var previous = WorkbenchDialog.Opener; WorkbenchDialog.Opener = (p, f) => opened.Add((p, f));
         try
         {
             string runs = Path.Combine(root, "runs");
-            string project = SaveProject(root, "wf4.twproj", WorkbenchProject.Load(TvDemoProject) with { OutputRoot = runs, SelectedIds = ["tvdemo/menu"], ScreenSizes = ["80x25"] });
+            string project = SaveProject(root, "wf4.twproj", WorkbenchProject.Load(Fixtures.TvDemoProject!) with { OutputRoot = runs, SelectedIds = ["tvdemo/menu"], ScreenSizes = ["80x25"] });
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await Loaded(app, bridge);
@@ -524,8 +526,8 @@ public sealed class ProductQualificationTests
                 await Loaded(app, bridge);
                 await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await LoadedProject(app, bridge);
-                // Results > Open run... (menu by keyboard: Alt+R, then O) opens the run.json picker; type the path, Enter.
-                Press(Keys.kbAltR); await Settle(bridge); Press('r');
+                // Open run... (the command of the button in Run Explorer and Results) opens the run.json picker; type the path, Enter.
+                Send(WorkbenchDialog.OpenRun);
                 var picker = (TFileDialog)await Wait(bridge, () => app.DeskTop!.TopView() is TFileDialog d ? d : null);
                 await Shot(bridge, "open-completed-run", "picker", "wf6");
                 await bridge.Invoke(() => picker.fileName!.SetData(""));
@@ -838,14 +840,15 @@ public sealed class ProductQualificationTests
     [InlineData(120, 36, false)]
     public async Task InventoryOfEveryCurrentWindowType(int width, int height, bool full)
     {
-        string root = Temp();
+        string root = Temp(); string? workspace = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
         try
         {
             string runs = Path.Combine(root, "runs"), store = Store(root);
             string project = SaveProject(root, "inventory.twproj", new WorkbenchProject
                 { Name = "Inventory sample", Target = Target, OutputRoot = runs, SelectedIds = [Status, Failure], BaselineStore = store, TestType = "visual", VisualBehavior = "candidates", ScreenSizes = ["80x25"] });
-            string settings = Path.Combine(root, "settings.json");
-            new WorkbenchPreferences("", "", null, "80x25") { RecentProjects = [project] }.Save(settings);
+            string settings = Path.Combine(root, "settings.json"), native = ProjectInformationUxTests.SaveNative(root, "native.tsw", WorkbenchProject.Load(project));
+            byte[] nativeBytes = File.ReadAllBytes(native);
+            new WorkbenchPreferences("", "", null, "80x25") { RecentProjects = [native] }.Save(settings);
             string g = $"{width}x{height}";
             await Drive(width, height, root, async (app, bridge) =>
             {
@@ -858,8 +861,7 @@ public sealed class ProductQualificationTests
                     foreach (var (key, menu) in new[] { (Keys.kbAltP, "project"), (Keys.kbAltT, "test"), (Keys.kbAltR, "results"), (Keys.kbAltB, "baselines"), (Keys.kbAltW, "window"), (Keys.kbAltH, "help") })
                     { Press(key); await Settle(bridge); await Shot(bridge, "menu-" + menu, "no-project", "inventory"); Press(Keys.kbEsc); await Settle(bridge); }
                 }
-                await bridge.Invoke(() => app.ShowStart()); await Wait(bridge, () => app.Start);
-                Press(Keys.kbEnter);
+                await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
                 var main = await LoadedProject(app, bridge);
                 await Shot(bridge, "workspace", "project-loaded", "inventory");
                 if (full)
@@ -913,20 +915,12 @@ public sealed class ProductQualificationTests
                 Press(Keys.kbF1); await Wait(bridge, () => app.HelpWindow); await Shot(bridge, "keyboard-reference", "f1", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
                 Send(WorkbenchApp.TestModes); await Wait(bridge, () => app.HelpWindow); await Shot(bridge, "test-modes-and-drivers", "help", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
                 Send(WorkbenchApp.About); await Wait(bridge, () => Modal(app, "About TSharpWorkbench")); await Shot(bridge, "about", "help", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
-                // File pickers: Open project, Save project as, Open completed run (Results Alt+O).
+                // File pickers: Open project, Open completed run (Results Alt+O); Save project as follows with the native project.
                 Press(Keys.kbCtrlO); await Wait(bridge, () => Modal(app, "Open project")); await Shot(bridge, "open-project", "picker", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
-                Send(WorkbenchApp.SaveAsProject); var saveAs = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
-                await Shot(bridge, "save-project-as", "picker", "inventory");
-                await bridge.Invoke(() => saveAs.fileName!.SetData(project)); Send(Views.cmOK);
-                await Wait(bridge, () => Modal(app, "Replace project?")); await Shot(bridge, "replace-project", "cancel-default", "inventory");
-                Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
                 PressAlt('4'); await Until(bridge, () => ReferenceEquals(app.DeskTop!.current, results));
                 Press(Keys.kbAltO); await Wait(bridge, () => app.DeskTop!.TopView() as TFileDialog);
                 await Shot(bridge, "open-completed-run", "picker", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
-                // Standard error dialog (a real save failure) and Unsaved Project Changes.
-                Task saving = bridge.Invoke(() => main.SaveProject(false, Path.Combine(root, "missing-folder", "copy.twproj")));
-                await Wait(bridge, () => Modal(app, "Cannot Save Project")); await Shot(bridge, "error-dialog", "cannot-save-project", "inventory");
-                Press(Keys.kbEsc); await saving.WaitAsync(TimeSpan.FromSeconds(20));
+                // Unsaved Project Changes.
                 await bridge.Invoke(() => main.TestList.Toggle(Dialog));
                 Send(WorkbenchApp.CloseProject); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
                 await Shot(bridge, "unsaved-changes", "close-cancel-default", "inventory"); Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
@@ -946,9 +940,21 @@ public sealed class ProductQualificationTests
                     Press(Keys.kbF6); await Wait(bridge, () => main.ResultsWindow); Press(Keys.kbCtrlLeft); await Settle(bridge);
                     await Shot(bridge, "results", "earlier-run", "inventory");
                 }
+                // A native project opened from the Start Page (Enter on the recent project): Project Information, Save project
+                // as, and the standard error dialog (a real failure: an existing project is never replaced).
+                await bridge.Invoke(() => main.CloseApproved()); await Until(bridge, () => app.Project is null);
+                await bridge.Invoke(() => app.ShowStart()); await Wait(bridge, () => app.Start); await Settle(bridge);
+                Press(Keys.kbEnter); await Wait(bridge, () => app.Overview); await Shot(bridge, "project-information", "native-project", "inventory");
+                Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null); await LoadedProject(app, bridge);
+                Send(WorkbenchApp.SaveAsProject); var saveAs = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+                await Shot(bridge, "save-project-as", "picker", "inventory");
+                await bridge.Invoke(() => saveAs.fileName!.SetData(native)); Send(Views.cmOK);
+                await Wait(bridge, () => Modal(app, "Cannot Save Project")); await Shot(bridge, "error-dialog", "cannot-save-project", "inventory");
+                Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
+                Assert.Equal(nativeBytes, File.ReadAllBytes(native));
             }, showStart: true, settings: settings);
         }
-        finally { Delete(root); }
+        finally { NativeProject.WorkspaceRoot = workspace; Delete(root); }
     }
 
     // Run Ended Unexpectedly (a genuine runner-side failure) for the inventory at the primary grid.
@@ -984,20 +990,19 @@ public sealed class ProductQualificationTests
 
     // TVDemo with every target display driver and its native evidence kind. Environment-unavailable backends are
     // recorded (not converted to PASS); the provenance of every native artifact is checked against its layer.
-    [TvDemoTheory]
+    [FixtureTheory(Needs.TvDemoProject | Needs.Windows)]
     [InlineData("NullDriver", 0, 0)]
     [InlineData("SDLDriver", 1, 1)]
     [InlineData("SDLGpuDriver", 2, 2)]
     [InlineData("Win32ConsoleDriver", 3, 3)]
     public async Task RealTvDemoBackendsThroughWorkbench(string backend, int driverItem, int evidenceItem)
     {
-        if (!OperatingSystem.IsWindows()) return;
         string root = Temp(); var opened = new List<(string Path, bool Folder)>();
         var previous = WorkbenchDialog.Opener; WorkbenchDialog.Opener = (p, f) => opened.Add((p, f));
         try
         {
             string runs = Path.Combine(root, "runs");
-            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(TvDemoProject) with { OutputRoot = runs, SelectedIds = ["tvdemo/menu"], ScreenSizes = ["80x25"] });
+            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(Fixtures.TvDemoProject!) with { OutputRoot = runs, SelectedIds = ["tvdemo/menu"], ScreenSizes = ["80x25"] });
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await Loaded(app, bridge);
@@ -1038,12 +1043,13 @@ public sealed class ProductQualificationTests
         finally { WorkbenchDialog.Opener = previous; Delete(root); }
     }
 
-    // Commander: one representative maintained external scenario on the existing ordinary pilot deployment (// artifacts/commander/current); nothing is rebuilt and the Commander repository is never touched.
+    // Commander: one representative maintained external scenario on an ordinary Commander deployment
+    // the caller prepared; nothing is rebuilt and the Commander repository is never written.
     public sealed class CommanderFactAttribute : FactAttribute
     {
-        public CommanderFactAttribute() { if (!File.Exists(CommanderExecutable)) Skip = "No ordinary Commander deployment at artifacts/commander/current (scripts/prepare-commander.ps1)."; }
+        public CommanderFactAttribute() { if (!File.Exists(CommanderProject)) Skip = "Set TSWB_COMMANDER_PILOT_PROJECT to a project with a prepared ordinary Commander and commander/menu/f10-open-close."; }
     }
-    private static string CommanderExecutable => Path.Combine(RepositoryRoot(), "artifacts", "commander", "current", "target", "TSharpCommander.exe");
+    private static string? CommanderProject => Environment.GetEnvironmentVariable("TSWB_COMMANDER_PILOT_PROJECT");
 
     [CommanderFact]
     public async Task RealCommanderRepresentativeScenarioThroughWorkbench()
@@ -1052,13 +1058,9 @@ public sealed class ProductQualificationTests
         try
         {
             string runs = Path.Combine(root, "runs");
-            string source = Path.Combine(RepositoryRoot(), "examples", "TSharpCommander", "commander.twproj");
-            var maintained = WorkbenchProject.Load(source);
-            string project = Path.Combine(Path.GetDirectoryName(source)!, $"ui-{Guid.NewGuid():N}.twproj");
-            try
+            // A temporary copy; the loaded project has absolute paths.
+            string project = SaveProject(root, "commander.twproj", WorkbenchProject.Load(CommanderProject!) with { OutputRoot = runs, SelectedIds = ["commander/menu/f10-open-close"], ScreenSizes = ["80x25"] });
             {
-                // A temporary copy beside the maintained project keeps its relative scenario paths; output goes to the temp root.
-                (maintained with { OutputRoot = runs, SelectedIds = ["commander/menu/f10-open-close"], ScreenSizes = ["80x25"] }).Save(project);
                 await Drive(140, 40, root, async (app, bridge) =>
                 {
                     await Loaded(app, bridge);
@@ -1079,7 +1081,6 @@ public sealed class ProductQualificationTests
                     Assert.Contains(results.ExecutionRows, r => r.StartsWith(" +  Passed", StringComparison.Ordinal));
                 });
             }
-            finally { File.Delete(project); }
         }
         finally { Delete(root); }
     }

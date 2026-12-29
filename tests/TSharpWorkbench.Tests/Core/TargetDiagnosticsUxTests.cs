@@ -34,20 +34,25 @@ public sealed class TargetDiagnosticsUxTests
             if (candidate is { Length: > 0 } && File.Exists(candidate)) return Path.GetFullPath(candidate);
         return null;
     }
-    // A disposable copy of the prepared deployment (top-level files; no symbols or XML docs), minus the named files.
+    // A disposable copy of the prepared deployment. With files left out it is a plain deployment, not the prepared copy
+    // its record describes, so the record stays behind as well.
     private static string CopyTvDemo(string root, params string[] without)
     {
         string source = Path.GetDirectoryName(PreparedTvDemo() ?? throw new InvalidOperationException("No prepared TVDemo deployment: run scripts/prepare-tvdemo.ps1."))!;
         string target = Path.Combine(root, "tvdemo-" + Guid.NewGuid().ToString("N")[..6]);
         Directory.CreateDirectory(target);
-        foreach (string file in Directory.GetFiles(source))
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
         {
             string name = Path.GetFileName(file);
-            if (name.EndsWith(".pdb", StringComparison.OrdinalIgnoreCase) || name.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) || without.Contains(name, StringComparer.OrdinalIgnoreCase)) continue;
-            File.Copy(file, Path.Combine(target, name));
+            if (without.Contains(name, StringComparer.OrdinalIgnoreCase) || without.Length > 0 && name == PreparationManifest.FileName) continue;
+            string copy = Path.Combine(target, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
+            File.Copy(file, copy);
         }
         return Path.Combine(target, TvDemoExe);
     }
+    // The summary is wrapped to the dialog's width; the text is compared without its line breaks.
+    private static string Flat(string text) => text.Replace('\n', ' ');
     private static string Temp() => Path.Combine(Path.GetTempPath(), "target-diagnostics-" + Guid.NewGuid().ToString("N")[..10]);
     private static void Delete(string root)
     {
@@ -68,10 +73,10 @@ public sealed class TargetDiagnosticsUxTests
 
     // ── A. static diagnostics ─────────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared)]
     public void PreparedTvDemoDeploymentIsAcceptedWithoutClaimingRuntimeSuccess()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
@@ -96,10 +101,10 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared)]
     public void MissingProxyBlocksProxyScenariosOnlyAndNamesTheSearchedPath()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
@@ -124,10 +129,10 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared)]
     public void MissingDependenciesAreContextual()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
@@ -153,17 +158,17 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared | Needs.OlderFramework)]
     public void IncompatibleFrameworkIdentityIsAnErrorForProxyRuns()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared | Needs.OlderFramework);
         string root = Temp();
         try
         {
             string exe = CopyTvDemo(root);
             string folder = Path.GetDirectoryName(exe)!;
-            // Replace the framework with an assembly of another identity/version (1.0 instead of 1.1).
-            File.Copy(Path.Combine(folder, TargetDiagnostics.TestingFile), Path.Combine(folder, "TSharpVision.dll"), true);
+            // The framework of the previous major (the published TSharpVision 1.0.0).
+            File.Copy(CompatibilityTests.OlderFramework()!, Path.Combine(folder, "TSharpVision.dll"), true);
             var report = Report(exe, ProxyRun());
             var framework = report.Findings.First(f => f.Component == "Framework");
             Assert.Equal(("FW002", DiagnosticSeverity.Error, true), (framework.Code, framework.Severity, framework.Blocking));
@@ -190,7 +195,12 @@ public sealed class TargetDiagnosticsUxTests
         // A failed catalog handshake is "incompatible" and blocks diagnostic runs.
         var failed = Report(sample, CompiledRun(), new CatalogFacts(false, 0, 0, 0, "Target protocol schema mismatch.", []));
         Assert.True(Finding(failed, "HOST003").Blocking);
-        if (PreparedTvDemo() is null) return;
+    }
+
+    [FixtureFact(Needs.TvDemoPrepared)]
+    public void FixtureBoundDocumentOnAnOrdinaryApplicationIsExplained()
+    {
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
@@ -212,10 +222,10 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared)]
     public void StaticInspectionStartsNothingWritesNothingAndFollowsTheDeployment()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
@@ -242,10 +252,10 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared | Needs.Windows)]
     public async Task VerifyTargetHandshakesAndAlwaysCleansUp()
     {
-        if (PreparedTvDemo() is null || !OperatingSystem.IsWindows()) return;
+        Fixtures.Use(Needs.TvDemoPrepared | Needs.Windows);
         string root = Temp();
         try
         {
@@ -317,7 +327,7 @@ public sealed class TargetDiagnosticsUxTests
         // Any other failure keeps its original Result/Reason presentation (historical runs read the same way).
         var failed = batch with { Results = [new("tvdemo/about", "80x25", ScenarioOutcomes.Failed, "1 assertion(s) did not pass. [step 2 (checkpoint about), grid 80x25]", [], true, true, true, ScenarioOutcomes.Passed)] };
         var plain = ResultText.Overview(failed, failed.Results[0], null, null, null);
-        Assert.StartsWith("Result     FAILED", plain[0].Text);
+        Assert.StartsWith("Functional FAILED", plain[0].Text);
         Assert.Equal("Reason     1 assertion(s) did not pass. [step 2 (checkpoint about), grid 80x25]", plain[1].Text);
         Assert.DoesNotContain(plain, r => r.Technical is not null);
     }
@@ -385,9 +395,9 @@ public sealed class TargetDiagnosticsUxTests
                     Assert.True(basic.SaveDefaults.origin.y == basic.size.y - 5);
                     // No group boxes: Basic is plain labels and controls.
                     Assert.DoesNotContain(Children(basic), v => v is TGroupBox);
-                    Assert.Contains("1 scenario x 1 size = 1 execution", basic.SummaryText);
-                    Assert.Contains("Target: TSharpWorkbench.SampleTarget.exe - Ready", basic.SummaryText);
-                    Assert.Contains("Driver: headless (NullDriver)", basic.SummaryText);
+                    Assert.Contains("1 scenario x 1 size = 1 execution", Flat(basic.SummaryText));
+                    Assert.Contains("Target: TSharpWorkbench.SampleTarget.exe - Ready", Flat(basic.SummaryText));
+                    Assert.Contains("Driver: headless (NullDriver)", Flat(basic.SummaryText));
                     Assert.Contains("Native diagnostic unavailable", basic.Inline);
                     Assert.False(basic.Mode.ButtonState(2));
                     // A compiled catalog: window drivers are disabled, not hidden.
@@ -409,7 +419,7 @@ public sealed class TargetDiagnosticsUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.True(basic.RunButton.GetState(Views.sfDisabled));
-                    Assert.StartsWith("! Cannot run: Custom size '300x10'", basic.SummaryText);
+                    Assert.StartsWith("! Cannot run: Custom size '300x10'", Flat(basic.SummaryText));
                 });
                 // Switch to Advanced: the same values arrive (scope, sizes text, mode); nothing runs, nothing is applied.
                 await bridge.Invoke(() => { basic.Scope.value = 2; basic.Mode.value = 1; basic.SaveDefaults.value = 1; Nudge(basic); });
@@ -434,9 +444,9 @@ public sealed class TargetDiagnosticsUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.Equal((2u, 1u, 5u, "100x30", 1u), (basic.Scope.value, basic.Mode.value, basic.Sizes.value, basic.CustomSizes.Data, basic.SaveDefaults.value));
-                    Assert.Contains("Advanced options active: Keep baseline candidates for review", basic.SummaryText);
-                    Assert.Contains("step timeout 5000 ms", basic.SummaryText);
-                    Assert.Contains("Comparison: Compare and keep candidates", basic.SummaryText);
+                    Assert.Contains("Advanced options active: Keep baseline candidates for review", Flat(basic.SummaryText));
+                    Assert.True(Flat(basic.SummaryText).Contains("step timeout 5000 ms"), Flat(basic.SummaryText));
+                    Assert.Contains("Comparison: Compare and keep candidates", Flat(basic.SummaryText));
                     Assert.Equal(WorkbenchPreferences.BasicView, main.RunView);
                     Assert.Equal(before, main.CaptureProject().Fingerprint()); Assert.Equal(session, main.SessionRun.Fingerprint());
                 });
@@ -464,16 +474,16 @@ public sealed class TargetDiagnosticsUxTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.TvDemoPrepared)]
     public async Task ProxyProjectBlockedByMissingProxyAndFriendlyStartupFailure()
     {
-        if (PreparedTvDemo() is null) return;
+        Fixtures.Use(Needs.TvDemoPrepared);
         string root = Temp();
         try
         {
             Directory.CreateDirectory(root);
             string exe = CopyTvDemo(root, TargetDiagnostics.ProxyFile);
-            string about = Path.Combine(RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json");
+            string about = Fixtures.TvDemoDocument("about.scenario.json");
             string projectPath = Path.Combine(root, "tvdemo.twproj");
             new WorkbenchProject { Name = "TVDemo", Target = exe, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [about], SelectedIds = ["tvdemo/about"],
                 ScreenSizes = ["80x25", "140x40"], ProxyBackend = "SDLDriver" }.Save(projectPath);
@@ -499,8 +509,8 @@ public sealed class TargetDiagnosticsUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.True(basic.RunButton.GetState(Views.sfDisabled));
-                    Assert.StartsWith("! Target not ready: Proxy assembly missing: TSharpWorkbench.Proxy.dll.", basic.SummaryText);
-                    Assert.Contains("Target: TSharpVision.Samples.TVDemo.exe - Not ready: Proxy assembly missing", basic.SummaryText);
+                    Assert.StartsWith("! Target not ready: Proxy assembly missing: TSharpWorkbench.Proxy.dll.", Flat(basic.SummaryText));
+                    Assert.Contains("Target: TSharpVision.Samples.TVDemo.exe - Not ready: Proxy assembly missing", Flat(basic.SummaryText));
                     Assert.Equal(1u, basic.Display.value);   // SDL window stays selected; nothing substituted
                     Assert.Contains(basic.Problems, p => p.Area == RunArea.Target);
                 });

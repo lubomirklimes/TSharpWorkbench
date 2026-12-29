@@ -239,7 +239,9 @@ internal sealed class WorkbenchRunBasicDialog : TDialog
         lines.Add($"{a.Scenarios} scenario{(a.Scenarios == 1 ? "" : "s")} x {p.ScreenSizes.Length} {sizesWord} = {a.Executions} execution{(a.Executions == 1 ? "" : "s")}");
         if (a.Target.Length > 0) lines.Add("Target: " + a.Target);
         string driver = p.TestType == "rendering" ? WorkbenchCapabilities.TargetDriverName(p.Mode) + " (Native diagnostic)" : WorkbenchCapabilities.TargetDriverName(p.ProxyBackend);
-        lines.Add("Driver: " + driver + "   Output: " + (context.Output.Length > 0 ? context.Output : "the project's runs folder"));
+        // One row: a long output path is shortened so that the settings below it stay visible.
+        string where = "Driver: " + driver + "   Output: ";
+        lines.Add(where + (context.Output.Length > 0 ? WorkbenchText.Path(context.Output, Math.Max(20, width - where.Length)) : "the project's runs folder"));
         if (p.TestType == "visual")
         {
             lines.Add(p.BaselineStore is null ? "Visual baselines: Not configured (Properties... sets the manifest)"

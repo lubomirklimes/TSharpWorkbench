@@ -59,7 +59,7 @@ public sealed class ExternalDocumentFreshnessTests
             Assert.NotNull(stale);
             Assert.StartsWith("Nothing was run", stale);
             Assert.Contains("'ext/a': a.scenario.json was edited on disk after the catalog was loaded", stale);
-            Assert.Contains("Refresh the catalog with F2", stale);
+            Assert.Contains("Refresh Scenario Manager with F2", stale);
             // Same bytes again but a newer write time: content matches, the attachment stamps do not (refresh required).
             File.WriteAllText(a, ProxyDocument("ext/a")); Touch(a);
             Assert.Contains("the attached scenario files changed after the catalog was loaded", ScenarioFiles.StaleRun([Id(catalog, "ext/a")], [a, b], stamps));
@@ -159,16 +159,10 @@ public sealed class ExternalDocumentFreshnessTests
             await RunPasses(app, bridge, main, "ext/a");
             lines.Add("after refresh: ext/a passed");
 
-            // 3. Save while discovery is loading still works.
-            await bridge.Invoke(() =>
-            {
-                Command(main, WorkbenchDialog.Load);
-                Assert.True(main.Busy);
-                Assert.True(main.SaveProject(false, path));
-                Assert.DoesNotContain(app.Notifications.History, n => n.Message.Contains("Wait for the run"));
-            });
+            // 3. A reload that is still in progress never runs the previous catalog (saving meanwhile: ProjectCreationTests).
+            await bridge.Invoke(() => { Command(main, WorkbenchDialog.Load); Assert.True(main.Busy); });
             await Until(bridge, () => !main.Busy, 60);
-            lines.Add("save while loading: saved");
+            lines.Add("reloaded");
 
             // 4. Remove ext/b while its reload cannot happen (the executable is temporarily unavailable, as after a failed
             //    reload): the old catalog still lists ext/b, but it is no longer eligible to run.

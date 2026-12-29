@@ -158,10 +158,9 @@ public sealed class EditorTests
     {
         string repo = RepositoryRoot(), root = Temp(); Directory.CreateDirectory(root);
         var sources = new List<string>();
-        sources.AddRange(Directory.GetFiles(Path.Combine(repo, "examples"), "*.scenario.json", SearchOption.AllDirectories));
+        sources.AddRange(Directory.GetFiles(Path.Combine(repo, "tests", "fixtures"), "*.scenario.json", SearchOption.AllDirectories));
         sources.AddRange(Directory.GetFiles(Path.Combine(repo, "diagnostics"), "*.scenario.json", SearchOption.AllDirectories).Where(f => !f.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar)));
-        string commander = Environment.GetEnvironmentVariable("TSWB_FIXTURE_COMMANDER_SCENARIOS") is { Length: > 0 } c ? c : @"C:\TurboVision\GIT\TSharpCommander\diagnostics\CommanderTestTarget\ExternalScenarios";
-        if (Directory.Exists(commander)) sources.AddRange(Directory.GetFiles(commander, "*.json").Where(f => !f.EndsWith("visual-baselines.json", StringComparison.OrdinalIgnoreCase)));
+        if (Environment.GetEnvironmentVariable("TSWB_FIXTURE_COMMANDER_SCENARIOS") is { Length: > 0 } commander && Directory.Exists(commander)) sources.AddRange(Directory.GetFiles(commander, "*.json").Where(f => !f.EndsWith("visual-baselines.json", StringComparison.OrdinalIgnoreCase)));
         Assert.True(sources.Count >= 13, "repository scenarios found: " + sources.Count);
         var report = new List<object>();
         int byteExact = 0, semantic = 0, readOnly = 0;
@@ -590,7 +589,7 @@ public sealed class EditorTests
         string root = Temp(), home = Path.Combine(root, "home"), docs = Path.Combine(root, "docs");
         Directory.CreateDirectory(docs);
         string doc = Path.Combine(docs, "about.scenario.json");
-        File.Copy(Path.Combine(RepositoryRoot(), "examples", "TVDemo", "scenarios", "about.scenario.json"), doc);
+        File.Copy(Fixtures.TvDemoDocument("about.scenario.json"), doc);
         string path = SaveProject(root, "grid.twproj", new WorkbenchProject { Name = "Grid", Target = Target, OutputRoot = Path.Combine(root, "runs"), ScenarioFiles = [doc] });
         await Drive(width, height, root, home, async (app, bridge) =>
         {

@@ -24,6 +24,20 @@ dotnet build TSharpWorkbench.slnx -c Release --artifacts-path artifacts/<fresh-n
 
 The override lives in ignored `artifacts/local-tsharpvision` with a checked copy of the packages and its own package folder, so nothing reaches the global NuGet cache or the checked-in locks. Run the script again after every change of the packages. Such a build cannot be published. `-Remove` deletes it. The help of the script describes the final update to a published version. Semantic steps are compiled in when the version is 2.0 or later.
 
+## Running the whole test suite
+
+The solution build does not run anything. The suite needs prepared targets, and one hanging class must not hide the others, so two scripts do it on the machine at hand (Windows for the console, SDL and TVDemo classes):
+
+```powershell
+dotnet build TSharpWorkbench.slnx -c Release --artifacts-path artifacts/suite/build
+dotnet build diagnostics/SemanticTarget/SemanticTarget.csproj -c Release --artifacts-path artifacts/suite/build
+./scripts/test-fixtures.ps1 -Build artifacts/suite/build -Output artifacts/suite/fixtures
+. ./artifacts/suite/fixtures/environment.ps1
+./scripts/test-classes.ps1 -Assembly (Get-ChildItem artifacts/suite/build/bin/*.Tests/release/*.Tests.dll) -Output artifacts/suite/run -Exclude '\.Manual\.' -RequireFixtures
+```
+
+`test-fixtures.ps1` prepares ProxyOrdinary, SemanticTarget and TVDemo (its pinned source is downloaded unless `-TvDemo` names a copy; `-SkipTvDemo` leaves its tests skipped) and writes the variables below. `test-classes.ps1` runs every class in its own bounded host and writes `ledger.json`, `not-passed.json` and the TRX files. A test whose input is missing is skipped with the reason, never passed; `-RequireFixtures` makes such a skip fail the run. CI runs the headless, payload integrity and semantic subset of [release.md](release.md), not the whole suite.
+
 ## Targeted test inputs
 
 Set only the inputs needed by the tests you select. Evidence and capture variables name output directories; target variables name prepared executables. Tests requiring an external application need a compatible deployment built separately.
@@ -33,6 +47,9 @@ Set only the inputs needed by the tests you select. Evidence and capture variabl
 | `TSWB_PROXY_TARGET`, `TSWB_PROXY_SCENARIO`, `TSWB_PROXY_RESULTS`, `TSWB_PROXY_CONTROLLER` | Ordinary Proxy deployment, scenario JSON, result directory, and optional ConsoleController executable. See the [Proxy fixture workflow](../diagnostics/ProxyOrdinary/README.md). |
 | `TSWB_SEMANTIC_TARGET` | Prepared [SemanticTarget](../diagnostics/SemanticTarget/README.md) built with TSharpVision 2.0; without it the semantic session tests are skipped. |
 | `TSWB_PRODUCT_TARGET`, `TSWB_PROXY_PAYLOAD` | Prepared ordinary recording target and Proxy payload directory. |
+| `TSWB_ORDINARY_TARGET` | Unprepared ProxyOrdinary build: preparation, diagnostics, repair and editor tests copy it. |
+| `TSWB_TVDEMO_LOCAL`, `TSWB_TVDEMO_ORIGINAL`, `TSWB_DIAGNOSTICS_TVDEMO_TARGET` and `TSWB_TVDEMO_TARGET`, `TSW_TVDEMO_PROJECT` | Unprepared TVDemo with project references, unprepared TVDemo with packages, a prepared copy (both names), and a project whose target is such a copy. |
+| `TSWB_COMMANDER_PILOT_PROJECT`, `TSWB_RESULTS_COMMANDER_ROOT` | TSharpCommander project and result root of the external pilot tests; another repository, optional. |
 | `TSWB_DIAGNOSTIC_TEST_TARGET`, `TSWB_DIAGNOSTIC_TEST_OUTPUT` | Explicit diagnostic Commander TUI smoke target and output directory. |
 | `TSWB_FIXTURE_RESULTS`, `TSWB_FIXTURE_COMMANDER_SCENARIOS` | Fixture qualification output directory and external Commander scenario directory. |
 | `TSWB_FIXTURE_REVISION`, `TSWB_FIXTURE_CLEANUP_MARKER` | SampleTarget child-process test inputs for contract drift and cleanup verification; normally supplied by the tests themselves. |

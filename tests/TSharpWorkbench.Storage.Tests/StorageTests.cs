@@ -8,6 +8,12 @@ using Xunit;
 
 namespace TSharpWorkbench.Storage.Tests;
 
+// Unix unlink semantics differ (an open file does not block its replacement); the fault injection tests are portable.
+public sealed class WindowsFactAttribute : FactAttribute
+{
+    public WindowsFactAttribute() => Skip = OperatingSystem.IsWindows() ? null : "Windows file sharing semantics.";
+}
+
 public sealed class StorageTests : IDisposable
 {
     private readonly string root = Path.Combine(Path.GetTempPath(), "TSW-storage-tests-" + Guid.NewGuid().ToString("N"));
@@ -24,14 +30,22 @@ public sealed class StorageTests : IDisposable
             if (File.Exists(Path.Combine(dir.FullName, "TSharpWorkbench.slnx"))) return dir.FullName;
         throw new DirectoryNotFoundException("Repository test assets not found.");
     }
+    // Beside this test output with --artifacts-path (bin/<project>/<configuration>), else in the project's own bin folder.
+    private static string CrashProbe()
+    {
+        const string name = "TSharpWorkbench.Storage.CrashProbe";
+        var output = new DirectoryInfo(Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory));
+        string[] candidates = [Path.Combine(output.Parent!.Parent!.FullName, name, output.Name, name + ".dll"),
+            Path.Combine(Repository(), "tests", name, "bin", output.Parent.Name, output.Name, name + ".dll")];
+        return candidates.FirstOrDefault(File.Exists) ?? throw new FileNotFoundException("Crash probe not built: " + string.Join(", ", candidates));
+    }
     [Theory]
     [InlineData("unsaved")]
     [InlineData("transaction")]
     public async Task KilledProcessReleasesLocksAndRollsBackUncommittedSqlite(string mode)
     {
         Saved();
-        string configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-        string probe = Path.Combine(Repository(), "tests", "TSharpWorkbench.Storage.CrashProbe", "bin", configuration, "net10.0", "TSharpWorkbench.Storage.CrashProbe.dll");
+        string probe = CrashProbe();
         var start = new ProcessStartInfo("dotnet") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
         foreach (string arg in new[] { probe, Archive, Work, mode }) start.ArgumentList.Add(arg);
         using var child = Process.Start(start)!;
@@ -49,11 +63,11 @@ public sealed class StorageTests : IDisposable
         finally { if (!child.HasExited) { child.Kill(entireProcessTree: true); await child.WaitForExitAsync(); } }
     }
     [Fact]
-    public void LocalCommanderScenarioDocumentsRemainByteIdentical()
+    public void RepositoryScenarioDocumentsRemainByteIdentical()
     {
-        string folder = Path.Combine(Repository(), "examples", "TSharpCommander", "scenarios");
-        var sources = Directory.GetFiles(folder, "*.json").ToDictionary(p => Path.GetFileName(p)!, File.ReadAllBytes);
-        Assert.Equal(4, sources.Count);
+        string folder = Path.Combine(Repository(), "tests", "fixtures", "tvdemo");
+        var sources = Directory.GetFiles(folder, "*.scenario.json").ToDictionary(p => Path.GetFileName(p)!, File.ReadAllBytes);
+        Assert.Equal(6, sources.Count);
         using (var p = Create())
         {
             foreach (var (name, bytes) in sources)
@@ -67,7 +81,7 @@ public sealed class StorageTests : IDisposable
             p.Close(CloseChoice.Save);
         }
         using var reopened = Open();
-        Assert.Equal(4, reopened.Scenarios.Count);
+        Assert.Equal(6, reopened.Scenarios.Count);
         foreach (var (name, bytes) in sources)
         {
             using var target = new MemoryStream(); reopened.CopyArtifactTo("scenarios/" + name, target);
@@ -207,10 +221,9 @@ public sealed class StorageTests : IDisposable
         Assert.Throws<RecoveryRequiredException>(() => Open());
         using var recovered = Open(RecoveryChoice.Recover); Assert.Equal("Committed", recovered.Project.Name); recovered.Close(CloseChoice.Save);
     }
-    [Fact]
+    [WindowsFact]
     public void FinalCheckpointIoFailureKeepsDirtyRecoveryState()
     {
-        if (!OperatingSystem.IsWindows()) return;
         using (var p = Create())
         {
             p.Save(); p.Rename("Checkpoint pending"); FileStream? occupied = null;
@@ -228,10 +241,9 @@ public sealed class StorageTests : IDisposable
         }
         using var recovered = Open(RecoveryChoice.Recover); Assert.Equal("Checkpoint pending", recovered.Project.Name); recovered.Close(CloseChoice.Save);
     }
-    [Fact]
+    [WindowsFact]
     public void OccupiedDestinationFailsWithoutLosingDataOnWindows()
     {
-        if (!OperatingSystem.IsWindows()) return; // Unix unlink semantics differ; fault injection tests are portable.
         using (var p = Create())
         {
             p.Save(); p.Rename("Pending");

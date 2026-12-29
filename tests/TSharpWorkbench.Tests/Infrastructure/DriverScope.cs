@@ -17,6 +17,8 @@ public sealed class DriverScope : IDisposable
     public DriverScope(ushort cols, ushort rows)
     {
         _previous = TDisplay.driver;
+        // Commands posted by an application of an earlier test that never ran would be delivered inside this test's application.
+        if (_previous is null) TEventQueue.ClearPosted();
         Driver = new NullDriver(cols, rows);
         Driver.Initialize();
         TDisplay.driver = Driver;

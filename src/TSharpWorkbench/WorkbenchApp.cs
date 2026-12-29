@@ -12,9 +12,11 @@ internal static class WorkbenchEntry
             var options = Cli.Parse(args);
             var preferences = WorkbenchPreferences.Resolve(options);
             string? projectPath = options.GetValueOrDefault("--project");
+            // Reported on the console before the terminal is taken over; a file that exists but cannot be opened is shown in the Workbench.
+            if (projectPath is not null && !File.Exists(projectPath)) throw new FileNotFoundException("Project file not found: " + projectPath, projectPath);
             WorkbenchProject? project = null;
-            // Plain `tui` shows the Start window; `tui --target` keeps creating an untitled project from the arguments.
-            bool start = true;
+            // Plain `tui` shows the Start window; `tui --target` creates an untitled project from the arguments.
+            bool start = !options.ContainsKey("--target");
             return TSharpVisionRuntime.Run(() => new WorkbenchApp(preferences.Target, preferences.Output, preferences, project, projectPath, start));
         }
         catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 2; }
@@ -443,6 +445,7 @@ internal sealed class WorkbenchApp : TApplication
         {
             Forget(path);
             notifications.Warning($"Recent project not found: {Path.GetFileName(path)}. It was removed from the recent list.", "Missing recent project: " + path);
+            if (main is null) ShowStart();   // back to the Start Page with the shortened list
             return;
         }
         OpenNativeProject(path);
@@ -573,6 +576,9 @@ internal sealed class WorkbenchApp : TApplication
     {
         switch (command)
         {
+            // An active run or scenario loading is settled before the file dialog, not after a file has been chosen.
+            case NewProject or OpenProject when main is { Busy: true } && !main.CanReplace(() => Execute(command)):
+                break;
             case NewProject:
                 string? created = WorkbenchDialog.ChooseProjectPath(DeskTop!, true, null,
                     Path.Combine(ProjectLocation.Home, "Untitled.tsw"));
@@ -789,10 +795,10 @@ internal sealed partial class WorkbenchDialog : TWindow
         Place(groupScroll, (w,h) => new(GroupsEdge(w),2,GroupsEdge(w)+1,h-2));
         groups = new(new(0,0,1,1), groupScroll);
         Place(groups, (w,h) => new(2,2,GroupsEdge(w),h-2));
-        Place(new WindowLabel(new(0,0,1,1), "~G~roups", groups), (w,h) => new(1,1,GroupsEdge(w),2));
+        Place(new WindowLabel(new(0,0,1,1), "Group~s~", groups), (w,h) => new(1,1,GroupsEdge(w),2));
         search = new(new(0,0,1,1), 128); search.SetData(this.preferences.Search);
         Place(search, (w,h) => new(SearchRow(w).Label+7,1,SearchRow(w).InputEnd,2));
-        // Alt+E: Alt+S is the Scenarios menu.
+        // Alt+E: Alt+S is Groups (Alt+G is the Settings menu).
         Place(new WindowLabel(new(0,0,1,1), "S~e~arch", search), (w,h) => new(SearchRow(w).Label-1,1,SearchRow(w).Label+7,2));
         var scenarioScroll = new TScrollBar(new(0,0,1,1));
         Place(scenarioScroll, (w,h) => new(w-3,ListTop,w-2,ListBottom(h)));
@@ -1097,11 +1103,16 @@ internal sealed partial class WorkbenchDialog : TWindow
                 if (compiled is not null) { discoveryFailure = null; discoveryTarget = path; }
                 ReloadScenariosWindow();
                 catalog = found; catalogTarget = path; catalogBuild = build; catalogStamps = stamps; detailKey = "";
-                scenarios.LoadCatalog(found);
-                groupNames = Cli.Groups(found);
-                groups.Load(found, initialSelectionRestored ? previousGroup : preferences.Group);
                 string[] requested = initialSelectionRestored ? marks : preferences.SelectedIds;
-                scenarios.RestoreMarks(requested);
+                replacingCatalog = true;
+                try
+                {
+                    scenarios.LoadCatalog(found);
+                    groupNames = Cli.Groups(found);
+                    groups.Load(found, initialSelectionRestored ? previousGroup : preferences.Group);
+                    scenarios.RestoreMarks(requested);
+                }
+                finally { replacingCatalog = false; }
                 string[] stale = requested.Where(id => !found.Any(s => s.Id == id)).ToArray();
                 initialSelectionRestored = true; ApplyFilter();
                 var problems = states.Where(a => a.Problem is not null).ToArray();

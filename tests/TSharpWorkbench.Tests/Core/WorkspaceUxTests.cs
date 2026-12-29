@@ -22,27 +22,30 @@ public sealed class WorkspaceUxTests
         using var driver = new DriverScope(140, 40);
         using var app = new WorkbenchApp("", Temp(), new("", Temp(), null, "80x25"));
         var top = Items(app.MenuBar!.Menu!).ToArray();
-        Assert.Equal(["~P~roject", "~S~cenarios", "~T~est", "~R~esults", "~B~aselines", "~W~indow", "~H~elp"], top.Select(i => i.Name ?? "").ToArray());
+        Assert.Equal(["~P~roject", "~T~ests", "~R~uns", "~B~aselines", "Settin~g~s", "~W~indow", "~H~elp"], top.Select(i => i.Name ?? "").ToArray());
         var all = top.SelectMany(t => Items(t.SubMenu)).Where(i => i.Name is not null).ToArray();
-        string Shortcut(ushort command) => all.Where(i => i.Command == command).Select(i => i.Param ?? "").Distinct().Single();   // Refresh (F2) is in Test and Scenarios
+        string Shortcut(ushort command) => all.Where(i => i.Command == command).Select(i => i.Param ?? "").Distinct().Single();
         Assert.Equal("Ctrl+N", Shortcut(WorkbenchApp.NewProject)); Assert.Equal("Ctrl+O", Shortcut(WorkbenchApp.OpenProject));
         Assert.Equal("Ctrl+S", Shortcut(WorkbenchApp.SaveProject)); Assert.Equal("Alt+X", Shortcut(Views.cmQuit));
-        Assert.Equal("F5", Shortcut(WorkbenchDialog.Run)); Assert.Equal("F2", Shortcut(WorkbenchDialog.Load));
-        Assert.Equal("F1", Shortcut(WorkbenchApp.Shortcuts)); Assert.Equal("Alt+F3", Shortcut(Views.cmClose)); Assert.Equal("Ctrl+F5", Shortcut(Views.cmResize));
-        Assert.Equal(["Alt+1", "Alt+3", "Alt+4", "Alt+5", "Alt+6"],
-            new[] { WorkbenchApp.ProjectWindow, WorkbenchDialog.ProgressWindow, WorkbenchDialog.Results, WorkbenchApp.ComparisonWindow, WorkbenchApp.MessagesWindow }
+        Assert.Equal("F5", Shortcut(WorkbenchDialog.Run)); Assert.Equal("F3", Shortcut(WorkbenchDialog.ProjectInfo)); Assert.Equal("F4", Shortcut(WorkbenchDialog.Advanced));
+        Assert.Equal("Ctrl+F9", Shortcut(WorkbenchApp.LaunchApplication)); Assert.Equal("Ctrl+F2", Shortcut(WorkbenchApp.StopApplication));
+        Assert.Equal("Alt+F3", Shortcut(Views.cmClose)); Assert.Equal("Ctrl+F5", Shortcut(Views.cmResize));
+        // F1 and F2 are status line keys in every context; the menu has their pages (Help) and no Refresh item.
+        Assert.Equal(["Alt+2", "Alt+3", "Alt+4", "Alt+5", "Alt+6"],
+            new[] { WorkbenchDialog.ManageScenarios, WorkbenchDialog.ProgressWindow, WorkbenchDialog.Results, WorkbenchApp.ComparisonWindow, WorkbenchApp.MessagesWindow }
                 .Select(c => all.Where(i => i.Command == c).Select(i => i.Param ?? "").Single(p => p.StartsWith("Alt+"))).ToArray());
         Assert.Equal("F6", all.First(i => i.Command == WorkbenchDialog.Results).Param);
-        // F3/F4 are no longer global commands; no key code is bound twice.
+        // F3/F4 are printed by the menu and bound by the status line; no key code is bound twice.
         Assert.DoesNotContain(all, i => i.KeyCode is Keys.kbF3 or Keys.kbF4);
         var keys = all.Where(i => i.KeyCode != Keys.kbNoKey).Select(i => i.KeyCode).ToArray();
         Assert.Equal(keys.Length, keys.Distinct().Count());
         Assert.DoesNotContain(all, i => i.Command is WorkbenchDialog.BrowseTarget or WorkbenchDialog.BrowseOutput);
-        // Every implemented feature keeps a menu home (approve and replace are one Review candidate... item).
-        foreach (ushort command in new[] { WorkbenchDialog.CancelRun, WorkbenchDialog.Details, WorkbenchDialog.ToggleMark, WorkbenchDialog.SelectGroup,
-            WorkbenchDialog.MarkAll, WorkbenchDialog.ClearSelection, WorkbenchDialog.OpenRun, WorkbenchDialog.OpenCaptures,
-            WorkbenchDialog.OpenOutput, WorkbenchDialog.CompareResult, WorkbenchDialog.ReviewCandidates, WorkbenchDialog.Rerun,
-            WorkbenchDialog.EarlierRun, WorkbenchDialog.LaterRun, WorkbenchDialog.BaselineBrowse, WorkbenchDialog.Advanced, WorkbenchApp.TestModes, WorkbenchApp.About,
+        // Every explorer and project-wide action has a menu home. Marking lives in Test Explorer; opening, repeating and
+        // browsing runs live in Run Explorer and Results.
+        foreach (ushort command in new[] { WorkbenchTestExplorer.Command, WorkbenchDialog.ManageScenarios, WorkbenchDialog.ProgressWindow, WorkbenchDialog.CancelRun,
+            WorkbenchDialog.Results, WorkbenchDialog.RunHistory, WorkbenchDialog.OpenOutput, WorkbenchDialog.CompareResult, WorkbenchDialog.ReviewCandidates,
+            WorkbenchDialog.BaselineBrowse, WorkbenchDialog.ProjectInfo, WorkbenchDialog.Advanced, WorkbenchApp.Environments, WorkbenchDialog.DiagnoseTarget,
+            WorkbenchDialog.PrepareTargetCommand, WorkbenchDialog.FixIssuesCommand, WorkbenchApp.TestModes, WorkbenchApp.About,
             WorkbenchApp.SaveAsProject, WorkbenchApp.CloseProject, Views.cmNext, Views.cmPrev, Views.cmZoom })
             Assert.Contains(all, i => i.Command == command);
         Assert.Contains(all, i => i.Name == "~A~bout TSharpWorkbench");
@@ -50,7 +53,7 @@ public sealed class WorkspaceUxTests
 
         // No control of the modeless Workspace uses a menu-bar letter as its mnemonic.
         var main = new WorkbenchDialog(app.DeskTop!, "", Temp());
-        string[] reserved = ["P", "T", "R", "B", "W", "H", "X"];
+        string[] reserved = ["P", "T", "R", "B", "G", "W", "H", "X"];
         foreach (string text in Children(main).Select(Label).Where(t => t.Contains('~')))
             Assert.DoesNotContain(text.Split('~')[1].ToUpperInvariant(), reserved);
         main.Close();
@@ -66,7 +69,7 @@ public sealed class WorkspaceUxTests
             {
                 var main = await Loaded(app, bridge);
                 Press(Keys.kbF1); var keys = await Wait(bridge, () => app.HelpWindow);
-                await bridge.Invoke(() => Assert.Contains("Project / Workspace", Text()));
+                await bridge.Invoke(() => Assert.Contains("Project Overview and Test Explorer", Text()));
                 await Dismiss(bridge, app, keys);
                 Press(Keys.kbF6); await Until(bridge, () => StatusRow().Contains("! No results yet"));
                 await bridge.Invoke(() => Assert.Contains(app.Notifications.History, n => n.Level == NoticeLevel.Warning && n.Message.StartsWith("No results yet")));
@@ -140,8 +143,9 @@ public sealed class WorkspaceUxTests
         string root = Temp();
         try
         {
-            string project = SaveProject(root, "start.twproj", new WorkbenchProject { Name = "Start sample", Target = Target, OutputRoot = Path.Combine(root, "runs") });
-            string missing = Path.Combine(root, "gone", "missing.twproj");
+            string project = ProjectInformationUxTests.SaveNative(root, "start.tsw", new WorkbenchProject { Name = "Start sample", Target = Target, OutputRoot = Path.Combine(root, "runs") });
+            byte[] archive = File.ReadAllBytes(project);
+            string missing = Path.Combine(root, "gone", "missing.tsw");
             string settings = Path.Combine(root, "settings.json");
             new WorkbenchPreferences("", "", null, "80x25") { RecentProjects = [missing, project] }.Save(settings);
             await Drive(140, 40, root, async (app, bridge) =>
@@ -151,20 +155,22 @@ public sealed class WorkspaceUxTests
                 {
                     Assert.Null(app.Project);
                     Assert.Equal([missing, project], start.Entries.Select(e => e.Path).ToArray());
-                    Assert.False(start.Entries[0].Available); Assert.Equal("Start sample", start.Entries[1].Name);
+                    Assert.False(start.Entries[0].Available); Assert.Equal("start", start.Entries[1].Name);   // the archive is not extracted to list it
                     Assert.Same(start.Recent, start.current); Assert.Contains("Recent projects", Text()); AssertButtonRow(start);
                     Assert.Contains("Ctrl+N New project", StatusRow());
                 });
                 // Enter on a missing entry: warning, entry pruned from user settings, Start stays open.
                 Press(Keys.kbEnter);
                 await Until(bridge, () => StatusRow().Contains("! Recent project not found"));
+                start = await Wait(bridge, () => app.Start is { Entries.Length: 1 } s ? s : null);   // Start is shown again with the pruned list
                 await bridge.Invoke(() => { Assert.Equal([project], start.Entries.Select(e => e.Path).ToArray()); Assert.Equal([project], WorkbenchPreferences.Load(settings).RecentProjects); });
                 // Esc closes Start and leaves a usable empty desktop.
                 Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 await bridge.Invoke(() => { Assert.Null(app.Project); Assert.Contains("Ctrl+O Open project", StatusRow()); });
                 await bridge.Invoke(() => app.ShowStart());
                 start = await Wait(bridge, () => app.Start);
-                Press(Keys.kbEnter);
+                await Settle(bridge); Press(Keys.kbEnter);
+                await Overview(app, bridge);
                 var main = await Loaded(app, bridge);
                 await bridge.Invoke(() =>
                 {
@@ -172,8 +178,7 @@ public sealed class WorkspaceUxTests
                     Assert.Equal(project, WorkbenchPreferences.Load(settings).RecentProjects[0]);
                 });
             }, showStart: true, settings: settings);
-            Assert.Equal(new WorkbenchProject { Name = "Start sample", Target = Target, OutputRoot = Path.Combine(root, "runs") }.Fingerprint(),
-                WorkbenchProject.Load(project).Fingerprint()); // opening never rewrites the recent project file
+            Assert.Equal(archive, File.ReadAllBytes(project)); // opening never rewrites the recent project file
         }
         finally { Delete(root); }
     }
@@ -236,7 +241,17 @@ public sealed class WorkspaceUxTests
                     Assert.Contains("Marked 2 of 16  |  Showing 16  |  Group: All scenarios", main.CaptionText);
                     Assert.Contains("Marked     2 of 16", main.HeaderText);
                     Assert.Contains("[x] Menu navigation", main.TestList.GetText(1, 200));
-                    Assert.True(main.SaveProject(false, Path.Combine(root, $"layout-{width}.twproj"))); Assert.False(main.Dirty);
+                    // The session without a native project is stored as its command line document, and opened from it.
+                    string document = Path.Combine(root, $"layout-{width}.twproj");
+                    Assert.False(main.SaveProject(false, document)); Assert.False(File.Exists(document));
+                    main.CaptureProject().Save(document); main.TestList.ClearMarks(); Assert.False(main.Dirty);
+                    app.ActivateProject(WorkbenchProject.Load(document), document);
+                });
+                main = await LoadedProject(app, bridge);
+                await bridge.Invoke(() =>
+                {
+                    var views = Children(main).Where(v => v is not TSharpVision.TFrame).ToArray();
+                    Assert.Equal(2, main.TestList.MarkedIds.Count); Assert.False(main.Dirty);
 
                     // Search and group focus filter the list, keep marks and never dirty the project.
                     main.SearchBox.SetData("status"); Nudge(main);
@@ -308,12 +323,13 @@ public sealed class WorkspaceUxTests
         string root = Temp();
         try
         {
-            string path = Path.Combine(root, "props.twproj");
+            string path = NativeSample(root, "props.tsw");
             await Drive(140, 40, root, async (app, bridge) =>
             {
-                var main = await Loaded(app, bridge);
-                await bridge.Invoke(() => { main.TestList.Toggle("sample/dialog/basic"); Assert.True(main.SaveProject(false, path)); });
-                string saved = File.ReadAllText(path);
+                await Loaded(app, bridge);
+                var main = await OpenNative(app, bridge, path);
+                await bridge.Invoke(() => { main.TestList.Toggle("sample/dialog/basic"); Assert.True(main.SaveProject(false)); });
+                byte[] saved = File.ReadAllBytes(path);
 
                 // Cancel preserves every value and writes nothing.
                 Task opening = bridge.Invoke(() => Command(main, WorkbenchDialog.Advanced));
@@ -321,9 +337,9 @@ public sealed class WorkspaceUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.True(dialog.NameField.GetState(Views.sfFocused)); AssertButtonRow(dialog);   // fields are in group boxes since the redesign
-                    Assert.Equal(Target, dialog.ExecutableField.Data); Assert.Equal(Path.Combine(root, "runs"), dialog.RunsField.Data);
-                    Assert.Contains(path, Text()); Assert.Contains("Elevation (administrator rights) is never allowed", Text());
-                    Assert.Contains("Scenario files: Scenarios menu.", Text());
+                    Assert.Equal(Target, dialog.ExecutableField.Data); Assert.Equal(Path.Combine(Path.GetDirectoryName(path)!, "runs"), dialog.RunsField.Data);
+                    Assert.Contains(Path.GetFileName(path), Text()); Assert.Contains("Elevation (administrator rights) is never allowed", Text());
+                    Assert.Contains("none attached - Scenario Manager > Add files", Text());
                     Assert.Contains("Automatic: next to the project file", Text());   // <project folder>\runs
                     dialog.NameField.SetData("Changed but cancelled");
                     dialog.ExecutableField.SetData(Path.Combine(root, "other.exe")); Nudge(dialog);
@@ -334,7 +350,7 @@ public sealed class WorkspaceUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.False(main.Dirty); Assert.Equal(Target, main.CaptureProject().Target); Assert.Contains("sample/dialog/basic", main.TestList.MarkedIds);
-                    Assert.Equal(saved, File.ReadAllText(path));
+                    Assert.Equal(saved, File.ReadAllBytes(path));
                 });
 
                 // OK validates: invalid store keeps the dialog open with an inline reason; valid values apply.
@@ -354,6 +370,8 @@ public sealed class WorkspaceUxTests
                     Assert.True(dialog.Valid(Views.cmOK), dialog.NoticeText);
                     Command(dialog, Views.cmOK);
                 });
+                // A native project keeps its own copy of the store, after a confirmation.
+                await Wait(bridge, () => Modal(app, "Adopt Baseline Store")); Press(Keys.kbAltA);
                 await opening.WaitAsync(TimeSpan.FromSeconds(30));
                 await bridge.Invoke(() =>
                 {
@@ -362,17 +380,21 @@ public sealed class WorkspaceUxTests
                     Assert.Contains("sample/dialog/basic", main.TestList.MarkedIds); // target unchanged: marks kept
                     Assert.True(main.SaveProject(false));
                 });
-                var reloaded = WorkbenchProject.Load(path);
-                Assert.Equal("Renamed sample", reloaded.Name); Assert.Equal(store, reloaded.BaselineStore);
+                Send(WorkbenchApp.CloseProject); await Until(bridge, () => app.Project is null);
+                WorkbenchProject reloaded; bool adopted;
+                using (var native = NativeProject.Open(path)) { reloaded = native.Read(); adopted = File.ReadAllBytes(reloaded.BaselineStore!).SequenceEqual(File.ReadAllBytes(store)); native.Session.Close(TSharpWorkbench.Storage.CloseChoice.Discard); }
+                Assert.Equal("Renamed sample", reloaded.Name); Assert.True(adopted);
                 Assert.Equal(["network", "devices"], reloaded.Allow); Assert.Equal(1, reloaded.Version);
 
-                // New project opens Properties with focus on the executable.
-                await bridge.Invoke(() => Send(WorkbenchApp.NewProject));
+                // A new project asks for its file; its properties start without a target, and Esc changes nothing.
+                string fresh = Path.Combine(root, "fresh.tsw");
+                main = await NewNative(app, bridge, fresh);
+                Press(Keys.kbF4);
                 dialog = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
-                await bridge.Invoke(() => { Assert.True(dialog.ExecutableField.GetState(Views.sfFocused)); Assert.Equal("", dialog.ExecutableField.Data); });
+                await bridge.Invoke(() => { Assert.Equal("fresh", dialog.NameField.Data); Assert.Equal("", dialog.ExecutableField.Data); });
                 Press(Keys.kbEsc);
                 await Until(bridge, () => Modal(app, "Project Properties") is null);
-                await bridge.Invoke(() => { Assert.NotNull(app.Project); Assert.Null(app.Project!.ProjectPath); Assert.Contains("Untitled project", app.Project.title!); });
+                await bridge.Invoke(() => { Assert.Same(main, app.Project); Assert.Equal(fresh, main.ProjectPath); Assert.False(File.Exists(fresh)); });   // the first Save writes the file
             });
         }
         finally { Delete(root); }
@@ -386,12 +408,13 @@ public sealed class WorkspaceUxTests
         string root = Temp();
         try
         {
-            string path = Path.Combine(root, "dirty.twproj");
+            string path = NativeSample(root, "dirty.tsw");
             await Drive(140, 40, root, async (app, bridge) =>
             {
-                var main = await Loaded(app, bridge);
-                await bridge.Invoke(() => { Assert.True(main.SaveProject(false, path)); main.TestList.Toggle("sample/dialog/basic"); Assert.True(main.Dirty); });
-                string before = File.ReadAllText(path);
+                await Loaded(app, bridge);
+                var main = await OpenNative(app, bridge, path);
+                await bridge.Invoke(() => { main.TestList.Toggle("sample/dialog/basic"); Assert.True(main.Dirty); });
+                byte[] before = File.ReadAllBytes(path);
                 DateTime written = File.GetLastWriteTimeUtc(path);
 
                 // Close: Enter (nothing chosen) cancels.
@@ -404,7 +427,7 @@ public sealed class WorkspaceUxTests
                     Assert.Equal(ButtonConstants.bfDefault, buttons[2].Flags & ButtonConstants.bfDefault);
                     Assert.Equal(0, buttons[0].Flags & ButtonConstants.bfDefault); Assert.Equal(0, buttons[1].Flags & ButtonConstants.bfDefault);
                     Assert.Same(buttons[2], dialog.current);
-                    Assert.Contains("marked scenarios (now 1 marked)", Text()); Assert.Contains("Save them to dirty.twproj?", Text());
+                    Assert.Contains("marked scenarios (now 1 marked)", Text()); Assert.Contains("Save them to dirty.tsw?", Text());
                     Capture("unsaved-changes-cancel-default");
                 });
                 Press(Keys.kbEnter); await Until(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle) is null);
@@ -419,23 +442,23 @@ public sealed class WorkspaceUxTests
                 Press(Keys.kbAltX); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
                 Press(Keys.kbEnter); await Until(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle) is null);
                 // Opening another project: Cancel keeps the current one.
-                await bridge.Invoke(() => Send(WorkbenchApp.NewProject)); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
+                string other = Path.Combine(root, "other.tsw");
+                Send(WorkbenchApp.NewProject); await PickNew(app, bridge, other); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
                 Press(Keys.kbEsc); await Until(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle) is null);
                 await Settle(bridge);
                 await bridge.Invoke(() => { Assert.Same(main, app.Project); Assert.True(main.Dirty); });
-                Assert.Equal(before, File.ReadAllText(path)); Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+                Assert.False(File.Exists(other));
+                Assert.Equal(before, File.ReadAllBytes(path)); Assert.Equal(written, File.GetLastWriteTimeUtc(path));
 
                 // Explicit Discard closes without writing.
                 Send(WorkbenchApp.CloseProject); dialog = await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
                 Press(Keys.kbAltD); await Until(bridge, () => app.Project is null);
-                Assert.Equal(before, File.ReadAllText(path));
+                Assert.Equal(before, File.ReadAllBytes(path));
 
-                // Untitled project: Save opens Save as; cancelling it aborts the close and writes nothing.
-                await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(path), path));
-                main = await LoadedProject(app, bridge);
-                Send(WorkbenchApp.NewProject); await Wait(bridge, () => Modal(app, "Project Properties")); Press(Keys.kbEsc);
-                await Until(bridge, () => app.Project is { ProjectPath: null } && Modal(app, "Project Properties") is null);
-                var untitled = app.Project!;
+                // A new project: cancelling the close writes nothing, Save writes its file and closes it.
+                var untitled = await NewNative(app, bridge, other);
+                await bridge.Invoke(() => { if (untitled.Dirty) Assert.True(untitled.SaveProject(false)); });
+                byte[] created = File.ReadAllBytes(other);
                 await bridge.Invoke(() => untitled.TestList.ClearMarks());
                 await bridge.Invoke(() => { untitled.SearchBox.SetData("x"); Nudge(untitled); });
                 await bridge.Invoke(() => Assert.False(untitled.Dirty)); // view state only
@@ -443,15 +466,15 @@ public sealed class WorkspaceUxTests
                 var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
                 await bridge.Invoke(() => { props.NameField.SetData("Untitled edited"); Command(props, Views.cmOK); }); await properties;
                 await bridge.Invoke(() => Assert.True(untitled.Dirty));
-                string[] files = Directory.GetFiles(root, "*.twproj", SearchOption.AllDirectories);
                 Send(WorkbenchApp.CloseProject); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
-                await bridge.Invoke(() => Assert.Contains("has not been saved yet", Text()));
-                Press(Keys.kbAltS); var saveAs = await Wait(bridge, () => Modal(app, "Save project as"));
-                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Save project as") is null && Modal(app, WorkbenchDialog.UnsavedTitle) is null);
+                await bridge.Invoke(() => Assert.Contains("Save them to other.tsw?", Text()));
+                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle) is null);
                 await Settle(bridge);
                 await bridge.Invoke(() => { Assert.Same(untitled, app.Project); Assert.True(untitled.Dirty); });
-                Assert.Equal(files, Directory.GetFiles(root, "*.twproj", SearchOption.AllDirectories));
-                await bridge.Invoke(() => untitled.CloseApproved());
+                Assert.Equal(created, File.ReadAllBytes(other));
+                Send(WorkbenchApp.CloseProject); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
+                Press(Keys.kbAltS); await Until(bridge, () => app.Project is null);
+                Assert.NotEqual(created, File.ReadAllBytes(other)); Assert.Equal(before, File.ReadAllBytes(path));
             });
         }
         finally { Delete(root); }
@@ -465,8 +488,8 @@ public sealed class WorkspaceUxTests
         string root = Temp(), cwd = Environment.CurrentDirectory;
         try
         {
-            string folder = Path.Combine(root, "projects"); Directory.CreateDirectory(folder);
-            string path = SaveProject(folder, "picker.twproj", new WorkbenchProject { Name = "Picker", Target = Target, OutputRoot = Path.Combine(root, "runs") });
+            string path = NativeSample(root, "picker.tsw"), folder = Path.GetDirectoryName(path)!;
+            byte[] archive = File.ReadAllBytes(path);
             string sep = Path.DirectorySeparatorChar.ToString();
             await Drive(140, 40, root, async (app, bridge) =>
             {
@@ -474,27 +497,29 @@ public sealed class WorkspaceUxTests
                 await bridge.Invoke(() =>
                 {
                     // Confirmation of the finding: a literal project file name leaves the framework dialog in the process directory.
-                    using var literal = new TFileDialog("*.twproj", "probe", "~N~ame", FileDialogOptions.fdOpenButton | FileDialogOptions.fdNoLoadDir, 0);
+                    using var literal = new TFileDialog("*.tsw", "probe", "~N~ame", FileDialogOptions.fdOpenButton | FileDialogOptions.fdNoLoadDir, 0);
                     literal.SetData(path);
                     Assert.NotEqual(folder + sep, literal.Directory);
-                    Assert.Equal(Path.Combine(folder, "*.twproj"), WorkbenchDialog.ProjectDialogStart(path));
-                    app.ActivateProject(WorkbenchProject.Load(path), path);
+                    Assert.Equal(Path.Combine(folder, "*.tsw"), WorkbenchDialog.ProjectDialogStart(path));
                 });
-                var main = await LoadedProject(app, bridge);
+                var main = await OpenNative(app, bridge, path);
                 Send(WorkbenchApp.OpenProject); var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Open project"));
                 await bridge.Invoke(() =>
                 {
-                    Assert.Equal(folder + sep, picker.Directory); Assert.Equal("*.twproj", picker.WildCard);
-                    Assert.Contains("picker.twproj", Enumerable.Range(0, picker.fileList!.range).Select(i => picker.fileList.GetText(i, 255)));
+                    Assert.Equal(folder + sep, picker.Directory); Assert.Equal("*.tsw", picker.WildCard);
+                    Assert.Contains("picker.tsw", Enumerable.Range(0, picker.fileList!.range).Select(i => picker.fileList.GetText(i, 255)));
                     Capture("project-open-dialog");
                 });
                 Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Open project") is null);
                 await bridge.Invoke(() => Assert.Same(main, app.Project));
                 Send(WorkbenchApp.SaveAsProject); picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
-                await bridge.Invoke(() => { Assert.Equal(folder + sep, picker.Directory); Assert.Equal("*.twproj", picker.WildCard); picker.fileName!.SetData(path); });
-                Send(Views.cmOK); var replace = await Wait(bridge, () => Modal(app, "Replace project?"));
-                await bridge.Invoke(() => Assert.Same(Children(replace).OfType<TButton>().Single(b => b.Command == Views.cmCancel), replace.current));
-                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Replace project?") is null && Modal(app, "Save project as") is null);
+                await bridge.Invoke(() => { Assert.Equal(folder + sep, picker.Directory); Assert.Equal("*.tsw", picker.WildCard); picker.fileName!.SetData(path); });
+                // An existing project file is never replaced: the error names it and the project stays open.
+                Send(Views.cmOK); await Wait(bridge, () => Modal(app, "Cannot Save Project"));
+                await bridge.Invoke(() => Assert.Contains("Could not write picker.tsw", Text()));
+                Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
+                await bridge.Invoke(() => { Assert.Same(main, app.Project); Assert.Equal(path, main.ProjectPath); });
+                Assert.Equal(archive, File.ReadAllBytes(path));
                 await bridge.Invoke(() => main.CloseApproved());
             });
             Assert.Equal(cwd, Environment.CurrentDirectory);
@@ -557,15 +582,16 @@ public sealed class WorkspaceUxTests
         {
             await Drive(140, 40, root, async (app, bridge) =>
             {
-                var main = await Loaded(app, bridge);
-                // A real blocking failure: saving into a folder that does not exist.
-                string target = Path.Combine(root, "missing-folder", "copy.twproj");
-                Task saving = bridge.Invoke(() => Assert.False(main.SaveProject(false, target)));
+                await Loaded(app, bridge);
+                var main = await OpenNative(app, bridge, NativeSample(root, "error.tsw"));
+                // A real blocking failure: saving a copy into a folder that does not exist.
+                string target = Path.Combine(root, "missing-folder", "copy.tsw");
+                Task saving = bridge.Invoke(() => Assert.False(main.SaveProject(true, target)));
                 var dialog = await Wait(bridge, () => Modal(app, "Cannot Save Project"));
                 await bridge.Invoke(() =>
                 {
                     string text = Text();
-                    Assert.Contains("Could not write copy.twproj: the folder does not exist.", text);
+                    Assert.Contains("Could not write copy.tsw: the folder does not exist.", text);
                     Assert.DoesNotContain(".tmp", text); Assert.DoesNotContain("Exception", text);
                     Assert.Same(Children(dialog).OfType<TButton>().Single(b => b.Command == Views.cmOK), dialog.current);
                     var error = app.Notifications.History.Last();
@@ -594,6 +620,13 @@ public sealed class WorkspaceUxTests
         Directory.CreateDirectory(root);
         string output = Path.Combine(root, "runs");
         settings ??= Path.Combine(root, "settings.json");
+        string home = ProjectLocation.Home; string? workspace = NativeProject.WorkspaceRoot;
+        ProjectLocation.Home = Path.Combine(root, "home"); NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        try { await Hosted(width, height, output, settings, body, showStart); }
+        finally { ProjectLocation.Home = home; NativeProject.WorkspaceRoot = workspace; }
+    }
+    private static async Task Hosted(int width, int height, string output, string settings, Func<WorkbenchApp, Bridge, Task> body, bool showStart)
+    {
         using var driver = new DriverScope((ushort)width, (ushort)height);
         using var app = new WorkbenchApp(showStart ? "" : Target, output, new(showStart ? "" : Target, output, null, "80x25") { StoragePath = settings },
             showStart: showStart);
@@ -621,6 +654,27 @@ public sealed class WorkspaceUxTests
         await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
     private static async Task<WorkbenchDialog> LoadedProject(WorkbenchApp app, Bridge bridge) =>
         await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p && p.TestList.Strings.Count >= 16 ? p : null, 60);
+    // Native projects (.tsw): Project Information opens after New and Open; Esc leaves it.
+    private static string NativeSample(string root, string name) =>
+        ProjectInformationUxTests.SaveNative(root, name, new WorkbenchProject { Name = Path.GetFileNameWithoutExtension(name), Target = Target, OutputRoot = ProjectLocation.DefaultRuns(Path.Combine(root, "projects", name), Path.GetFileNameWithoutExtension(name)) });
+    private static async Task Overview(WorkbenchApp app, Bridge bridge)
+    { await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null); }
+    private static async Task<WorkbenchDialog> OpenNative(WorkbenchApp app, Bridge bridge, string path)
+    {
+        await bridge.Invoke(() => Assert.True(app.OpenNativeProject(path)));
+        await Overview(app, bridge);
+        return await LoadedProject(app, bridge);
+    }
+    private static async Task PickNew(WorkbenchApp app, Bridge bridge, string path)
+    {
+        var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+        await bridge.Invoke(() => picker.fileName!.SetData(path)); Press(Keys.kbEnter);
+    }
+    private static async Task<WorkbenchDialog> NewNative(WorkbenchApp app, Bridge bridge, string path)
+    {
+        Send(WorkbenchApp.NewProject); await PickNew(app, bridge, path); await Overview(app, bridge);
+        return app.Project!;
+    }
     private static void RunAccepted(WorkbenchDialog main)
     {
         var accept = new TEvent { What = Events.evCommand }; accept.message.command = Views.cmOK; main.PutEvent(ref accept);

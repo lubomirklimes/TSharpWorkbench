@@ -99,7 +99,7 @@ public sealed class ResultsUxTests
                     Assert.Same(results, app.DeskTop!.current); Assert.Same(results.ExecutionsList, results.current);
                     string header = results.HeaderText;
                     Assert.Contains(Path.GetFileName(mixed.RunRoot), header); Assert.Contains("run 2 of 2 in runs", header); Assert.Contains("(historical run)", header);
-                    Assert.Contains("Verdict   FAILED", header); Assert.Contains(WorkbenchDialog.Counts(mixed), header);
+                    Assert.Contains("Overall   FAILED", header); Assert.Contains(WorkbenchDialog.Counts(mixed), header);
                     Assert.Contains("Visual: 0 match, 1 missing", header);
                     var rows = results.ExecutionRows;
                     Assert.Equal(mixed.Results.Length, rows.Length);
@@ -112,7 +112,7 @@ public sealed class ResultsUxTests
                     Assert.Contains("Result", results.ColumnHeader); Assert.Contains("Visual", results.ColumnHeader); Assert.Contains("Time", results.ColumnHeader);
                     // Default focus: the first problem execution (here the passed execution whose visual result is MISSING).
                     Assert.Equal(0, results.ExecutionsList.focused); Assert.Equal("Overview", results.InspectorTitle);
-                    Assert.Contains(results.InspectorRows, r => r.StartsWith("Result     Passed", StringComparison.Ordinal));
+                    Assert.Contains(results.InspectorRows, r => r.StartsWith("Functional Passed", StringComparison.Ordinal));
                     Assert.Contains(results.InspectorRows, r => r.StartsWith("Visual     MISSING at checkpoint " + Gated, StringComparison.Ordinal));
                     Assert.Contains(results.InspectorRows, r => r.StartsWith("Duration   not recorded", StringComparison.Ordinal));
                 });
@@ -158,7 +158,7 @@ public sealed class ResultsUxTests
                 });
                 await Shot(bridge, "results-blocked-not-reached-140x40");
                 await bridge.Invoke(() => { results.ExecutionsList.FocusItemNum(Array.FindIndex(results.ExecutionRows, r => r.Contains("CANCELLED"))); Nudge(results); });
-                await bridge.Invoke(() => Assert.Contains(results.InspectorRows, r => r.StartsWith("Result     CANCELLED", StringComparison.Ordinal)));
+                await bridge.Invoke(() => Assert.Contains(results.InspectorRows, r => r.StartsWith("Functional CANCELLED", StringComparison.Ordinal)));
                 await Shot(bridge, "results-cancelled-execution-140x40");
                 // Evidence rows of the gated checkpoint: logical PNG, TVS1, metadata, comparison and candidate, with provenance.
                 await bridge.Invoke(() =>
@@ -199,7 +199,7 @@ public sealed class ResultsUxTests
                 await bridge.Invoke(() => { Assert.True(opened[^1].Folder); Assert.Equal(mixed.RunRoot, opened[^1].Path); });
                 // Earlier/later navigation through the run folders; an unreadable folder is skipped and reported.
                 Press(Keys.kbCtrlLeft); await Settle(bridge);
-                await bridge.Invoke(() => { Assert.Contains(Path.GetFileName(older.RunRoot), results.HeaderText); Assert.Contains("run 1 of 2 in runs", results.HeaderText); Assert.Contains("Verdict   PASSED", results.HeaderText); });
+                await bridge.Invoke(() => { Assert.Contains(Path.GetFileName(older.RunRoot), results.HeaderText); Assert.Contains("run 1 of 2 in runs", results.HeaderText); Assert.Contains("Overall   PASSED", results.HeaderText); });
                 await Shot(bridge, "results-earlier-run-140x40");
                 Press(Keys.kbCtrlLeft); await Settle(bridge);
                 await bridge.Invoke(() => { Assert.Contains(Path.GetFileName(older.RunRoot), results.HeaderText); Assert.Contains("No earlier run in runs", app.Notifications.HintText()); });
@@ -476,7 +476,7 @@ public sealed class ResultsUxTests
                 dialog = await Review();
                 await bridge.Invoke(() => { dialog.Confirm.Press(0); Nudge(dialog); Assert.False(dialog.ActionButton.GetState(Views.sfDisabled)); Command(dialog, Views.cmYes); });
                 var confirm = await Wait(bridge, () => Modal(app, WorkbenchBaselineDialogs.ConfirmTitle(false)));
-                await bridge.Invoke(() => Assert.Equal("Cancel", (confirm.current as TButton)?.Title));
+                await bridge.Invoke(() => Assert.Equal("~C~ancel", (confirm.current as TButton)?.Title));
                 await Shot(bridge, "approval-confirmation-140x40");
                 Press(Keys.kbEnter); await Until(bridge, () => Modal(app, WorkbenchBaselineDialogs.ConfirmTitle(false)) is null);
                 Assert.False(Directory.Exists(set.ApprovedDirectory));
@@ -651,12 +651,7 @@ public sealed class ResultsUxTests
 
     // A real SDL window run with renderer-pixel evidence: the native artifact keeps its own label and boundary next to
     // the logical PNG, Native opens it, and Compare opens the Native Evidence Comparison with open actions (native
-    // captures have no approved baselines). Skipped without scripts/prepare-tvdemo.ps1 output.
-    public sealed class TvDemoFactAttribute : FactAttribute
-    {
-        public TvDemoFactAttribute() { if (!File.Exists(TvDemoProject)) Skip = "Run scripts/prepare-tvdemo.ps1 (source mode) first."; }
-    }
-    private static string TvDemoProject => Path.Combine(RepositoryRoot(), "artifacts", "tvdemo", "current", "tvdemo.twproj");
+    // captures have no approved baselines).
     private static string RepositoryRoot()
     {
         for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
@@ -664,16 +659,15 @@ public sealed class ResultsUxTests
         return AppContext.BaseDirectory;
     }
 
-    [TvDemoFact]
+    [FixtureFact(Needs.TvDemoProject | Needs.Windows)]
     public async Task NativeEvidenceKeepsProvenanceAndNativeComparisonOpensArtifacts()
     {
-        if (!OperatingSystem.IsWindows()) return;
         string root = Temp(); var opened = new List<(string Path, bool Folder)>();
         var previous = WorkbenchDialog.Opener; WorkbenchDialog.Opener = (p, f) => opened.Add((p, f));
         try
         {
             string runs = Path.Combine(root, "runs");
-            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(TvDemoProject) with
+            string project = SaveProject(root, "tvdemo.twproj", WorkbenchProject.Load(Fixtures.TvDemoProject!) with
                 { OutputRoot = runs, SelectedIds = ["tvdemo/menu"], ScreenSizes = ["80x25"], ProxyBackend = "SDLDriver", ProxyCapture = ProxyCaptureKinds.Renderer });
             await Drive(140, 40, root, async (app, bridge) =>
             {

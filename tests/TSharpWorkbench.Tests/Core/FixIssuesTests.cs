@@ -9,7 +9,7 @@ using Xunit;
 namespace TSharpWorkbench.Tests.Core;
 
 // TSW PRODUCT-3 / Agent A: Fix Issues. The ordinary target is a disposable copy of the package-mode diagnostics/ProxyOrdinary
-// build (TSWB_PRODUCT_TARGET, else ../ProxyOrdinary/<configuration>/ProxyOrdinary.exe beside this test output) - an ordinary
+// build (TSWB_ORDINARY_TARGET, else ../ProxyOrdinary/<configuration>/ProxyOrdinary.exe beside this test output) - an ordinary
 // TSharpVision application without the Workbench Proxy. The Workbench-owned Proxy payload is the one staged beside the
 // Workbench build (TSWB_PROXY_PAYLOAD, else ../TSharpWorkbench/<configuration>/proxy-payload). Logical screenshots (NullDriver
 // cell rendering, NOT native): TSWB_PRODUCT_EVIDENCE=<flat directory>.
@@ -23,16 +23,10 @@ public sealed class FixIssuesTests
     internal static string? Original()
     {
         string base_ = Path.TrimEndingDirectorySeparator(AppContext.BaseDirectory);
-        foreach (string? candidate in new[] { Environment.GetEnvironmentVariable("TSWB_PRODUCT_TARGET"),
+        foreach (string? candidate in new[] { Environment.GetEnvironmentVariable("TSWB_ORDINARY_TARGET"),
             Path.Combine(base_, "..", "..", "ProxyOrdinary", Path.GetFileName(base_), TargetExe) })
             if (candidate is { Length: > 0 } && File.Exists(candidate)) return Path.GetFullPath(candidate);
         return null;
-    }
-    private static bool Available()
-    {
-        if (TvDemoDeploymentUxTests.Payload() is not { } payload || Original() is null) return false;
-        Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, payload);
-        return true;
     }
     private static string Temp() => Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "artifacts", "tsw-product-3", "fix-issues", "t", Guid.NewGuid().ToString("N")[..8]);
     // A disposable copy of the ordinary target (no symbols), in its own folder.
@@ -82,13 +76,13 @@ public sealed class FixIssuesTests
 
     // ── visual: the current Properties and Target Diagnostics windows for a target without the Proxy ──
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.Ordinary)]
     [InlineData(140, 40)]
     [InlineData(120, 36)]
     [InlineData(160, 50)]
     public async Task CaptureProxyMissingWindows(int width, int height)
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -128,10 +122,10 @@ public sealed class FixIssuesTests
     private static int Running(string exe) => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)).Count(p =>
     { try { return string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); } catch { return false; } finally { p.Dispose(); } });
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task MissingProxyIsFixedByCopyOnlyAndTheTargetVerifies()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -196,10 +190,10 @@ public sealed class FixIssuesTests
 
     // Copying Proxy + Testing alone is not a fix: the Proxy's handshake loads the SDL driver assembly on every backend. The
     // runtime failure is reproduced, the diagnostics now report it (PROXY007) and Fix Issues repairs it.
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task ProxyAndTestingAloneFailAtRuntimeAndFixIssuesCompletesTheDeployment()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -232,10 +226,10 @@ public sealed class FixIssuesTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task HealthyTargetIsANoOp()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -262,10 +256,10 @@ public sealed class FixIssuesTests
 
     // A different build of a Workbench-owned assembly: refused by default; replaced only with the explicit approval, after a
     // verified backup (kept in the Workbench's own install record).
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task DifferentWorkbenchBuildIsRefusedUnlessApprovedThenBackedUp()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -305,10 +299,10 @@ public sealed class FixIssuesTests
 
     // An in-place Proxy from another Workbench build (same assembly version, other content) was reported as PROXY000
     // "deployment appears complete", so Fix Issues stayed disabled while recordings silently fell back to input only.
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task ProxyFromAnotherWorkbenchBuildIsAWarningThatEnablesFixIssues()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -341,10 +335,10 @@ public sealed class FixIssuesTests
     }
 
     // Unsafe changes are refused: an unrelated file with the Proxy's name and a framework that is not the Proxy's build.
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task UnrelatedFilesAndAnotherFrameworkBuildAreRefused()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -382,10 +376,10 @@ public sealed class FixIssuesTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Windows | Needs.Payload | Needs.Ordinary)]
     public async Task ReadOnlyDestinationFailsClearlyAndChangesNothing()
     {
-        if (!Available() || !OperatingSystem.IsWindows()) return;
+        Fixtures.Use(Needs.Windows | Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -415,10 +409,10 @@ public sealed class FixIssuesTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task RunningTargetActiveRunLinkedFolderAndPreparedCopyAreRefused()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -458,10 +452,10 @@ public sealed class FixIssuesTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task CancellationDuringPublishingRestoresTheFolder()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -490,10 +484,10 @@ public sealed class FixIssuesTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task PartialFailureRollsBackEveryCopiedFile()
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -523,13 +517,13 @@ public sealed class FixIssuesTests
 
     // ── UI: Properties > Fix issues > plan > confirmation > repair > re-check > Verify target ─────────────
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.Ordinary)]
     [InlineData(140, 40)]
     [InlineData(120, 36)]
     [InlineData(160, 50)]
     public async Task FixIssuesFromPropertiesRepairsVerifiesAndRefreshesStatus(int width, int height)
     {
-        if (!Available()) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {

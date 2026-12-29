@@ -37,7 +37,6 @@ internal static class WorkbenchHelpContext
         if (view?.helpCtx == WorkbenchScenariosWindow.Context) return HelpTopic.Scenarios;
         if (view?.helpCtx == WorkbenchRecordingReview.Context) return HelpTopic.Recorder;
         if (view?.helpCtx == WorkbenchScenarioEditorWindow.Context || view is WorkbenchScenarioMetadataDialog or WorkbenchStepKindDialog || view is WorkbenchScenarioStepDialog { CheckpointNoteField: not null }) return HelpTopic.Editor;
-        if (view?.helpCtx == 0x7dc4) return HelpTopic.Properties;
         if (view?.helpCtx == NativeRecoveryDialog.Context) return HelpTopic.Start;
         if (view?.helpCtx == WorkbenchEnvironments.Context) return HelpTopic.Properties;
         if (view?.helpCtx == WorkbenchBaselineExplorer.Context) return HelpTopic.Baselines;
@@ -56,7 +55,8 @@ internal static class WorkbenchHelpContext
             WorkbenchResultsDialog => HelpTopic.Results,
             WorkbenchComparisonWindow or WorkbenchCandidateDialog => HelpTopic.Baselines,
             WorkbenchMessagesWindow => HelpTopic.Messages,
-            _ => HelpTopic.Index
+            // Dialogs without a topic of their own (messages, confirmations, file pickers) share this context.
+            _ => view?.helpCtx == WorkbenchApp.DialogContext ? HelpTopic.Properties : HelpTopic.Index
         };
     }
 }

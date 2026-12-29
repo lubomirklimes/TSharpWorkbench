@@ -53,8 +53,11 @@ public sealed class NativeProjectIntegrationTests
                 Assert.Equal("Local headless", Assert.Single(project.Native!.Session.Environments).Name);
                 Press(Keys.kbF3);
                 overview = await Wait(bridge, () => app.Overview);
-                await bridge.Invoke(() => Descendants(overview).OfType<TButton>()
-                    .Single(button => button.Command == WorkbenchApp.Environments).Press());
+                // Project Information is a summary with Close only; Settings > Environments... manages the profiles.
+                await bridge.Invoke(() => Assert.Equal(["~C~lose"], Descendants(overview).OfType<TButton>().Select(button => button.Title)));
+                Press(Keys.kbEsc);
+                await Until(bridge, () => app.Overview is null);
+                Send(WorkbenchApp.Environments);
                 var manager = await Wait(bridge, () => project.EnvironmentManager);
                 await bridge.Invoke(() =>
                 {
@@ -79,9 +82,7 @@ public sealed class NativeProjectIntegrationTests
                 await Wait(bridge, () => project.EnvironmentManager);
                 Press(Keys.kbEsc);
                 await Until(bridge, () => project.EnvironmentManager is null);
-                var repository = new DirectoryInfo(AppContext.BaseDirectory);
-                while (!File.Exists(Path.Combine(repository.FullName, "TSharpWorkbench.slnx"))) repository = repository.Parent!;
-                var sources = Directory.GetFiles(Path.Combine(repository.FullName, "examples", "TSharpCommander", "scenarios"), "*.json").Order().ToArray();
+                string[] sources = [.. new[] { "about", "calculator", "desktop", "menu" }.Select(name => Fixtures.TvDemoDocument(name + ".scenario.json"))];
                 var bytes = sources.Select(File.ReadAllBytes).ToArray();
                 string[] imported = [];
                 await bridge.Invoke(() =>
@@ -119,14 +120,22 @@ public sealed class NativeProjectIntegrationTests
                     await Until(bridge, () => Modal(app, "New Test") is null);
                     await Wait(bridge, () => project.TestExplorer);
                 }
-                await bridge.Invoke(() => Descendants(project.TestExplorer!).OfType<TListBox>().Single().FocusItemNum(1));
+                // The explorer lists Tests by their generated id: find the second one by its title.
+                int second = -1;
+                await bridge.Invoke(() =>
+                {
+                    second = project.Native!.Session.Tests.ToList().FindIndex(t => t.Title == "Shared test 1");
+                    Descendants(project.TestExplorer!).OfType<TListBox>().Single().FocusItemNum(second);
+                });
                 await Capture(bridge, "test-explorer-populated");
-                Press(Keys.kbAltI);
-                await Wait(bridge, () => Modal(app, "Test Details"));
+                // Edit shows the full properties of the selected Test; Esc changes nothing.
+                Press(Keys.kbAltE);
+                await Wait(bridge, () => Modal(app, "Edit Test"));
+                await bridge.Invoke(() => Assert.Contains(Descendants(Modal(app, "Edit Test")!).OfType<TInputLine>(), i => i.Data == "Shared test 1"));
                 await Capture(bridge, "test-details");
                 Press(Keys.kbEsc);
-                await Until(bridge, () => Modal(app, "Test Details") is null);
-                await bridge.Invoke(() => Assert.Equal(1, Descendants(project.TestExplorer!).OfType<TListBox>().Single().focused));
+                await Until(bridge, () => Modal(app, "Edit Test") is null);
+                await bridge.Invoke(() => Assert.Equal(second, Descendants(project.TestExplorer!).OfType<TListBox>().Single().focused));
                 Press(Keys.kbEsc);
                 await Until(bridge, () => project.TestExplorer is null);
                 await bridge.Invoke(() =>
@@ -168,6 +177,7 @@ public sealed class NativeProjectIntegrationTests
                     reopened.Native.Session.CopyArtifactTo(reference.ArtifactPath!, payload);
                     Assert.Equal(bytes[j], payload.ToArray());
                 }
+                await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
                 Send(WorkbenchApp.CloseProject);
                 await Until(bridge, () => app.Project is null);
             }, showStart: true);

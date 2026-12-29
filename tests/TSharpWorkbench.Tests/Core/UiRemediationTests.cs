@@ -138,6 +138,9 @@ public sealed class UiRemediationTests
                 await Wait(bridge, () => app.Start);
                 await bridge.Invoke(() => Assert.True(app.OpenNativeProject(archive)));
                 var project = await Loaded(app, bridge, 1);
+                // Project Information and the Start Page below it are modal; the run keys work once both are closed.
+                await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
+                Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 Send(WorkbenchDialog.MarkAll);
                 Press(Keys.kbF5);
                 await Wait(bridge, () => Modal(app, "Configure Test Run"));

@@ -112,7 +112,7 @@ public sealed class TestWorkbenchNativeWorkflowTests
             catch (Exception ex)
             {
                 failure = ex;
-                await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); });
+                await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.Project?.CloseApproved();app.EndModal(Views.cmQuit); });
             }
         });
         int code = AppLifecycleGuard.Run(app);

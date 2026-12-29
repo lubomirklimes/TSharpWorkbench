@@ -16,32 +16,13 @@ public sealed class CompatibilityTests
 
     internal static string? LocalTvDemo()
     {
-        foreach (string? candidate in new[] { Environment.GetEnvironmentVariable("TSWB_TVDEMO_LOCAL"),
-            Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "artifacts", "tsw-product-3b", "targets", "tvdemo-local", TvDemoExe) })
-            if (candidate is { Length: > 0 } && File.Exists(candidate)) return Path.GetFullPath(candidate);
-        return null;
+        return Environment.GetEnvironmentVariable("TSWB_TVDEMO_LOCAL") is { Length: > 0 } path && File.Exists(path) ? Path.GetFullPath(path) : null;
     }
     // The public TSharpVision 1.0.0 assembly (a real, older framework build) from the NuGet package cache.
     internal static string? OlderFramework()
     {
         string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".nuget", "packages", "tsharpvision", "1.0.0", "lib", "net10.0", "TSharpVision.dll");
         return File.Exists(path) ? path : null;
-    }
-    internal static bool Available(string test, bool ordinary = true, bool local = false, bool older = false)
-    {
-        var missing = new List<string>();
-        if (TvDemoDeploymentUxTests.Payload() is null) missing.Add("payload (TSWB_PROXY_PAYLOAD)");
-        if (ordinary && FixIssuesTests.Original() is null) missing.Add("ProxyOrdinary (TSWB_PRODUCT_TARGET)");
-        if (local && LocalTvDemo() is null) missing.Add("TVDemo local framework build (TSWB_TVDEMO_LOCAL)");
-        if (older && OlderFramework() is null) missing.Add("TSharpVision 1.0.0 in the NuGet package cache");
-        if (missing.Count > 0)
-        {
-            if (Environment.GetEnvironmentVariable("TSWB_PUBLISH_SKIPS") is { Length: > 0 } skips)
-                File.AppendAllText(skips, $"{test}: skipped, missing {string.Join(", ", missing)}{Environment.NewLine}");
-            return false;
-        }
-        Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, TvDemoDeploymentUxTests.Payload());
-        return true;
     }
     internal static string Temp() => Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "artifacts", "tsw-product-3b", "t", Guid.NewGuid().ToString("N")[..8]);
     // A disposable copy: top-level files without PDB/XML, Help/ and runtimes/<this RID>/.
@@ -144,16 +125,24 @@ public sealed class CompatibilityTests
         Assert.Equal(FrameworkMatch.Identical, FrameworkCompatibility.Compare(Facts("1.2.0", expected.Version!), "1.2.0", expected, "1.2.0", "same", "same").Match);
         Assert.False(FrameworkCompatibility.Compare(Facts("2.0.0", new Version(2, 0, 0, 0)), "2.0.0", expected, "1.2.0", "a", "b").Compatible);
         Assert.False(FrameworkCompatibility.Compare(Facts("1.2.0", expected.Version!), "2.0.0", expected, "1.2.0", "a", "b").Compatible);
+        // The shipped policy: Workbench 2.x accepts any 2.x framework and refuses every other major.
+        var shipped = Facts("2.0.0-preview.1+reference", new Version(2, 0, 0, 0));
+        foreach (var (version, compatible) in new[] { ("2.0.0", true), ("2.0.1", true), ("2.1.0-preview.3", true), ("2.9.0", true), ("1.0.0", false), ("1.5.0", false), ("3.0.0", false) })
+        {
+            var comparison = FrameworkCompatibility.Compare(Facts(version, Version.Parse(version.Split('-')[0] + ".0")), version, shipped, "2.0.0-preview.1", "a", "b");
+            Assert.True(comparison.Compatible == compatible, $"{version}: {comparison.Match} {comparison.Reason}");
+            Assert.Equal(compatible ? FrameworkMatch.SameMajor : FrameworkMatch.DifferentVersion, comparison.Match);
+        }
         Assert.Contains("does not guarantee", FrameworkCompatibility.Policy);
         Assert.Contains("never replaced", FrameworkCompatibility.Policy);
     }
 
     // ── same version, same hash ──────────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task IdenticalPublicBuildFixCopiesOnlyMissingFilesVerifiesAndRunsAJsonScenario()
     {
-        if (!Available(nameof(IdenticalPublicBuildFixCopiesOnlyMissingFilesVerifiesAndRunsAJsonScenario))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -187,10 +176,10 @@ public sealed class CompatibilityTests
 
     // ── same version, different hash ────────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task SameVersionOtherBuildIsFixedAndPreparedWithoutAcknowledgmentAndVerified()
     {
-        if (!Available(nameof(SameVersionOtherBuildIsFixedAndPreparedWithoutAcknowledgmentAndVerified))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -215,7 +204,7 @@ public sealed class CompatibilityTests
             var copy = service.CreatePlan(service.Inspect(exe), PreparationStrategy.PreparedCopy, TargetPreparationService.DefaultCapabilities);
             Assert.True(copy.CanExecute, string.Join("\n", copy.Problems));
             Assert.Equal(PreparationVerdict.SameVersion, copy.Components.Single(c => c.Name == "Framework").State);
-            Assert.Contains("Verify target confirms", PreparationVerdict.For(copy, service.Payload!.FrameworkVersion).Next);
+            Assert.Contains("Application framework retained: Verify target and scenarios confirm runtime compatibility", PreparationVerdict.For(copy, service.Payload!.FrameworkVersion).Next);
             Assert.Equal(before, Snapshot(folder));   // planning is read-only
 
             // The prepared copy: the application's own framework bytes are copied, the Proxy added, Verify connects.
@@ -248,10 +237,10 @@ public sealed class CompatibilityTests
 
     // ── same version from a ProjectReference build (the owner's local TVDemo) ──────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.TvDemoLocal)]
     public async Task OwnerTvDemoProjectReferenceBuildOfTheSameVersionIsFixedVerifiedAndRunsAScenario()
     {
-        if (!Available(nameof(OwnerTvDemoProjectReferenceBuildOfTheSameVersionIsFixedVerifiedAndRunsAScenario), ordinary: false, local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoLocal);
         string root = Temp();
         try
         {
@@ -288,8 +277,7 @@ public sealed class CompatibilityTests
             var (ok, line) = await Verify(exe);
             lines.Add(line);
             Assert.True(ok, line);
-            string scenarios = Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "examples", "TVDemo", "scenarios");
-            var batch = await new ScenarioRunner().RunAsync(exe, Scenarios(Path.Combine(scenarios, "about.scenario.json")), new RunOptions(Path.Combine(root, "runs"), ["80x25"]) { ProxyBackend = "NullDriver" });
+            var batch = await new ScenarioRunner().RunAsync(exe, Scenarios(Fixtures.TvDemoDocument("about.scenario.json")), new RunOptions(Path.Combine(root, "runs"), ["80x25"]) { ProxyBackend = "NullDriver" });
             lines.AddRange(batch.Results.Select(r => $"scenario {r.ScenarioId} {r.Size}: {r.Outcome} ({r.Checkpoints.Length} checkpoints) {r.Reason}"));
             Assert.Equal(ScenarioOutcomes.Passed, Assert.Single(batch.Results).Outcome);
             Assert.Equal(0, Running(exe));
@@ -306,10 +294,12 @@ public sealed class CompatibilityTests
 
     // ── different versions ───────────────────────────────────────────────────────────────
 
-    [Fact]
-    public async Task DifferentFrameworkMajorInDepsIsRefusedInBothModes()
+    [FixtureTheory(Needs.Payload | Needs.Ordinary)]
+    [InlineData("1.5.0")]
+    [InlineData("3.0.0")]
+    public async Task DifferentFrameworkMajorInDepsIsRefusedInBothModes(string otherMajor)
     {
-        if (!Available(nameof(DifferentFrameworkMajorInDepsIsRefusedInBothModes))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -317,7 +307,7 @@ public sealed class CompatibilityTests
             string folder = Path.GetDirectoryName(exe)!;
             string deployedVersion = TargetDiagnostics.Inspect(exe).FrameworkPackageVersion!;
             string deps = Path.ChangeExtension(exe, ".deps.json");
-            File.WriteAllText(deps, File.ReadAllText(deps).Replace($"TSharpVision/{deployedVersion}", "TSharpVision/2.0.0"));
+            File.WriteAllText(deps, File.ReadAllText(deps).Replace($"TSharpVision/{deployedVersion}", $"TSharpVision/{otherMajor}"));
             var before = Snapshot(folder);
             var service = Service(root);
             var report = Diagnose(exe);
@@ -329,7 +319,7 @@ public sealed class CompatibilityTests
                 Assert.Equal(PreparationVerdict.VersionMismatch, plan.Components.Single(c => c.Name == "Framework").State);
                 Assert.Equal(FrameworkMatch.DifferentVersion, plan.Framework!.Match);
                 Assert.False(plan.CanExecute);
-                Assert.Contains(plan.Problems, p => p.Contains("2.0.0") && p.Contains("major"));
+                Assert.Contains(plan.Problems, p => p.Contains(otherMajor) && p.Contains("major"));
                 Assert.Equal(PreparationVerdict.RequiresRebuild, PreparationVerdict.For(plan, service.Payload!.FrameworkVersion).Outcome);
             }
             var fix = Repair(service).Plan(exe, report);
@@ -338,30 +328,69 @@ public sealed class CompatibilityTests
             Assert.False(TargetRepairService.Relevant(report));
             Assert.False((await Repair(service).RepairAsync(fix, Diagnose)).Success);
             Assert.Equal(before, Snapshot(folder));
-            Evidence("different-version.txt", [$"FW002: {fw.Message}", fw.Detail, .. Lines(fix)]);
+            Evidence($"different-version-{otherMajor}.txt", [$"FW002: {fw.Message}", fw.Detail, .. Lines(fix)]);
         }
         finally { Delete(root); }
     }
 
-    [Fact]
-    public void OlderFrameworkWithinSameMajorIsEligibleForRuntimeVerification()
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
+    public void AnotherVersionOfTheSameMajorIsEligibleForRuntimeVerification()
     {
-        if (!Available(nameof(OlderFrameworkWithinSameMajorIsEligibleForRuntimeVerification), older: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
             string exe = Ordinary(root);
             string folder = Path.GetDirectoryName(exe)!;
-            // A genuine older 1.x assembly remains useful evidence that minor equality is not a static gate.
-            File.Copy(OlderFramework()!, Path.Combine(folder, "TSharpVision.dll"), true);
+            // Another 2.x build: only the version the framework assembly and deps.json declare differs (equal length, nothing is loaded).
+            string deployed = TargetDiagnostics.Inspect(exe).FrameworkPackageVersion!, other = "2.7" + deployed[3..];
+            Assert.StartsWith("2.0", deployed);
+            string dll = Path.Combine(folder, "TSharpVision.dll"), deps = Path.ChangeExtension(exe, ".deps.json");
+            byte[] image = File.ReadAllBytes(dll);
+            foreach (var encoding in new[] { System.Text.Encoding.UTF8, System.Text.Encoding.Unicode })   // the attribute and the version resource
+            {
+                byte[] from = encoding.GetBytes(deployed), to = encoding.GetBytes(other);
+                Assert.True(image.AsSpan().IndexOf(from) >= 0, "the framework assembly does not declare " + deployed);
+                for (int at = image.AsSpan().IndexOf(from); at >= 0; at = image.AsSpan().IndexOf(from)) to.CopyTo(image, at);
+            }
+            File.WriteAllBytes(dll, image);
+            File.WriteAllText(deps, File.ReadAllText(deps).Replace($"TSharpVision/{deployed}", $"TSharpVision/{other}"));
             var before = Snapshot(folder);
             var service = Service(root);
             var report = Diagnose(exe);
-            Assert.DoesNotContain(report.Findings, f => f.Code == "FW002" && f.Blocking);
+            Assert.DoesNotContain(report.Findings, f => f.Code == "FW002");
             var copy = service.CreatePlan(service.Inspect(exe), PreparationStrategy.PreparedCopy, PreparationCapabilities.Proxy);
             Assert.True(copy.CanExecute, string.Join("; ", copy.Problems));
             Assert.Equal(FrameworkMatch.SameMajor, copy.Framework!.Match);
+            Assert.Equal(other, copy.Framework.Declared);
             Assert.True(copy.Framework.Compatible);
+            Assert.Equal(before, Snapshot(folder));
+        }
+        finally { Delete(root); }
+    }
+
+    [FixtureFact(Needs.Payload | Needs.Ordinary | Needs.OlderFramework)]
+    public void GenuineFrameworkOfThePreviousMajorIsRefusedAndTheTargetIsUntouched()
+    {
+        Fixtures.Use(Needs.Payload | Needs.Ordinary | Needs.OlderFramework);
+        string root = Temp();
+        try
+        {
+            string exe = Ordinary(root);
+            string folder = Path.GetDirectoryName(exe)!;
+            // The published TSharpVision 1.0.0 assembly in place of the application's 2.x one.
+            File.Copy(OlderFramework()!, Path.Combine(folder, "TSharpVision.dll"), true);
+            var before = Snapshot(folder);
+            var service = Service(root);
+            Assert.True(Assert.Single(Diagnose(exe).Findings, f => f.Code == "FW002").Blocking);
+            foreach (var strategy in new[] { PreparationStrategy.PreparedCopy, PreparationStrategy.InPlaceInstallation })
+            {
+                var plan = service.CreatePlan(service.Inspect(exe), strategy, PreparationCapabilities.Proxy);
+                Assert.False(plan.CanExecute);
+                Assert.Equal(FrameworkMatch.DifferentVersion, plan.Framework!.Match);
+                Assert.False(plan.Framework.Compatible);
+                Assert.Contains(plan.Problems, p => p.Contains("1.0.0") && p.Contains("major"));
+            }
             Assert.Equal(before, Snapshot(folder));
         }
         finally { Delete(root); }
@@ -369,10 +398,10 @@ public sealed class CompatibilityTests
 
     // ── payload integrity, repair rollback, real verification failure ─────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task TamperedOrCorruptedPayloadIsRefusedAndNothingIsWritten()
     {
-        if (!Available(nameof(TamperedOrCorruptedPayloadIsRefusedAndNothingIsWritten))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -407,10 +436,10 @@ public sealed class CompatibilityTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task RepairOfAnOtherBuildRollsBackOnFailureAndCancellation()
     {
-        if (!Available(nameof(RepairOfAnOtherBuildRollsBackOnFailureAndCancellation))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {
@@ -437,10 +466,10 @@ public sealed class CompatibilityTests
         finally { Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task RealVerifyFailureIsReportedWithItsCause()
     {
-        if (!Available(nameof(RealVerifyFailureIsReportedWithItsCause))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = Temp();
         try
         {

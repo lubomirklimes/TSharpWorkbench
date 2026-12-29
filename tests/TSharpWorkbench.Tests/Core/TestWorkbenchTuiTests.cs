@@ -146,7 +146,7 @@ public sealed class TestWorkbenchTuiTests
                 catch (Exception ex)
                 {
                     failure = ex;
-                    await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); });
+                    await bridge.Invoke(() => { app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.Project?.CloseApproved();app.EndModal(Views.cmQuit); });
                 }
             });
             int code = AppLifecycleGuard.Run(app);
@@ -158,7 +158,7 @@ public sealed class TestWorkbenchTuiTests
             Assert.Contains(details, l => l.Contains("assert input-focused"));
             Assert.Equal(2, results.Length);
             Assert.All(results, l => Assert.Contains(" +  Passed", l));
-            Assert.Contains(result, l => l.StartsWith("Result     Passed", StringComparison.Ordinal));
+            Assert.Contains(result, l => l.StartsWith("Functional Passed", StringComparison.Ordinal));
             Assert.Contains(result, l => l.StartsWith("Report", StringComparison.Ordinal));
             Assert.Contains(result, l => l.StartsWith("desktop-status", StringComparison.Ordinal) && l.Contains("passed"));
             string run = successRun;

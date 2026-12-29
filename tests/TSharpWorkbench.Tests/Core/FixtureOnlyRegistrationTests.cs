@@ -211,7 +211,7 @@ public sealed class FixtureOnlyRegistrationTests
     }
 
     [Fact]
-    public void JsonContentHashIsTheRawDocumentHashAndSchemaV1DocumentsStayByteIdentical()
+    public void JsonContentHashIsTheRawDocumentHash()
     {
         string path = FileIn(Folder(), Document());
         byte[] before = File.ReadAllBytes(path);
@@ -220,12 +220,21 @@ public sealed class FixtureOnlyRegistrationTests
         var bound = ExternalScenarios.Merge([FixtureOnlyFromSample()], [file]).Single(s => s.Id == ExternalId);
         Assert.Equal(file.ContentHash, bound.External!.ContentHash);
         Assert.Equal(before, File.ReadAllBytes(path));
+        SchemaV1DocumentsStayByteIdentical(Directory.GetFiles(Path.Combine(TargetDiagnosticsUxTests.RepositoryRoot(), "tests", "fixtures"), "*.scenario.json", SearchOption.AllDirectories));
+    }
 
-        // The Commander schema-v1 documents (read-only) still load unchanged and carry no fixtureHash.
-        string commander = Environment.GetEnvironmentVariable("TSWB_FIXTURE_COMMANDER_SCENARIOS")
-            ?? throw new InvalidOperationException("Set TSWB_FIXTURE_COMMANDER_SCENARIOS to Commander's ExternalScenarios directory.");
-        var documents = Directory.GetFiles(commander, "*.json", SearchOption.AllDirectories).Order(StringComparer.Ordinal).ToArray();
+    // The 213 schema-v1 documents of TSharpCommander (another repository, read-only).
+    [OnRequestFact("TSWB_FIXTURE_COMMANDER_SCENARIOS", "Commander's ExternalScenarios directory")]
+    public void CommanderDocumentsStayByteIdentical()
+    {
+        var documents = Directory.GetFiles(Environment.GetEnvironmentVariable("TSWB_FIXTURE_COMMANDER_SCENARIOS")!, "*.json", SearchOption.AllDirectories);
         Assert.Equal(213, documents.Length);
+        SchemaV1DocumentsStayByteIdentical(documents);
+    }
+
+    private static void SchemaV1DocumentsStayByteIdentical(string[] documents)
+    {
+        Assert.NotEmpty(documents);
         foreach (string document in documents)
         {
             byte[] bytes = File.ReadAllBytes(document);

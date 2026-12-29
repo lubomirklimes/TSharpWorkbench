@@ -24,10 +24,10 @@ public sealed class NavigationTests
     private static readonly (char Key, ushort Command, string Window)[] Mapping =
     [
         ('1', WorkbenchApp.ProjectWindow, "Workspace"),
-        ('2', WorkbenchDialog.ManageScenarios, "Scenarios"),
-        ('3', WorkbenchDialog.ProgressWindow, "Run"),
+        ('2', WorkbenchDialog.ManageScenarios, "Scenario Manager"),
+        ('3', WorkbenchDialog.ProgressWindow, "Run Explorer"),
         ('4', WorkbenchDialog.Results, "Results"),
-        ('5', WorkbenchApp.ComparisonWindow, "Comparison"),
+        ('5', WorkbenchApp.ComparisonWindow, "Baseline Explorer"),
         ('6', WorkbenchApp.MessagesWindow, "Messages"),
     ];
 
@@ -45,15 +45,17 @@ public sealed class NavigationTests
                 await bridge.Invoke(() =>
                 {
                     var top = Items(app.MenuBar!.Menu!.Items).ToArray();
-                    // The menu bar is unchanged, with no stolen mnemonics.
-                    Assert.Equal(["Project", "Scenarios", "Test", "Results", "Baselines", "Window", "Help"], top.Select(i => i.Name!.Replace("~", "")).ToArray());
+                    // The menu bar, with no stolen mnemonics.
+                    Assert.Equal(["Project", "Tests", "Runs", "Baselines", "Settings", "Window", "Help"], top.Select(i => i.Name!.Replace("~", "")).ToArray());
                     Assert.Equal(top.Length, top.Select(i => Mnemonic(i.Name!)).Distinct().Count());
                     var window = Items(top[5].SubMenu.Items).Where(i => i.Name is not null).ToArray();
-                    // The first six entries: the numbered windows, in Alt order, each printing its Alt+N.
-                    for (int i = 0; i < Mapping.Length; i++)
+                    // Test Explorer has no number and Alt+1 is the project itself (F3); the other numbered windows follow in Alt order.
+                    Assert.Equal(("Test Explorer", WorkbenchTestExplorer.Command), (window[0].Name!.Replace("~", ""), window[0].Command));
+                    Assert.True(string.IsNullOrEmpty(window[0].Param)); Assert.Equal(Mapping[0].Command, RoutedCommand('1'));
+                    for (int i = 1; i < Mapping.Length; i++)
                     {
                         var (key, command, name) = Mapping[i];
-                        Assert.Contains(name, window[i].Name!.Replace("~", ""));
+                        Assert.Equal(name, window[i].Name!.Replace("~", ""));
                         Assert.Equal($"Alt+{key}", window[i].Param);
                         Assert.Equal(command, window[i].Command);
                         // Parity: the printed shortcut routes to exactly the item's command.
@@ -64,14 +66,13 @@ public sealed class NavigationTests
                     Assert.Equal([Views.cmNext, Views.cmPrev, Views.cmResize, Views.cmZoom, Views.cmClose], rest);
                     // Window-menu mnemonics are unique (today Messages and Zoom both use M).
                     Assert.Equal(window.Length, window.Select(i => Mnemonic(i.Name!)).Distinct().Count());
-                    // Exactly one printed Alt+N per number across all menus; the Scenarios menu prints the new Alt+2.
+                    // Exactly one printed Alt+N per number across all menus.
                     var all = top.SelectMany(t => Items(t.SubMenu.Items)).Where(i => i.Param is { } p && p.StartsWith("Alt+") && p.Length == 5 && char.IsDigit(p[4])).ToArray();
                     foreach (var (key, command, _) in Mapping) Assert.All(all.Where(i => i.Param == $"Alt+{key}"), i => Assert.Equal(command, i.Command));
-                    var manage = Items(top[1].SubMenu.Items).Single(i => i.Command == WorkbenchDialog.ManageScenarios);
-                    Assert.Equal("Alt+2", manage.Param);
+                    Assert.Single(Items(top[1].SubMenu.Items), i => i.Command == WorkbenchDialog.ManageScenarios);
                     // F-keys keep their commands.
                     Assert.Equal(("F5", Keys.kbF5), Items(top[2].SubMenu.Items).Where(i => i.Command == WorkbenchDialog.Run).Select(i => (i.Param, i.KeyCode)).Single());
-                    Assert.Equal(("F6", Keys.kbF6), Items(top[3].SubMenu.Items).Where(i => i.Command == WorkbenchDialog.Results && i.KeyCode == Keys.kbF6).Select(i => (i.Param, i.KeyCode)).Single());
+                    Assert.Equal(("F6", Keys.kbF6), Items(top[2].SubMenu.Items).Where(i => i.Command == WorkbenchDialog.Results && i.KeyCode == Keys.kbF6).Select(i => (i.Param, i.KeyCode)).Single());
                     // Alt+7..9 are not application shortcuts (TProgram's numbered-window selection keeps them).
                     foreach (char key in "789") Assert.Equal(0, RoutedCommand(key));
                 });
@@ -126,7 +127,8 @@ public sealed class NavigationTests
         {
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
-                var start = await Wait(bridge, () => app.Start);
+                // The Start Page is modal; the keys of the empty desktop work after Esc.
+                await Wait(bridge, () => app.Start); Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 foreach (char key in "12345")
                 {
                     int before = 0; await bridge.Invoke(() => before = app.Notifications.History.Count);
@@ -139,7 +141,7 @@ public sealed class NavigationTests
                         Assert.Contains("Ctrl+O", notice.Message);
                         Assert.True(notice.Message.Length <= 120, "the message is short");
                         Assert.Null(app.Project); Assert.Null(app.Messages);
-                        Assert.False(app.DeskTop!.TopView() is TDialog { } d && !ReferenceEquals(d, start), "a dialog opened");
+                        Assert.False(app.DeskTop!.TopView() is TDialog, "a dialog opened");
                     });
                 }
                 // Messages needs no project.
@@ -373,7 +375,7 @@ public sealed class NavigationTests
         {
             await Drive(140, 40, root, home, async (app, bridge) =>
             {
-                await Wait(bridge, () => app.Start);
+                await Wait(bridge, () => app.Start); Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 await bridge.Invoke(() => { app.Notifications.Info("nav first"); app.Notifications.Warning("nav second"); });
                 PressAlt('6'); var messages = await Wait(bridge, () => app.Messages);
                 await bridge.Invoke(() =>
@@ -410,7 +412,7 @@ public sealed class NavigationTests
         string help = string.Join("\n", WorkbenchHelp.Keyboard());
         Assert.Contains("Alt+1..6", help);
         Assert.Contains("Scenarios (Alt+2)", help);
-        Assert.Contains("Run Monitor (Alt+3)", help);
+        Assert.Contains("Alt+1..6   Project, Scenarios, Run Explorer, Results,", help);
         Assert.Contains("Results (Alt+4)", help);
         Assert.Contains("Comparison (Alt+5)", help);
         Assert.Contains("Messages (Alt+6)", help);
@@ -435,13 +437,12 @@ public sealed class NavigationTests
 
     // ── Logical captures (Before / After) ───────────────────────────────────────────────
 
-    [Theory]
+    [OnRequestTheory("TSWB_PUBLISH_NAV_CAPTURE", "a directory for the captures")]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     [InlineData(120, 36)]
     public async Task NavigationCaptures(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("TSWB_PUBLISH_NAV_CAPTURE") is not { Length: > 0 }) return;
         string root = Temp(), home = Path.Combine(root, "home");
         try
         {

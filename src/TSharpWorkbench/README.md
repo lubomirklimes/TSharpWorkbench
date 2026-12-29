@@ -9,11 +9,11 @@ and Esc (leaves an empty desktop whose status line offers Ctrl+N / Ctrl+O). Help
 license.
 `tui --project <file>` opens a project and `tui --target <exe>` creates an untitled project, as before.
 
-Menus: Project, Scenarios, Test, Results, Baselines, Window, Help. Keys: F1 Keyboard reference, F2 Refresh scenarios,
+Menus: Project, Tests, Runs, Baselines, Settings, Window, Help. Keys: F1 Keyboard reference, F2 Refresh scenarios,
 F3 Project Information, F4 Project Properties, F5 Run..., F6 Results, F10 menu, Alt+X exit, Ctrl+N/O/S project New/Open/Save, Alt+F3 close and Ctrl+F5 size/move the current
 window. Fixed window numbers: Alt+1 Workspace, Alt+2 Scenarios, Alt+3 Run Configuration (the Run Monitor while a run
 is active; Alt+3 never starts a run), Alt+4 Results, Alt+5 Comparison, Alt+6 Messages; Window lists them with the same
-shortcuts. The menu bar letters are unique: Alt+P Project, Alt+S Scenarios, Alt+T Test, Alt+R Results, Alt+B Baselines,
+shortcuts. The menu bar letters are unique: Alt+P Project, Alt+T Tests, Alt+R Runs, Alt+B Baselines, Alt+G Settings,
 Alt+W Window, Alt+H Help; no modeless window uses these letters as mnemonics.
 F3 and F4 need an open project (otherwise the no-project message); inside a dialog they do nothing. The Workspace status
 line lists F1 Help, F2 Refresh, F3 Info, F4 Properties, F5 Run, F6 Results, F10 Menu, Space Mark and Ins Mark next; beside a
@@ -30,9 +30,9 @@ row below. It has no buttons: Run... is F5 (Alt+U), Results F6 (Alt+L) and Prope
 Space or Enter marks, Ins marks and moves down; marks survive search and group filters. Target screen sizes are chosen
 in Run Configuration. Test > Scenario details (Alt+D) moves focus to the Details pane.
 
-**Project > Information...** is a read-only summary of the open project: display name, project file, target executable
+**Project > Properties...** (Project Information) is a read-only summary of the open project: display name, project file, target executable
 and its diagnostic state, scenarios and attached files, marks, last run, run setup and runs folder. It updates while it
-is open; F3 opens it as well. It has only Close (Properties is F4, Target diagnostics is in the Project menu). When the target is not ready, the message line says so once,
+is open; F3 opens it as well. It has only Close (Properties is F4, Target Diagnostics is in the Settings menu). When the target is not ready, the message line says so once,
 with the exact first problem (for example Framework incompatible) and these routes.
 
 **Project Properties** (F4 or Alt+O) edits the project name, executable, runs folder, baseline store and the allowed
@@ -369,7 +369,7 @@ is MISSING ("no matching baseline"), and the reason names the environments that 
 differs; another OS's or driver's baseline is never compared, copied or used as a fallback, and approving never replaces
 it. `baseline status --driver <driver>` lists one environment.
 
-Results, Comparison and the Run Monitor remember their position and size in user settings.
+Results, Comparison, Messages and the Run Monitor remember their position and size in user settings.
 
 Results > Open Run loads completed `run.json` with its `report.md` and validates flat artifact references and TVS1 hashes. New
 Workbench runs also write `workbench-request.json` containing the effective configuration. Older visual metadata recorded only

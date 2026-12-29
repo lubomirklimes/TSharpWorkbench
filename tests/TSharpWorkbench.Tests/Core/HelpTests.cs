@@ -14,23 +14,6 @@ public sealed class HelpTests
 {
     private static readonly string Target = TestWorkbenchHostTests.SampleTarget;
 
-    [Theory]
-    [InlineData(120,36)] [InlineData(140,40)] [InlineData(160,50)]
-    public async Task Baseline(int width, int height)
-    {
-        if (Environment.GetEnvironmentVariable("TSWHELP_PHASE") != "before") return;
-        string root = Temp();
-        try { await Drive(width,height,root,Path.Combine(root,"home"),async (app,bridge) => {
-            await Wait(bridge,()=>app.Start);
-            Press(Keys.kbAltH); await Until(bridge,()=>MenuOpen(app)); await Capture(bridge,"help-menu");
-            Press(Keys.kbEsc); await Until(bridge,()=>!MenuOpen(app));
-            foreach(var pair in new[] { (WorkbenchApp.Shortcuts,"Keyboard Reference"), (WorkbenchApp.TestModes,"Test Modes and Drivers"), (WorkbenchApp.About,"About TSharpWorkbench") }) {
-                Send(pair.Item1); await Wait(bridge,()=>Modal(app,pair.Item2)); await Capture(bridge,pair.Item2.Replace(' ','-'));
-                Press(Keys.kbEsc); await Until(bridge,()=>Modal(app,pair.Item2)==null);
-            }
-        },showStart:true); } finally { Delete(root); }
-    }
-
     // ── helpers ──────────────────────────────────────────────────────────────────────
 
     // The summary as one line (wrapped values joined, runs of spaces collapsed); without any spaces for path checks.
@@ -40,9 +23,8 @@ public sealed class HelpTests
     {
         string root = Temp();
         try { await Drive(width,height,root,Path.Combine(root,"home"),async (app,bridge) => {
-            await Wait(bridge,()=>app.Start);
-            Press(Keys.kbAltH); await Until(bridge,()=>MenuOpen(app)); await Capture(bridge,"help-menu");
-            Press(Keys.kbEsc); await Until(bridge,()=>!MenuOpen(app));
+            // F1 works inside the modal Start Page; the menu bar is available once it is closed.
+            var start=await Wait(bridge,()=>app.Start);
             Press(Keys.kbF1); var help = await Wait(bridge,()=>app.HelpWindow);
             await Until(bridge,()=>string.Join(" ",Rows()).Contains("Open a recent project")); await Capture(bridge,"start-help");
             Press(Keys.kbF1); await Until(bridge,()=>string.Join(" ",Rows()).Contains("Choose a topic")); await Capture(bridge,"index");
@@ -50,6 +32,10 @@ public sealed class HelpTests
             Press(Keys.kbEnter); await Until(bridge,()=>string.Join(" ",Rows()).Contains("Open a recent project"));
             Press(Keys.kbBack); await Until(bridge,()=>string.Join(" ",Rows()).Contains("Choose a topic"));
             Press(Keys.kbEsc); await Until(bridge,()=>app.HelpWindow==null);
+            await bridge.Invoke(()=>Assert.Same(start,app.DeskTop!.TopView()));
+            Press(Keys.kbEsc); await Until(bridge,()=>app.Start==null);
+            Press(Keys.kbAltH); await Until(bridge,()=>MenuOpen(app)); await Capture(bridge,"help-menu");
+            Press(Keys.kbEsc); await Until(bridge,()=>!MenuOpen(app));
             Send(WorkbenchHelpContext.Command(HelpTopic.Keyboard)); await Wait(bridge,()=>app.HelpWindow);
             await Capture(bridge,"keyboard-top"); Press(Keys.kbPgDn); await Capture(bridge,"keyboard-scrolled");
             await bridge.Invoke(()=>Assert.True(app.HelpWindow!.Viewer.delta.y > 0));
@@ -141,10 +127,10 @@ public sealed class HelpTests
         Assert.Contains(entries,i=>i.Command==WorkbenchApp.TestModes);
     }
 
-    [Fact]
+    [OnRequestFact("TSWHELP_PUBLISH", "a published Workbench directory")]
     public void PublishedResourceWorksOutsideCheckout()
     {
-        if (Environment.GetEnvironmentVariable("TSWHELP_PUBLISH") is not { Length: > 0 } publish) return;
+        string publish = Environment.GetEnvironmentVariable("TSWHELP_PUBLISH")!;
         string root=Temp(); Directory.CreateDirectory(root);
         try {
             string path=Path.Combine(publish,"Help","TSharpWorkbench.hlp");
@@ -236,7 +222,8 @@ public sealed class HelpTests
                 }
                 catch (Exception ex)
                 {
-                    failure = new Exception(ex.Message + "\nNotices:\n" + string.Join("\n", app.Notifications.History.Select(n => $"{n.Level}: {n.Message} | {n.Details}")), ex);
+                    string[] screen = []; await bridge.Invoke(() => screen = Rows());
+                    failure = new Exception(ex.Message + "\nScreen:\n" + string.Join("\n", screen) + "\nNotices:\n" + string.Join("\n", app.Notifications.History.Select(n => $"{n.Level}: {n.Message} | {n.Details}")), ex);
                     await bridge.Invoke(() =>
                     {
                         for (int i = 0; i < 4 && app.DeskTop!.TopView() is TDialog d; i++) d.EndModal(Views.cmCancel);

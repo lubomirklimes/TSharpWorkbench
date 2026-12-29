@@ -115,6 +115,12 @@ internal sealed partial class WorkbenchDialog
                 try
                 {
                     settings = prepared.Read();
+                    // The automatic runs folder stays next to the project file; a folder of the user's choice is kept.
+                    if (ProjectLocation.IsDefaultRuns(settings.OutputRoot, ProjectPath, settings.Name))
+                    {
+                        settings = settings with { OutputRoot = ProjectLocation.DefaultRuns(copyPath, settings.Name) };
+                        prepared.Store(settings); prepared.Session.Save();
+                    }
                     Native.Session.Close(CloseChoice.Discard);
                 }
                 catch
@@ -123,7 +129,7 @@ internal sealed partial class WorkbenchDialog
                     throw;
                 }
                 foreach (var editor in ScenarioEditors.ToArray()) editor.CloseApproved();
-                Native = prepared;
+                Native = prepared; output.SetData(settings.OutputRoot);
                 history.Clear(); runInfo.Clear(); requests.Clear(); resultIndex = 0;
                 resultsWindow?.Reload(); ReloadRunExplorer(); baselineExplorer?.Reload();
                 ApplyProject(settings, copyPath);
@@ -140,7 +146,7 @@ internal sealed partial class WorkbenchDialog
         }
         catch (Exception ex)
         {
-            Fail("Cannot Save Project", SaveFailure(ProjectPath, ex) + " Your changes remain recoverable; the project stays open.", ex.ToString());
+            Fail("Cannot Save Project", SaveFailure(copyPath ?? ProjectPath, ex) + " Your changes remain recoverable; the project stays open.", ex.ToString());
             return false;
         }
     }
@@ -248,8 +254,12 @@ internal sealed partial class WorkbenchDialog
         base.SizeLimits(ref min, ref max); min = new(Math.Min(100, max.x), Math.Min(28, max.y));
     }
     internal void RefreshNativeTitle() { UpdateProjectTitle(); OverviewChanged?.Invoke(); }
+    // While a catalog reload replaces the list, the marks are temporarily gone; they must not reach the native project,
+    // whose session would stay marked as changed after they are restored. The filter applied right after it updates the title.
+    private bool replacingCatalog;
     private void UpdateProjectTitle()
     {
+        if (replacingCatalog) return;
         if (Native is not null)
         {
             try { Native.Store(CaptureProject()); }
@@ -301,7 +311,7 @@ internal sealed partial class WorkbenchDialog
             + $"{mode} | {driver} | {string.Join(", ", p.ScreenSizes)} | {scopeText}: {executions} execution{(executions == 1 ? "" : "s")}";
     }
     // The project summary: computed where the Workspace header was updated, shown only by
-    // Project > Information... (WorkbenchProjectInfoDialog), which reads these strings and never diagnoses while drawing.
+    // Project > Properties... (WorkbenchProjectInfoDialog), which reads these strings and never diagnoses while drawing.
     private sealed record ProjectSummary(string Target, string Output, string Setup, string Loaded, string Marked, string LastRun, string State);
     private ProjectSummary summary = new("", "", "", "", "", "", "");
     private WorkbenchProjectInfoDialog? projectInfo;
@@ -312,11 +322,11 @@ internal sealed partial class WorkbenchDialog
         if (!initialized) return;
         string exe = target.Data;
         // The deployment's readiness for this project's scenarios and session drivers (static; details in
-        // Project > Target diagnostics), between the executable and its folder.
+        // Settings > Target Diagnostics), between the executable and its folder.
         string readiness = "", state;
         string? problem = null;
-        if (exe.Length == 0) state = "not checked: no target executable (Project > Properties, F4)";
-        else if (!File.Exists(exe)) state = "not checked: the target executable is missing (Project > Properties, F4)";
+        if (exe.Length == 0) state = "not checked: no target executable (Settings > Project..., F4)";
+        else if (!File.Exists(exe)) state = "not checked: the target executable is missing (Settings > Project..., F4)";
         else
         {
             try { (readiness, problem) = TargetState(); state = readiness; }
@@ -340,7 +350,7 @@ internal sealed partial class WorkbenchDialog
             "Output    " + Relative(output.Data) + moves,
             "Run setup " + RunSetup(SessionProject()),
             "Scenarios  " + (catalog.Length == 0 ? busy && activeRequest is null ? "loading..."
-                    : files == 0 && (loadedOnce || target.Data.Length == 0) ? "none - Scenarios > Add files"
+                    : files == 0 && (loadedOnce || target.Data.Length == 0) ? "none - Scenario Manager > Add files"
                     : loadedOnce ? $"none usable in {files} file{(files == 1 ? "" : "s")} (Alt+2)" : "not loaded (F2 loads them)"
                 : $"{catalog.Length} loaded" + (files > 0 ? $" from {files} file{(files == 1 ? "" : "s")}" : "")),
             $"Marked     {scenarios.MarkedIds.Count} of {catalog.Length}",
@@ -352,7 +362,7 @@ internal sealed partial class WorkbenchDialog
         else if (!busy && warnedTarget != exe + "|" + problem)
         {
             warnedTarget = exe + "|" + problem;
-            Error($"Target not ready: {problem}. Project > Information... (F3) shows the project state; Project > Target diagnostics... explains each cause.");
+            Error($"Target not ready: {problem}. Project > Properties... (F3) shows the project state; Settings > Target Diagnostics... explains each cause.");
         }
         columns.SetText(scenarios.Header(scenarios.size.x));
         UpdateCaption();
@@ -365,7 +375,7 @@ internal sealed partial class WorkbenchDialog
     internal const ushort ProjectInfo = 0x7dc9;
     internal WorkbenchProjectInfoDialog? ProjectInfoDialog => projectInfo;
     // Read-only, with Close only: Properties (F4) and Target diagnostics stay on the Project menu and
-    // keys. F3 and Project > Information... both arrive here; a second request while it is open opens nothing.
+    // keys. F3 and Project > Properties... both arrive here; a second request while it is open opens nothing.
     private void ShowProjectInfo()
     {
         if (projectInfo is not null) return;
@@ -387,10 +397,10 @@ internal sealed partial class WorkbenchDialog
         {
             ("Project", projectDefaults.Name + (Dirty ? "  (unsaved changes, Ctrl+S saves)" : "")),
             ("Project file", ProjectPath ?? "not saved yet (Project > Save as... chooses the file)"),
-            ("Target", exe.Length == 0 ? "none (Project > Properties, F4)" : exe + (File.Exists(exe) ? "" : "  (missing)")),
+            ("Target", exe.Length == 0 ? "none (Settings > Project..., F4)" : exe + (File.Exists(exe) ? "" : "  (missing)")),
             ("Target state", summary.State),
             ("Scenarios", summary.Loaded["Scenarios  ".Length..]),
-            ("Scenario files", files.Length == 0 ? "none attached (Scenarios > Add files...)" : $"{files.Length} attached"),
+            ("Scenario files", files.Length == 0 ? "none attached (Scenario Manager > Add files...)" : $"{files.Length} attached"),
         };
         rows.AddRange(files.Select(f => ("", f + (File.Exists(f) ? "" : "  (missing)"))));
         rows.Add(("Marked", summary.Marked["Marked     ".Length..]));

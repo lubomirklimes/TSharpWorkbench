@@ -95,15 +95,21 @@ public sealed class TuiStartupProjectTests
     }
 
     [Fact]
-    public void InvalidStartupProjectFailsBeforeStartingTheTui()
+    public async Task InvalidStartupProjectFailsBeforeStartingTheTui()
     {
-        Assert.Equal(2, WorkbenchEntry.Run(["--project", Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".twproj")]));
+        foreach (string extension in new[] { ".tsw", ".twproj" })
+        {
+            string missing = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + extension);
+            // A TUI that starts anyway would wait for input forever; the wait turns that into a failure.
+            Assert.Equal(2, await Task.Run(() => WorkbenchEntry.Run(["--project", missing])).WaitAsync(TimeSpan.FromSeconds(30)));
+        }
     }
+
     [Fact]
     public void CapturePickerIncludesLogicalAndNativeFilesWithoutBaselinesAndRejectsEscapes()
     {
         var repo = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "TSharpWorkbench.Source.slnx"))) repo = repo.Parent;
+        while (repo is not null && !File.Exists(Path.Combine(repo.FullName, "TSharpWorkbench.slnx"))) repo = repo.Parent;
         string root = Path.Combine(repo!.FullName, "TestResults", "capture-picker", "capture-picker-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         try
@@ -123,7 +129,8 @@ public sealed class TuiStartupProjectTests
             Assert.Throws<InvalidDataException>(() => WorkbenchDialog.CaptureChoices(batch, result));
         }
         finally { Directory.Delete(root, true); }
-    }    [Fact]
+    }
+    [Fact]
     public void ResultsCloseButtonClosesItsOwnModelessWindow()
     {
         using var driver = new DriverScope(140, 40);

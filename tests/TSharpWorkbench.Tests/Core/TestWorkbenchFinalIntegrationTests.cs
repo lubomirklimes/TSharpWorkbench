@@ -71,7 +71,7 @@ public sealed class TestWorkbenchFinalIntegrationTests
                     string saved=Path.Combine(root,"final-preferences.twproj");await bridge.Invoke(()=>{var project=main.SessionProject();project.Save(saved);Assert.Equal(project.Fingerprint(),WorkbenchProject.Load(saved).Fingerprint());});
                 }
             }
-            catch(Exception ex){failure=ex;await bridge.Invoke(()=>{app.DeskTop.TopView()?.EndModal(Views.cmCancel);app.EndModal(Views.cmQuit);});}
+            catch(Exception ex){failure=ex;await bridge.Invoke(()=>{app.DeskTop.TopView()?.EndModal(Views.cmCancel);app.Project?.CloseApproved();app.EndModal(Views.cmQuit);});}
         });
         int code=AppLifecycleGuard.Run(app);Assert.True(worker.Wait(TimeSpan.FromSeconds(10)));Assert.Null(failure);Assert.Equal(0,code);
         TDialog? Modal(string title)=>app.DeskTop.TopView() is TDialog d&&d.title==title?d:null;

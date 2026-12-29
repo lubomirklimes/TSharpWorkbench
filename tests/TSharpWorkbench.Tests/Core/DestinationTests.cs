@@ -22,10 +22,10 @@ public sealed class DestinationTests
 
     // ── engine: what a destination is ────────────────────────────────────────────────────────
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task DestinationChecksClassifyEveryKindAndChangeNothing()
     {
-        if (!C.Available(nameof(DestinationChecksClassifyEveryKindAndChangeNothing))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         try
         {
@@ -75,10 +75,10 @@ public sealed class DestinationTests
         finally { C.Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task PrepareIntoAChosenNestedFolderRecordsItAndTheCopyRunsAScenario()
     {
-        if (!C.Available(nameof(PrepareIntoAChosenNestedFolderRecordsItAndTheCopyRunsAScenario))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         try
         {
@@ -123,10 +123,10 @@ public sealed class DestinationTests
         finally { C.Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task CancelledOrFailedPreparationLeavesTheChosenFolderAsItWas()
     {
-        if (!C.Available(nameof(CancelledOrFailedPreparationLeavesTheChosenFolderAsItWas))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         try
         {
@@ -157,10 +157,10 @@ public sealed class DestinationTests
         finally { C.Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Windows | Needs.Payload | Needs.Ordinary)]
     public async Task UnwritableDestinationFailsBeforeAnythingIsCreated()
     {
-        if (!OperatingSystem.IsWindows() || !C.Available(nameof(UnwritableDestinationFailsBeforeAnythingIsCreated))) return;
+        Fixtures.Use(Needs.Windows | Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         string locked = Path.Combine(root, "locked");
         var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.CreateDirectories | FileSystemRights.CreateFiles | FileSystemRights.WriteData,
@@ -198,13 +198,13 @@ public sealed class DestinationTests
 
     // ── the real Prepare Target window ───────────────────────────────────────────────────────
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.Ordinary)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     [InlineData(120, 36)]
     public async Task PrepareWindowShowsTheDestinationCreatesAFolderKeepsItAcrossModeSwitchesAndOffersOpen(int width, int height)
     {
-        if (!C.Available(nameof(PrepareWindowShowsTheDestinationCreatesAFolderKeepsItAcrossModeSwitchesAndOffersOpen))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         var opened = new List<string>();
         var open = WorkbenchPrepareTargetDialog.OpenFolder;
@@ -317,13 +317,13 @@ public sealed class DestinationTests
     private static bool SameVersion(TargetPreparationService service, string exe) =>
         FrameworkCompatibility.Declared(TargetDiagnostics.Inspect(exe).Framework) == FrameworkCompatibility.Core(service.Payload!.FrameworkVersion);
 
-    [Theory]
+    [FixtureTheory(Needs.Payload | Needs.TvDemoLocal)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     [InlineData(120, 36)]
     public async Task FixWindowOffersAnOtherBuildOfTheSameVersionAndVerifies(int width, int height)
     {
-        if (!C.Available(nameof(FixWindowOffersAnOtherBuildOfTheSameVersionAndVerifies), ordinary: false, local: true)) return;
+        Fixtures.Use(Needs.Payload | Needs.TvDemoLocal);
         string root = C.Temp();
         try
         {
@@ -393,10 +393,10 @@ public sealed class DestinationTests
         finally { C.Delete(root); }
     }
 
-    [Fact]
+    [FixtureFact(Needs.Payload | Needs.Ordinary)]
     public async Task FailedVerificationRemovesTheAddedFilesAgain()
     {
-        if (!C.Available(nameof(FailedVerificationRemovesTheAddedFilesAgain))) return;
+        Fixtures.Use(Needs.Payload | Needs.Ordinary);
         string root = C.Temp();
         try
         {

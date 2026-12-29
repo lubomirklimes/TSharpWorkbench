@@ -60,7 +60,7 @@ public sealed class TestWorkbenchProjectTests
                 Task menu = bridge.Invoke(()=>Command(app,Views.cmMenu));
                 await Wait(bridge,()=> (app.MenuBar!.state & Views.sfModal)!=0 ? "menu" : null);
                 await bridge.Invoke(()=>QueueKey(app.MenuBar!,Keys.kbDown));
-                await Wait(bridge,()=>Text().Contains("Close project") ? "open" : null);
+                await Wait(bridge,()=>Text().Contains("Properties") || Text().Contains("Information") ? "open" : null);
                 await bridge.Invoke(()=>{ Capture("project-menu"); QueueKey(app.MenuBar!,Keys.kbEsc); QueueKey(app.MenuBar!,Keys.kbEsc); }); await menu;
                 await bridge.Invoke(() =>
                 {
@@ -80,6 +80,9 @@ public sealed class TestWorkbenchProjectTests
                     main.TestList.Select(); Key(main,Keys.kbSpace); Assert.NotEmpty(main.TestList.MarkedIds); Capture("marked-details");
                     main.Tree.FocusItemNum(0); Assert.NotEmpty(main.TestList.MarkedIds);
                     main.TestList.FocusItemNum(main.TestList.range-1); Assert.Contains(main.TestList.Current!.Id, Details(main));
+                    // The scenario with the longest description scrolls.
+                    int Rows(int i) { main.TestList.FocusItemNum(i); return main.DetailPane.range; }
+                    main.TestList.FocusItemNum(Enumerable.Range(0,main.TestList.range).MaxBy(Rows)); Assert.True(main.DetailPane.range>main.DetailPane.size.y);
                     main.DetailPane.Select(); Key(main,Keys.kbPgDn); Key(main,Keys.kbPgDn);
                     Assert.True(main.DetailPane.topItem>0); Capture("details-scrolled");
                     using var other = new TWindow(new(5,2,55,12),"Other modeless window",2); app.DeskTop.Insert(other); other.Select();
@@ -87,8 +90,13 @@ public sealed class TestWorkbenchProjectTests
                     main.Locate(new(2,1,104,31)); Capture("resized"); main.Zoom(); Capture("maximized"); main.Zoom(); main.Locate(app.DeskTop.GetExtent());
                     Command(app,WorkbenchDialog.MarkAll); Assert.DoesNotContain("selftest/failure/wrong-expectations",main.TestList.MarkedIds);
                     Command(app,WorkbenchDialog.ClearSelection); Assert.Empty(main.TestList.MarkedIds); main.TestList.Toggle("sample/status/context");
-                    Assert.True(main.SaveProject(false,path)); Assert.False(main.Dirty);
+                    // This session has no .tsw project: Save explains it and writes nothing. The file is the CLI document of the same setup.
+                    Assert.False(main.SaveProject(false,path)); Assert.False(File.Exists(path));
+                    main.CaptureProject().Save(path); main.TestList.ClearMarks(); Assert.False(main.Dirty);   // a dirty session would ask first
+                    app.ActivateProject(WorkbenchProject.Load(path),path);
                 });
+                main=await Wait(bridge,()=>app.Project is {Busy:false} p && p.TestList.Strings.Count>=9?p:null);
+                await bridge.Invoke(()=>{ Assert.False(main.Dirty); Assert.Equal(new[]{"sample/status/context"},main.TestList.MarkedIds); });
                 // Target screen sizes live only in Run Configuration (removed the workspace grid controls).
                 Task sizing=bridge.Invoke(()=>Raw(main,WorkbenchDialog.Run));
                 var sizes=await Wait(bridge,()=>app.DeskTop.TopView() as WorkbenchRunDialog);
@@ -120,42 +128,30 @@ public sealed class TestWorkbenchProjectTests
                 Task close=bridge.Invoke(()=>Command(app,WorkbenchApp.CloseProject));
                 modal=await Wait(bridge,()=>Modal(WorkbenchDialog.UnsavedTitle));
                 await bridge.Invoke(()=>{ Capture("dirty-cancel"); Key(modal,Keys.kbEsc); }); await close; Assert.Same(main,app.Project);
+                // New asks for the file first, then about the unsaved changes; Save cannot keep them in this session, so nothing is replaced.
+                string fresh=Path.Combine(evidence,$"fresh-{width}.tsw");
                 Task create=bridge.Invoke(()=>Command(app,WorkbenchApp.NewProject));
+                var picker=await Wait(bridge,()=>app.DeskTop.TopView() as TFileDialog);
+                await bridge.Invoke(()=>{ picker.SetData(fresh); Command(picker,Views.cmFileOpen); });
                 modal=await Wait(bridge,()=>Modal(WorkbenchDialog.UnsavedTitle));
                 await bridge.Invoke(()=>{ Capture("dirty-save"); Command(modal,Views.cmYes); }); await create;
-                // New project opens Project Properties for the untitled project; cancel it.
-                modal=await Wait(bridge,()=>Modal("Project Properties"));
-                await bridge.Invoke(()=>Key(modal,Keys.kbEsc));
-                await Wait(bridge,()=>Modal("Project Properties") is null ? "closed" : null);
-                await bridge.Invoke(()=>{ Assert.NotSame(main,app.Project); Assert.True(File.Exists(path)); Command(app,WorkbenchApp.CloseProject); Assert.Null(app.Project); Capture("empty-workspace"); });
-                Task open=bridge.Invoke(()=>Command(app,WorkbenchApp.OpenProject));
-                var picker=await Wait(bridge,()=>app.DeskTop.TopView() as TFileDialog);
-                await bridge.Invoke(()=>{ Capture("project-open"); picker.SetData(path); Command(picker,Views.cmFileOpen); }); await open;
-                main=await Wait(bridge,()=>app.Project is {Busy:false} p && p.TestList.Strings.Count>=9?p:null);
-                await bridge.Invoke(()=>{ Assert.False(main.Dirty); Assert.Contains("sample/dialog/basic",main.TestList.MarkedIds); Capture("project-reopened"); });
-                Task saveAs=bridge.Invoke(()=>Command(app,WorkbenchApp.SaveAsProject));
-                picker=await Wait(bridge,()=>app.DeskTop.TopView() as TFileDialog);
-                string copy=Path.Combine(evidence,$"sample-copy-{width}.twproj");
-                await bridge.Invoke(()=>{ picker.SetData(copy); Capture("project-save-as"); Command(picker,Views.cmFileOpen); }); await saveAs;
-                await bridge.Invoke(()=>{ Assert.Equal(copy,main.ProjectPath); Assert.True(File.Exists(copy)); main.TestList.Toggle("sample/dialog/basic"); });
+                await bridge.Invoke(()=>{ Assert.Same(main,app.Project); Assert.True(main.Dirty); Assert.False(File.Exists(fresh)); });
                 close=bridge.Invoke(()=>Command(app,WorkbenchApp.CloseProject)); modal=await Wait(bridge,()=>Modal(WorkbenchDialog.UnsavedTitle));
                 await bridge.Invoke(()=>{ Capture("dirty-discard"); Command(modal,Views.cmNo); }); await close;
-                string corrupt=Path.Combine(evidence,$"corrupt-{width}.twproj"); File.WriteAllText(corrupt,"{ invalid");
+                await bridge.Invoke(()=>{ Assert.Null(app.Project); Capture("empty-workspace"); });
+                Task open;
+                string corrupt=Path.Combine(evidence,$"corrupt-{width}.tsw"); File.WriteAllText(corrupt,"{ invalid");
                 open=bridge.Invoke(()=>Command(app,WorkbenchApp.OpenProject)); picker=await Wait(bridge,()=>app.DeskTop.TopView() as TFileDialog);
-                await bridge.Invoke(()=>{ picker.SetData(corrupt); Command(picker,Views.cmFileOpen); });
-                modal=await Wait(bridge,()=>Modal("Cannot Open Project"));
-                await bridge.Invoke(()=>{ Capture("corrupt-project-error"); Key(modal,Keys.kbEsc); }); await open;
+                await bridge.Invoke(()=>{ Capture("project-open"); picker.SetData(corrupt); Command(picker,Views.cmFileOpen); }); await open;
+                await bridge.Invoke(()=>{ Capture("corrupt-project-error"); Assert.Contains(app.Notifications.History,n=>n.Message.StartsWith("Cannot open native project:")); Assert.Equal("{ invalid",File.ReadAllText(corrupt)); });
                 await bridge.Invoke(()=>
                 {
                     Assert.Null(app.Project);
-                    var stale=WorkbenchProject.Load(copy) with { SelectedIds=["sample/status/context","obsolete/missing"] };
+                    var stale=WorkbenchProject.Load(path) with { SelectedIds=["sample/status/context","obsolete/missing"] };
                     string stalePath=Path.Combine(evidence,$"stale-{width}.twproj"); stale.Save(stalePath); app.ActivateProject(stale,stalePath);
                 });
                 main=await Wait(bridge,()=>app.Project is {Busy:false} p && p.TestList.Strings.Count>=9?p:null);
                 await bridge.Invoke(()=>{ Assert.True(main.Dirty); Assert.Equal(new[]{"sample/status/context"},main.TestList.MarkedIds); Assert.Contains("Missing/stale",Text()); Capture("stale-project-ids"); });
-                Task saveFailure=bridge.Invoke(()=>Assert.False(main.SaveProject(false,Path.Combine(evidence,"missing-parent","failed.twproj"))));
-                modal=await Wait(bridge,()=>Modal("Cannot Save Project"));
-                await bridge.Invoke(()=>{ Capture("save-failed"); Key(modal,Keys.kbEsc); }); await saveFailure;
                 await bridge.Invoke(()=>
                 {
                     Assert.True(main.Dirty); main.TestList.ClearMarks(); main.TestList.Toggle("selftest/failure/blocked-ui");
@@ -171,7 +167,14 @@ public sealed class TestWorkbenchProjectTests
             }
             catch(Exception ex)
             {
-                failure=ex; await bridge.Invoke(()=>{ app.DeskTop.TopView()?.EndModal(Views.cmCancel); app.EndModal(Views.cmQuit); });
+                failure=ex;
+                // Nested modal dialogs end one after another; the application ends last.
+                for (int i=0; i<4 && app.DeskTop.TopView() is TDialog; i++)
+                {
+                    await bridge.Invoke(()=>{ if (app.DeskTop.TopView() is TDialog d) d.EndModal(Views.cmCancel); }).WaitAsync(TimeSpan.FromSeconds(5));
+                    await Task.Delay(100);
+                }
+                await bridge.Invoke(()=>{ if (app.Project is { Busy:true }) Command(app.Project,WorkbenchDialog.CancelRun); app.Project?.CloseApproved(); app.EndModal(Views.cmQuit); }).WaitAsync(TimeSpan.FromSeconds(20));
             }
         });
         int code=AppLifecycleGuard.Run(app);

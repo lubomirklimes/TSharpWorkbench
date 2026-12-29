@@ -7,7 +7,7 @@ using Xunit;
 
 namespace TSharpWorkbench.Tests.Core;
 
-// Start Page identity, Workspace without the top info block, Project > Information..., the contextual
+// Start Page identity, Workspace without the top info block, Project Information (F3), the contextual
 // F4 Properties key, the ordered Workspace status line and the About attribution.
 // The real WorkbenchApp runs on NullDriver; keys and commands go through the shared event queue as a user's would.
 // Optional logical captures (Captures): TSWB_START_PAGE_CAPTURE=<directory>, TSWUXC1_PHASE=before|after.
@@ -18,13 +18,12 @@ public sealed class StartPageUxTests
 
     // ── logical captures (before / after) ────────────────────────────────────────────
 
-    [Theory]
+    [OnRequestTheory("TSWB_START_PAGE_CAPTURE", "a directory for the captures")]
     [InlineData(120, 36)]
     [InlineData(140, 40)]
     [InlineData(160, 50)]
     public async Task Captures(int width, int height)
     {
-        if (Environment.GetEnvironmentVariable("TSWB_START_PAGE_CAPTURE") is not { Length: > 0 }) return;
         string root = Temp(), home = Path.Combine(root, "home");
         try
         {
@@ -64,8 +63,8 @@ public sealed class StartPageUxTests
         string root = Temp(), home = Path.Combine(root, "home");
         try
         {
-            // The display name comes from the project's "name" metadata, not from the file name (MyTest1 in MyTest2.twproj).
-            string named = SaveProject(Path.Combine(root, "projects"), "MyTest2.twproj", new WorkbenchProject { Name = "MyTest1", Target = Target, OutputRoot = Path.Combine(root, "runs") });
+            // The list names the archive (a .tsw is not extracted to list it); the opened project shows its own name (MyTest1).
+            string named = ProjectInformationUxTests.SaveNative(root, "MyTest2.tsw", new WorkbenchProject { Name = "MyTest1", Target = Target, OutputRoot = Path.Combine(root, "runs") });
             WorkbenchPreferences.Update(Path.Combine(root, "settings.json"), p => p.WithRecent(named));
             await Drive(width, height, root, home, async (app, bridge) =>
             {
@@ -85,12 +84,12 @@ public sealed class StartPageUxTests
                         Assert.DoesNotContain(removed, screen);
                     // The Enter / Esc guidance moved to the status line, F-keys first.
                     string status = Rows()[^1];
-                    Assert.StartsWith(" F1 Help  F10 Menu  Ctrl+N New project  Ctrl+O Open project  Enter Open  Esc Close", status);
+                    Assert.StartsWith(" F1 Help  Ctrl+N New project  Ctrl+O Open project  Enter Open  Esc Close", status);
                     Assert.Equal(WorkbenchApp.NoProjectContext, app.GetHelpCtx());
                     // Recent list: identity, selection and focus are unchanged; the window fits and wastes no rows.
-                    Assert.Equal("MyTest1", Assert.Single(start.Entries).Name);
+                    Assert.Equal("MyTest2", Assert.Single(start.Entries).Name);
                     Assert.Same(start.Recent, start.current);
-                    Assert.Contains(Rows(), r => r.Contains("MyTest1") && r.Contains("MyTest2.twproj"));
+                    Assert.Contains(Rows(), r => r.Contains("MyTest2 ") && r.Contains("MyTest2.tsw"));
                     Assert.True(start.origin.y >= 0 && start.origin.y + start.size.y <= app.DeskTop!.size.y && start.origin.x + start.size.x <= width);
                     var buttons = Children(start).OfType<TButton>().ToArray();
                     Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project..."], buttons.OrderBy(b => b.origin.x).Select(b => b.Title).ToArray());
@@ -139,17 +138,17 @@ public sealed class StartPageUxTests
                     string[] rows = Rows();
                     foreach (string removed in new[] { "Target    ", "Output    ", "Run setup ", "Last run   " }) Assert.DoesNotContain(rows, r => r.Contains(removed));
                     Assert.Contains("Groups", rows[2]); Assert.Contains("Marked 0 of 16", rows[height - 3]);
-                    // The summary still exists (Project > Information...).
+                    // The summary still exists (Project Information).
                     Assert.Contains("Target    TSharpWorkbench.SampleTarget", main.HeaderText);
                     Assert.Same(main.TestList, main.current);
                 });
                 // Status line order, readable at every grid, also while a notice is shown.
                 await bridge.Invoke(() => app.Notifications.Warning("A notice that is long enough to need the room of the hint area on the status line."));
                 await Settle(bridge);
-                // F3 Info joins in ascending order; beside a notice the keys through F10 Menu stay.
-                await bridge.Invoke(() => Assert.StartsWith(" F1 Help  F2 Refresh  F3 Info  F4 Properties  F5 Run  F6 Results  F10 Menu", Rows()[^1]));
+                // F3 Project joins in ascending order; beside a notice the keys through F10 Menu stay.
+                await bridge.Invoke(() => Assert.StartsWith(" F1 Help  F2 Refresh  F3 Project  F4 Properties  F5 Run  F6 Results  F10 Menu", Rows()[^1]));
                 await bridge.Invoke(() => app.Notifications.Clear()); await Settle(bridge);
-                if (width >= 120) await bridge.Invoke(() => Assert.StartsWith(" F1 Help  F2 Refresh  F3 Info  F4 Properties  F5 Run  F6 Results  F10 Menu  Space Mark  Ins Mark next", Rows()[^1]));
+                if (width >= 120) await bridge.Invoke(() => Assert.StartsWith(" F1 Help  F2 Refresh  F3 Project  F4 Properties  F5 Run  F6 Results  F10 Menu  Space Mark  Ins Mark next", Rows()[^1]));
 
                 // F4 and the old Alt+O open Project Properties; Esc returns to the Workspace with focus where it was.
                 foreach (ushort key in new[] { Keys.kbF4, Keys.kbAltO })
@@ -211,20 +210,20 @@ public sealed class StartPageUxTests
         {
             await Drive(120, 36, root, home, async (app, bridge) =>
             {
-                await Wait(bridge, () => app.Start);
+                // The Start Page is modal; the keys of the empty desktop work after Esc.
+                await Wait(bridge, () => app.Start); Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 int before = 0; await bridge.Invoke(() => before = app.Notifications.History.Count);
                 Press(Keys.kbF4); await Settle(bridge);
                 await bridge.Invoke(() =>
                 {
                     Assert.StartsWith("No project is open", app.Notifications.History.Skip(before).Single().Message);
                     Assert.Null(Modal(app, "Project Properties"));
-                    // Project menu: Information... before Properties..., which prints F4.
-                    var project = Items(app.MenuBar!.Menu!.Items).First().SubMenu.Items;
-                    var items = Items(project).Where(i => i.Name is not null).ToArray();
-                    int info = Array.FindIndex(items, i => i.Command == WorkbenchDialog.ProjectInfo);
-                    Assert.Equal("~I~nformation...", items[info].Name);
-                    Assert.Equal(WorkbenchDialog.Advanced, items[info + 1].Command); Assert.Equal("F4", items[info + 1].Param);
-                    Assert.Equal(items.Length, items.Select(i => char.ToUpperInvariant(i.Name![i.Name.IndexOf('~') + 1])).Distinct().Count());
+                    // Project > Properties... prints F3 (the summary); Settings > Project... prints F4 (the editor).
+                    var top = Items(app.MenuBar!.Menu!.Items).ToArray();
+                    var info = Assert.Single(Items(top[0].SubMenu.Items), i => i.Command == WorkbenchDialog.ProjectInfo);
+                    var edit = Assert.Single(top.SelectMany(t => Items(t.SubMenu.Items)), i => i.Command == WorkbenchDialog.Advanced);
+                    Assert.Equal(("~P~roperties...", "F3"), (info.Name, info.Param));
+                    Assert.Equal(("~P~roject...", "F4"), (edit.Name, edit.Param));
                     Assert.False(TView.CommandEnabled(WorkbenchDialog.ProjectInfo));
                 });
             }, showStart: true);
@@ -353,7 +352,7 @@ public sealed class StartPageUxTests
                 {
                     var notice = app.Notifications.History.Single(n => n.Message.StartsWith("Target not ready"));
                     Assert.Equal(NoticeLevel.Warning, notice.Level);
-                    Assert.Equal("Target not ready: Framework missing. Project > Information... (F3) shows the project state; Project > Target diagnostics... explains each cause.", notice.Message);
+                    Assert.Equal("Target not ready: Framework missing. Project > Properties... (F3) shows the project state; Settings > Target Diagnostics... explains each cause.", notice.Message);
                     Assert.Contains("Framework missing", main.HeaderText);
                 });
                 // Further updates (refresh, marks, opening the summary) do not repeat it: no permanent clutter.
@@ -390,13 +389,13 @@ public sealed class StartPageUxTests
         {
             await Drive(120, 36, root, home, async (app, bridge) =>
             {
-                await Wait(bridge, () => app.Start);
+                await Wait(bridge, () => app.Start); Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
                 Send(WorkbenchApp.About); await Wait(bridge, () => Modal(app, "About TSharpWorkbench"));
                 await bridge.Invoke(() => { string screen = string.Join("\n", Rows()); foreach (string line in about.Where(l => l.Length > 0)) Assert.Contains(line, screen); });
                 Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "About TSharpWorkbench") is null);
                 // The keyboard reference names F4 and the Start Page.
                 string keys = string.Join("\n", WorkbenchHelp.Keyboard());
-                Assert.Contains("F4         Project Properties", keys); Assert.Contains("Start Page", keys); Assert.Contains("Project > Information...", keys);
+                Assert.Contains("F4         Project Properties", keys); Assert.Contains("Start Page", keys); Assert.Contains("Project Information (F3)", keys);
                 Assert.DoesNotContain("Details, buttons", keys);
             }, showStart: true);
         }
@@ -466,8 +465,8 @@ public sealed class StartPageUxTests
     private static async Task Drive(int width, int height, string root, string home, Func<WorkbenchApp, Bridge, Task> body, bool showStart = false)
     {
         Directory.CreateDirectory(root);
-        string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home;
-        ProjectLocation.Home = home;
+        string output = Path.Combine(root, "runs"), previousHome = ProjectLocation.Home; string? previousWork = NativeProject.WorkspaceRoot;
+        ProjectLocation.Home = home; NativeProject.WorkspaceRoot ??= Path.Combine(root, "work");
         try
         {
             using var driver = new DriverScope((ushort)width, (ushort)height);
@@ -496,7 +495,7 @@ public sealed class StartPageUxTests
             Assert.True(worker.Wait(TimeSpan.FromSeconds(240)), "Worker did not stop.");
             Assert.Null(failure);
         }
-        finally { ProjectLocation.Home = previousHome; }
+        finally { ProjectLocation.Home = previousHome; NativeProject.WorkspaceRoot = previousWork; }
     }
     private static async Task<WorkbenchDialog> Loaded(WorkbenchApp app, Bridge bridge, int count) =>
         await Wait(bridge, () => app.Project is { Busy: false } p && p.TestList.Strings.Count >= count ? p : null, 60);

@@ -65,7 +65,7 @@ public sealed class CheckpointAddStepUxTests
                 { Contract = new(FixtureContract.FixtureOnlyRole, 1, "1", Enumerable.Range(1, 12).Select(i => "screen-" + i).ToArray()) };
                 var edit = bridge.Invoke(() => WorkbenchScenarioStepDialog.Edit(app.DeskTop!, ScenarioDocumentStep.Checkpoint("screen-1", LongNote), false, fixture, false));
                 dialog = await Wait(bridge, () => app.DeskTop!.TopView() as WorkbenchScenarioStepDialog);
-                await bridge.Invoke(() => Assert.Single(Descendants(dialog).OfType<TListBox>(), b => b != dialog.AssertionList).Select());
+                await bridge.Invoke(() => { var names = Assert.Single(Descendants(dialog).OfType<TListBox>(), b => b != dialog.AssertionList); names.owner!.Select(); names.Select(); });
                 Press(Keys.kbCtrlPgDn); await Settle(bridge);
                 await bridge.Invoke(() => Assert.Contains(Rows(), r => r.Contains("screen-12")));
                 await Capture(bridge, "checkpoint-fixture-expectations");
@@ -87,13 +87,15 @@ public sealed class CheckpointAddStepUxTests
             memo = Assert.Single(Descendants(dialog).OfType<TMemo>());
             Assert.Equal(LongNote, Text(memo)); Assert.Equal(3, memo.size.y);
             Assert.InRange(dialog.AssertionList!.size.y, 5, 7);
-            Assert.Equal(dialog.AssertionList.origin.x, memo.origin.x);
-            Assert.Equal(dialog.IdField!.origin.x + dialog.IdField.size.x, memo.origin.x + memo.size.x + 1);
+            // The step panel is a group of its own: compare desktop columns.
+            Assert.Equal(Left(dialog.AssertionList), Left(memo));
+            Assert.Equal(Left(dialog.IdField!) + dialog.IdField!.size.x, Left(memo) + memo.size.x + 1);
             var footer = Descendants(dialog).OfType<TButton>().Where(b => b.Command is Views.cmYes or Views.cmOK or Views.cmCancel).ToArray();
             Assert.Equal(3, footer.Length);
             Assert.Single(footer.Select(b => b.origin.y).Distinct());
-            Assert.Equal(memo.origin.y + memo.size.y + 2, footer[0].origin.y);
-            Assert.Equal(dialog.AssertionList.origin.y + dialog.AssertionList.size.y,
+            // Below the note: its scroll bar, a blank row and the two-row notice; the assertion buttons follow one free row.
+            Assert.Equal(Top(memo) + memo.size.y + 4, Top(footer[0]));
+            Assert.Equal(dialog.AssertionList.origin.y + dialog.AssertionList.size.y + 1,
                 Descendants(dialog).OfType<TButton>().Single(b => b.Command == WorkbenchScenarioStepDialog.AssertionAdd).origin.y);
             Assert.DoesNotContain(Rows(), row => row.Contains("(any stable screen)"));
             Assert.Equal((app.DeskTop!.size.x - dialog.size.x) / 2, dialog.origin.x);
@@ -101,11 +103,11 @@ public sealed class CheckpointAddStepUxTests
             var controls = Descendants(dialog).Where(v => v is TInputLine or TMemo or TCluster or TListBox or TButton or TScrollBar).ToArray();
             foreach (var view in controls)
             {
-                Assert.InRange(view.origin.y, 2, dialog.size.y - view.size.y - 1);
-                Assert.InRange(view.origin.x, 1, dialog.size.x - view.size.x - 1);
+                Assert.InRange(Top(view) - Top(dialog), 2, dialog.size.y - view.size.y - 1);
+                Assert.InRange(Left(view) - Left(dialog), 1, dialog.size.x - view.size.x - 1);
                 Assert.DoesNotContain(controls, other => other != view
-                    && view.origin.x < other.origin.x + other.size.x && other.origin.x < view.origin.x + view.size.x
-                    && view.origin.y < other.origin.y + other.size.y && other.origin.y < view.origin.y + view.size.y);
+                    && Left(view) < Left(other) + other.size.x && Left(other) < Left(view) + view.size.x
+                    && Top(view) < Top(other) + other.size.y && Top(other) < Top(view) + view.size.y);
             }
             var fields = Descendants(dialog).OfType<TInputLine>().OrderBy(v => v.origin.y).ThenBy(v => v.origin.x).ToArray();
             attempts = fields[1]; interval = fields[2];
@@ -208,6 +210,9 @@ public sealed class CheckpointAddStepUxTests
         var data = new TMemoData(memo.bufLen); memo.GetData(data);
         return new string(data.buffer, 0, (int)data.length);
     }
+
+    private static int Left(TView view) => view.MakeGlobal(new(0, 0)).x;
+    private static int Top(TView view) => view.MakeGlobal(new(0, 0)).y;
 
     private static string LabelText(TLabel label) { label.GetText(out string text); return text; }
 

@@ -1,0 +1,23 @@
+{
+  "schema": "TSharpVision.TestWorkbench",
+  "version": 1,
+  "name": "TVDemo",
+  "target": "",
+  "outputRoot": "../../../artifacts/tvdemo-runs",
+  "scenarioFiles": [
+    "about.scenario.json",
+    "menu.scenario.json",
+    "desktop.scenario.json",
+    "diagnostics-menu.scenario.json",
+    "window-menu.scenario.json",
+    "calculator.scenario.json"
+  ],
+  "selectedIds": [
+    "tvdemo/menu"
+  ],
+  "screenSizes": [
+    "80x25",
+    "140x40"
+  ],
+  "proxyBackend": "NullDriver"
+}
