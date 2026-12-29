@@ -52,7 +52,7 @@ internal sealed record ScenarioSaveResult(bool Saved, string? Path, string Messa
 internal static class ScenarioSchemaV1
 {
     internal static readonly string[] HeaderOrder = ["$schema", "schema", "version", "id", "title", "description", "group", "tags", "fixture", "backend", "grid", "expectedOutcome", "steps"];
-    internal static readonly string[] StepKinds = ["key", "text", "mouse", "checkpoint", "keyDown", "keyUp", "modifiers", "release", "resize", "action"];
+    internal static readonly string[] StepKinds = ["key", "text", "mouse", "checkpoint", "keyDown", "keyUp", "modifiers", "release", "resize", "action", SemanticSteps.Perform, SemanticSteps.Expect];
     internal static readonly string[] Evidence = ["view-tree", "menu", "status"];
     internal static readonly string[] Backends = ["diagnostic-logical", "proxy-logical"];
     internal const string ProxyBackend = "proxy-logical";
@@ -66,7 +66,7 @@ internal static class ScenarioSchemaV1
         SemanticSteps.Perform => ["target", "action", "text", "outcome", "identity", "completion"],
         SemanticSteps.Expect => ["target", "outcome", "value", "states", "modal", "timeoutMilliseconds"], _ => []
     };
-    internal static bool IsStepKind(string? kind) => kind is not null && (StepKinds.Contains(kind) || SemanticSteps.Kinds.Contains(kind)); // semantic kinds: kept, shown and run, but not offered for new steps
+    internal static bool IsStepKind(string? kind) => kind is not null && StepKinds.Contains(kind);
     internal static string StepTitle(string kind) => kind switch
     {
         "key" => "Key press", "keyDown" => "Key down (hold)", "keyUp" => "Key up (release held key)", "text" => "Type text",
@@ -688,7 +688,9 @@ internal sealed class ScenarioDocument
                     break;
                 case SemanticSteps.Perform or SemanticSteps.Expect:
                     if (!Proxy) Error(at + ".kind", i, "Semantic steps need the backend proxy-logical.");
-                    if (s.Semantic(out string? wrong) is null) Error(at, i, wrong!);
+                    foreach (var (path, message) in SemanticStepRules.Problems(s.ToJson(), s.Kind)) Error(path.Length == 0 ? at : at + "." + path, i, message);
+                    if (s.Node("timeoutMilliseconds") is JsonValue wait && wait.TryGetValue(out int ms) && ms is > SemanticStepRules.DefaultLongestWait and <= SemanticSteps.MaximumTimeout)
+                        problems.Add(new(ScenarioProblemSeverity.Warning, at + ".timeoutMilliseconds", i, $"A run started here waits at most {SemanticStepRules.DefaultLongestWait} ms; longer needs the command line with a larger --timeout."));
                     break;
                 case "checkpoint":
                     if (Required("id") is { Length: > 0 } id && !checkpointIds.Add(id)) Error(at + ".id", i, $"Duplicate checkpoint ID '{id}'.");
@@ -728,6 +730,9 @@ internal sealed class ScenarioDocument
     }
 
     // ── saving ────────────────────────────────────────────────────────────────────────────────────────────
+
+    /// <summary>Goes on with a copy of the file this document was read from or last wrote.</summary>
+    internal void MovedTo(string path) => Path = System.IO.Path.GetFullPath(path);
 
     /// <summary>Whether the file on disk differs from the bytes this document was read from or last wrote (a deleted file
     /// counts as changed). False for a document that was never on disk.</summary>

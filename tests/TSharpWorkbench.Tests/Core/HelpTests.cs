@@ -88,7 +88,7 @@ public sealed class HelpTests
                 var topic=resource.File.GetTopic((int)id); Assert.NotNull(topic.paragraphs);
                 foreach(var link in topic.crossRefs!) Assert.True(resource.File.index.Position(link.@ref)>0);
             }
-            Assert.Equal(17,resource.File.GetTopic(1).GetNumCrossRefs());
+            Assert.Equal(19,resource.File.GetTopic(1).GetNumCrossRefs());
             using var source=JsonDocument.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(),"src","TSharpWorkbench","Help","TSharpWorkbench.help.json")));
             foreach(var entry in source.RootElement.EnumerateArray()) {
                 var topic=resource.File.GetTopic(entry.GetProperty("Id").GetInt32());
@@ -138,7 +138,7 @@ public sealed class HelpTests
             File.Copy(path,Path.Combine(root,"TSharpWorkbench.hlp"));
             File.Copy(path+".sha256",Path.Combine(root,"TSharpWorkbench.hlp.sha256"));
             using var help=new WorkbenchHelpResource(Path.Combine(root,"TSharpWorkbench.hlp"));
-            Assert.Equal(17,help.File.GetTopic(1).GetNumCrossRefs());
+            Assert.Equal(19,help.File.GetTopic(1).GetNumCrossRefs());
             Assert.True(File.Exists(Path.Combine(publish,"LICENSE")));
             using var process=System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.Combine(publish,"TSharpWorkbench.exe"),"--help") {
                 WorkingDirectory=root, UseShellExecute=false, CreateNoWindow=true, RedirectStandardOutput=true, RedirectStandardError=true

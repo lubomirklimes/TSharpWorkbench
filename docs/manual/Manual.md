@@ -340,6 +340,8 @@ Step operations:
 | Action | Shortcut | Result |
 | --- | --- | --- |
 | **New step…** | Ins | Opens Add Step with a choice of step kind. |
+| **Semantic action / expectation** | Ctrl+A / Ctrl+E | Adds a step for the automation of the application, see [5.13](#semantic-steps). |
+| **Semantic Inspector…** | Ctrl+K | Shows the elements of the running application and makes a semantic step for one of them, see [5.14](#semantic-inspector). |
 | **Edit…** | Enter or double-click | Edits the selected step. |
 | **Duplicate** | Alt+C | Copies the selected step or selection. |
 | **Delete** | Del / Alt+Y | Deletes the selected steps. |
@@ -349,7 +351,7 @@ Step operations:
 
 Document operations are on a separate row: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor**, and **Close**. **Alt+V** runs validation; **Ctrl+S** saves the scenario, **Alt+A** opens Save As, and **Alt+L** the external editor.
 
-In **Add Step**, select the step kind and confirm with **Choose**, Enter, or double-click. In the step editor, **OK** accepts the changes and **Cancel** discards them. The common **Note** field is a note for readers of the scenario. **Change kind…** lets you choose a different kind; when the kind changes, the note is preserved and the parameters of the new kind must be filled in again.
+In **Add Step**, select the step kind and confirm with **Choose**, Enter, or double-click. In the step editor, **OK** accepts the changes and **Cancel** discards them. The common **Note** field is a note for readers of the scenario. **Change kind…** lets you choose a different kind; when the kind changes, the note is preserved and the parameters of the new kind must be filled in again. Between the two semantic kinds the target stays as well.
 
 ### 5.2 Scenario Metadata
 
@@ -440,6 +442,32 @@ In Black-Box, the ID can denote any stable screen state. For a contract White-Bo
 Leave both retry fields empty for the default **5 attempts with a 250 ms interval**. For custom settings, fill in both: attempts **1–20**, interval **0–30000 ms**. Retrying helps wait until the expected state is reached.
 
 An empty list **No assertions (capture only)** means capture only, without explicit check conditions. Assertions are not added automatically. Note preserves lines of text; Enter inserts a new line in it and Tab moves focus.
+
+<a id="semantic-steps"></a>
+
+### 5.13 Semantic action and Semantic expectation (`perform`, `expect`)
+
+These steps ask the application itself, through the automation of TSharpVision 2.0 or later, instead of sending keys and clicks. They need a **Black-Box** scenario. **Ctrl+A** adds an action, **Ctrl+E** an expectation; both are also in **Add Step**, and F1 explains the dialogs.
+
+- **Selector…** (Alt+S) names the element: **Name** given by the application, **Role**, displayed **Text**, **Type**, or **Item key**. **Add within** limits the search to the inside of another element. Exactly one element must match; the first of several is never taken.
+- **Semantic action**: **Action** is invoke, focus, select, toggle, setText, expand, or collapse; **Outcome** is what must happen. **Identity** position acts on whatever is in that place, so choose it only for check boxes and plain list rows.
+- **Semantic expectation**: tick **Value is** to compare the value (empty means an empty value). Space changes a state from **+** (must hold) to **!** (must not hold) to blank (not checked). **Modal view** checks whether a dialog is open. **Wait (ms)** looks again until the time is over, at most 9000 ms in a run started here.
+
+The text of setText is masked in the dialog and left out of lists and reports, but the scenario file keeps it as plain text. Whether the application supports these steps is checked when a run starts; without support the run fails and no key or click is sent instead. The JSON form is described in [Scenarios](../scenarios.md#semantic-steps).
+
+<a id="semantic-inspector"></a>
+
+### 5.14 Semantic Inspector
+
+**Ctrl+K** in the Scenario Editor shows the elements of the running application and makes a semantic step for the selected one. It needs a **Black-Box** scenario and a target that was prepared by this version of Workbench and built with TSharpVision 2.0 or later.
+
+1. **Start target** (Alt+T) opens the application in a window of its own. Use it there as usual, for example to open a dialog. The Inspector only looks: it presses and types nothing, and does not join a running test or a recording. The application ends with the Inspector. On Linux and macOS it opens in a window of the system's terminal, or in an SDL window if the project uses one.
+2. **Refresh** (Alt+R) reads the elements again. Select one in **Elements** (Alt+L), or narrow them with **Filter** (Alt+F). **Details** (Alt+D) show its properties; the value itself is never shown.
+3. A **Selector** is proposed and checked by the application. Continue when it says **found: exactly the selected element**. For **ambiguous**, refine it with **Selector…** (Alt+S).
+4. **Add Action…** (Alt+A) or **Add Expectation…** (Alt+E) opens the step with the target filled in. After **OK** the element is looked for once more and the step is inserted after the selected step. The Inspector and the application stay open, so go on with the next element; every step follows the one added before.
+5. **Close** or Esc returns to the editor, with the last added step selected. The added steps stay in the scenario. They have not been carried out in the application and are not saved yet: save the scenario.
+
+An element that is **blocked** is behind an open dialog. **Incomplete** means that some elements were left out. When an element is gone or has changed, nothing is inserted: use **Refresh** and select it again. If the target cannot be inspected, the reason and the remedy are shown below the lists; an older prepared copy, for example, has to be prepared again.
 
 <a id="assertions"></a>
 

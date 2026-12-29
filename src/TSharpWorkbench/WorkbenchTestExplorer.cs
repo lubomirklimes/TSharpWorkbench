@@ -51,6 +51,9 @@ internal static class WorkbenchTestExplorer
         tests.OrderBy(t => t.Title, Reading).ThenBy(group, Reading).ThenBy(mode, Reading).ThenBy(t => t.ScenarioId, Reading)
             .ThenBy(t => t.Id, StringComparer.Ordinal).ToArray();
 
+    /// <summary>An open explorer reads the project again; it may be another file now.</summary>
+    internal static void Reload(WorkbenchDialog project) => (project.TestExplorer as ExplorerDialog)?.Refresh?.Invoke();
+
     internal static void Show(TDeskTop desktop, WorkbenchDialog project)
     {
         if (project.TestExplorer is ExplorerDialog existing) { existing.Refresh?.Invoke(); existing.Select(); if (!ReferenceEquals(desktop.current, existing)) desktop.SetCurrent(existing, TGroup.selectMode.normalSelect); return; }

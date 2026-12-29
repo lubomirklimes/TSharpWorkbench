@@ -18,8 +18,10 @@ internal sealed class SemanticAdapter
     internal SemanticAdapter(TProgram program) { }
     internal Task<SemanticResult> ExecuteAsync(SemanticStep step, CancellationToken token) =>
         throw new SemanticRequestException("This Workbench was built with a TSharpVision that has no automation.");
+    internal Task<SemanticTree> LookAsync(SemanticQuery query, CancellationToken token) =>
+        throw new SemanticRequestException("This Workbench was built with a TSharpVision that has no automation.");
 #else
-    internal static readonly string[] Features = [SemanticSteps.Feature];
+    internal static readonly string[] Features = [SemanticSteps.Feature, SemanticTree.Feature];
     private readonly TAutomation automation;
     private readonly List<(string Step, Task<AutomationResult> Action)> running = [];
 
@@ -154,6 +156,80 @@ internal sealed class SemanticAdapter
         return new(SemanticSteps.Success, SemanticSteps.Settled, 1, true, count + " accepted action(s) ended");
     }
 
+    // The last tree that was sent, so that a question can name an element of it. Nothing else is kept.
+    private AutomationNode[] told = [];
+    private long tellings;
+
+    /// <summary>Looks at the application without changing it.</summary>
+    internal async Task<SemanticTree> LookAsync(SemanticQuery query, CancellationToken token)
+    {
+        if (SemanticQuery.Problem(query) is { } problem) throw new SemanticRequestException(problem);
+        AutomationNode? wanted = query.Capture == 0 ? null : query.Capture == tellings && query.Node < told.Length ? told[query.Node]
+            : throw new SemanticRequestException("the element belongs to a tree that is no longer known");
+        AutomationSelector? selector = query.Target is null ? null : Selector(query.Target);
+        AutomationSnapshot ui = await automation.CaptureAsync(cancellationToken: token).ConfigureAwait(false);
+        if (selector is not null)
+        {
+            AutomationMatch match = ui.Resolve(selector);
+            bool same = match.IsFound && IsSame(wanted!, match.Node);
+            return new(tellings, Outcome: Name(match.Status), Same: same, Present: same || ui.Root.DescendantsAndSelf().Any(n => IsSame(wanted!, n)));
+        }
+        var (nodes, sent, cut) = Tell(ui);
+        token.ThrowIfCancellationRequested(); // nobody waits for this tree any more
+        told = sent;
+        return new(++tellings, nodes, cut || ui.IsTruncated, wanted is null ? -1 : Array.FindIndex(sent, n => IsSame(wanted, n)));
+    }
+
+    // Of two captures. A control is one object with one number. An item is known by its key; without one only as well as it can be told.
+    private static bool IsSame(AutomationNode a, AutomationNode b) => a.Id.View == b.Id.View && (a.Id.Item is null || b.Id.Item is null ? a.Id.Item == b.Id.Item
+        : a.DataKey is not null || b.DataKey is not null ? a.DataKey == b.DataKey
+        : a.Id.Item == b.Id.Item && a.Role == b.Role && a.Name == b.Name);
+
+    internal static (SemanticTreeNode[] Nodes, AutomationNode[] Sent, bool Cut) Tell(AutomationSnapshot ui)
+    {
+        AutomationNode? modal = ui.ModalView is { } id ? ui.Find(id) : null;
+        var reachable = new HashSet<AutomationNode>(ReferenceEqualityComparer.Instance);
+        if (modal is not null)
+        {
+            reachable.UnionWith(modal.DescendantsAndSelf());
+            for (AutomationNode? n = modal.Parent; n is not null; n = n.Parent) reachable.Add(n);
+        }
+        var places = new Dictionary<AutomationNode, int>(ReferenceEqualityComparer.Instance);
+        var nodes = new List<SemanticTreeNode>();
+        var status = new HashSet<AutomationNode>(ReferenceEqualityComparer.Instance); // reachable also beside a modal view
+        var secret = new HashSet<AutomationNode>(ReferenceEqualityComparer.Instance);
+        int size = 0;
+        bool cut = false;
+        foreach (AutomationNode n in ui.Root.DescendantsAndSelf())
+        {
+            if (n.Role == AutomationRole.StatusLine || n.Parent is { } above && status.Contains(above)) status.Add(n);
+            if (n.Has(AutomationStates.Password) || n.Parent is { } holder && secret.Contains(holder)) secret.Add(n);
+            bool hidden = secret.Contains(n);
+            // The framework hides the value of a password control and names it by its label; what such a control lists is hidden here.
+            string? name = Usable(n.AssignedName), text = hidden && !n.Has(AutomationStates.Password) ? null : n.Name, key = hidden ? null : Usable(n.DataKey);
+            bool cutText = text is { Length: > SemanticTree.MaximumText };
+            if (cutText) text = text![..(char.IsHighSurrogate(text![SemanticTree.MaximumText - 1]) ? SemanticTree.MaximumText - 1 : SemanticTree.MaximumText)];
+            string type = n.TypeName.Length > SemanticTree.MaximumText ? n.TypeName[..SemanticTree.MaximumText] : n.TypeName;
+            // Six bytes is the longest a character gets in JSON; the rest of a node is below 700.
+            size += 700 + 6 * ((name?.Length ?? 0) + (text?.Length ?? 0) + type.Length + (key?.Length ?? 0));
+            if (nodes.Count == SemanticTree.MaximumNodes || size > SemanticTree.MaximumEstimate) { cut = true; break; }
+            places[n] = nodes.Count;
+            nodes.Add(new(n.Parent is null ? -1 : places[n.Parent], n.Role.ToString(), name, text, cutText, type, key, States(n.States),
+                SemanticSteps.Actions.Where(a => (n.Actions & Enum.Parse<AutomationActions>(a, ignoreCase: true)) != 0).ToArray(),
+                hidden ? SemanticTreeNode.Secret : n.Value is null ? SemanticTreeNode.None : SemanticTreeNode.Available,
+                n.ItemIdentity == AutomationItemIdentity.None ? SemanticTreeNode.Control : Name(n.ItemIdentity),
+                ui.ModalView is not null && !status.Contains(n) && !reachable.Contains(n), n.Has(AutomationStates.Truncated), Cells(n), n.ItemCount,
+                n.Id.Item is null ? n.Id.View : null));
+        }
+        // A parent stands before what was left out below it.
+        if (cut) foreach (var (n, place) in places) if (n.Children.Any(c => !places.ContainsKey(c))) nodes[place] = nodes[place] with { Partial = true };
+        return ([.. nodes], [.. places.OrderBy(p => p.Value).Select(p => p.Key)], cut);
+
+        static string? Usable(string? s) => s?.Length > SemanticTree.MaximumText ? null : s;
+    }
+
+    private static CellRect? Cells(AutomationNode n) => n.Bounds is { } b ? new(b.a.x, b.a.y, b.b.x - b.a.x, b.b.y - b.a.y) : null;
+
     private static SemanticResult Result(SemanticStep step, string outcome, int attempts, AutomationNode? node, string? detail = null, string completion = SemanticSteps.Settled) =>
         new(outcome, completion, attempts, outcome == step.Outcome && (completion == SemanticSteps.Settled || step.Completion == SemanticSteps.Accepted),
             detail is null ? null : Short(detail), Node(node, false, KeyOf(step)));
@@ -169,7 +245,7 @@ internal sealed class SemanticAdapter
     // A value or a key is told only when it is the one the document gave: it may be entered or private text, or name a customer.
     private static SemanticNode? Node(AutomationNode? n, bool withValue, string? key) => n is null ? null :
         new(n.Role.ToString(), n.AssignedName, n.Name is null ? null : Short(n.Name), !withValue || n.Value is null ? null : Short(n.Value), n.TypeName, n.DataKey == key ? key : null,
-            States(n.States), n.Bounds is { } b ? new CellRect(b.a.x, b.a.y, b.b.x - b.a.x, b.b.y - b.a.y) : null);
+            States(n.States), Cells(n));
 
     private static string[] States(AutomationStates states) =>
         SemanticSteps.States.Where(s => (states & Enum.Parse<AutomationStates>(s, ignoreCase: true)) != 0).ToArray();

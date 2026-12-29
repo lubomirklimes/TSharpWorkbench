@@ -2,7 +2,7 @@ using TSharpVision;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
 
-internal sealed class WorkbenchScenariosWindow : TWindow
+internal sealed class WorkbenchScenariosWindow : RememberedWindow
 {
     internal const ushort Context = 0x7d47, CloseScenarios = 0x7d48;
     private readonly AttachedList list;
@@ -12,7 +12,6 @@ internal sealed class WorkbenchScenariosWindow : TWindow
     internal TComboBox GroupFilter => groupFilter;
     private static string GroupOf(AttachedScenario item) => item.Info.Compiled?.Group ?? item.Info.Document?.Scenario.Group ?? "Ungrouped";
     private readonly Line summary, columns;
-    internal Action<TRect>? Closed { get; set; }
     internal AttachedScenario? Selected => list.Selected;
     internal AttachedScenario[] Items => list.Items;
     internal TListBox Entries => list;
@@ -96,30 +95,12 @@ internal sealed class WorkbenchScenariosWindow : TWindow
     internal static TRect DefaultBounds(TDeskTop desktop, TRect? remembered = null)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && !(r.b.x - r.a.x == dw && r.b.y - r.a.y == dh) && r.b.x - r.a.x >= Math.Min(114, dw) && r.b.y - r.a.y >= Math.Min(22, dh)) return r;
+        if (Usable(desktop, remembered, 114, 22) is { } r) return r;
         int w = Math.Min(dw, Math.Max(114, dw - 8)), h = Math.Min(dh, Math.Max(24, dh - 4));
         int x = (dw - w) / 2, y = (dh - h) / 2;
         return new(x, y, x + w, y + h);
     }
     public override void SizeLimits(ref TPoint min, ref TPoint max) { base.SizeLimits(ref min, ref max); min = new(Math.Min(114, max.x), Math.Min(22, max.y)); }
-    // Where the window stands when it is not maximized: what is remembered. Read before the window leaves the desktop.
-    internal TRect NormalBounds
-    {
-        get
-        {
-            TPoint min = default, max = default;
-            SizeLimits(ref min, ref max);
-            return size.x == max.x && size.y == max.y ? zoomRect : GetBounds();
-        }
-    }
-    private bool closed;
-    public override void ShutDown()
-    {
-        if (closed) return;
-        closed = true;
-        TRect normal = NormalBounds;
-        base.ShutDown(); Closed?.Invoke(normal);
-    }
 
     public override void ChangeBounds(TRect bounds)
     {

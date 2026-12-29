@@ -72,44 +72,58 @@ public static class SemanticSteps
     private static readonly Regex word = new("^[A-Za-z][A-Za-z0-9_`]{0,127}$", RegexOptions.CultureInvariant);
 
     /// <summary>Null when the step is well formed, otherwise what is wrong with it.</summary>
-    public static string? Problem(SemanticStep? s)
+    public static string? Problem(SemanticStep? s) => Problem(s, out _);
+
+    /// <summary>As <see cref="Problem(SemanticStep?)"/>, also naming the property it is about, such as <c>target.within.role</c>;
+    /// empty when the step as a whole is meant.</summary>
+    internal static string? Problem(SemanticStep? s, out string field)
     {
+        field = "";
         if (s is null) return "semantic step missing";
         if (s.Kind == Drain) return s == new SemanticStep(Drain) ? null : "malformed drain";
         if (!Kinds.Contains(s.Kind)) return "unknown semantic kind";
-        if (s.Target is { } target && Problem(target, 0) is { } wrong) return wrong;
+        if (s.Target is { } target && Problem(target, 0, "target", out field) is { } wrong) return wrong;
         if (s.Kind == Perform)
         {
-            if (s.Target is null) return "perform requires 'target'";
-            if (!Actions.Contains(s.Action)) return "action must be " + string.Join(", ", Actions);
-            if ((s.Action == "setText") != (s.Text is not null)) return "'text' belongs to setText, which requires it";
-            if (s.Text is { Length: > MaximumText }) return $"'text' has more than {MaximumText} characters";
-            if (!PerformOutcomes.Contains(s.Outcome)) return "outcome must be " + string.Join(", ", PerformOutcomes);
-            if (s.Identity is not (Exact or Position)) return "identity must be exact or position";
-            if (s.Completion is not (Settled or Accepted)) return "completion must be settled or accepted";
+            if (s.Target is null) { field = "target"; return "perform requires 'target'"; }
+            if (!Actions.Contains(s.Action)) { field = "action"; return "action must be " + string.Join(", ", Actions); }
+            if ((s.Action == "setText") != (s.Text is not null)) { field = "text"; return "'text' belongs to setText, which requires it"; }
+            if (s.Text is { Length: > MaximumText }) { field = "text"; return $"'text' has more than {MaximumText} characters"; }
+            if (!PerformOutcomes.Contains(s.Outcome)) { field = "outcome"; return "outcome must be " + string.Join(", ", PerformOutcomes); }
+            if (s.Identity is not (Exact or Position)) { field = "identity"; return "identity must be exact or position"; }
+            if (s.Completion is not (Settled or Accepted)) { field = "completion"; return "completion must be settled or accepted"; }
             return s.Value is null && s.States is null && s.Modal is null && s.TimeoutMilliseconds == 0 ? null : "perform does not observe; use expect";
         }
         if (s.Action is not null || s.Text is not null || s.Identity != Exact || s.Completion != Settled) return "expect does not act; use perform";
-        if (s.Target is null && s.Modal is null) return "expect requires 'target' or 'modal'";
-        if (s.Modal is not (null or None or Any)) return "modal must be none or any";
-        if (!ExpectOutcomes.Contains(s.Outcome)) return "outcome must be " + string.Join(", ", ExpectOutcomes);
-        if (s.Target is null && (s.Outcome != Found || s.Value is not null || s.States is not null)) return "'outcome', 'value' and 'states' require 'target'";
-        if (s.Outcome != Found && (s.Value is not null || s.States is not null)) return "'value' and 'states' require the outcome found";
-        if (s.Value is { Length: > MaximumText }) return $"'value' has more than {MaximumText} characters";
+        if (s.Target is null && s.Modal is null) { field = "target"; return "expect requires 'target' or 'modal'"; }
+        if (s.Modal is not (null or None or Any)) { field = "modal"; return "modal must be none or any"; }
+        if (!ExpectOutcomes.Contains(s.Outcome)) { field = "outcome"; return "outcome must be " + string.Join(", ", ExpectOutcomes); }
+        if (s.Target is null && (s.Outcome != Found || s.Value is not null || s.States is not null)) { field = "target"; return "'outcome', 'value' and 'states' require 'target'"; }
+        if (s.Outcome != Found && (s.Value is not null || s.States is not null)) { field = "outcome"; return "'value' and 'states' require the outcome found"; }
+        if (s.Value is { Length: > MaximumText }) { field = "value"; return $"'value' has more than {MaximumText} characters"; }
         if (s.States is { } states && (states.Length is 0 or > 16 || states.Any(x => x is null || !States.Contains(x.TrimStart('!')) || x.StartsWith("!!", StringComparison.Ordinal))
-            || states.Select(x => x.TrimStart('!')).Distinct(StringComparer.Ordinal).Count() != states.Length)) return "states must be different names, each optionally after '!': " + string.Join(", ", States);
-        return s.TimeoutMilliseconds is >= 0 and <= MaximumTimeout ? null : $"timeoutMilliseconds must be 0 to {MaximumTimeout}";
+            || states.Select(x => x.TrimStart('!')).Distinct(StringComparer.Ordinal).Count() != states.Length)) { field = "states"; return "states must be different names, each optionally after '!': " + string.Join(", ", States); }
+        if (s.TimeoutMilliseconds is >= 0 and <= MaximumTimeout) return null;
+        field = "timeoutMilliseconds";
+        return $"timeoutMilliseconds must be 0 to {MaximumTimeout}";
     }
 
-    private static string? Problem(SemanticSelector s, int depth)
+    internal static string? Problem(SemanticSelector s) => Problem(s, 0, "target", out _);
+
+    private static string? Problem(SemanticSelector s, int depth, string at, out string field)
     {
+        field = at;
         if (depth == MaximumNesting) return $"more than {MaximumNesting} selectors are nested";
         if (new[] { s.Name, s.Role, s.Text, s.Type, s.Key }.All(x => x is null)) return "a selector requires name, role, text, type or key";
-        if (new[] { s.Name, s.Text, s.Key }.Any(x => x is not null && (string.IsNullOrWhiteSpace(x) || x.Length > 256))) return "selector texts have 1 to 256 characters and are not blank";
-        if (s.Role is { } role && !Roles.Contains(role)) return "role must be " + string.Join(", ", Roles);
-        if (s.Type is { } type && !word.IsMatch(type)) return "type is a class name without namespace";
-        if (s.Key is not null && (s.Within is null || s.Name is not null)) return "'key' requires 'within' and excludes 'name'";
-        return s.Within is { } scope ? Problem(scope, depth + 1) : null;
+        if (Bad(s.Name) || Bad(s.Text) || Bad(s.Key)) { field = at + (Bad(s.Name) ? ".name" : Bad(s.Text) ? ".text" : ".key"); return "selector texts have 1 to 256 characters and are not blank"; }
+        if (s.Role is { } role && !Roles.Contains(role)) { field = at + ".role"; return "role must be " + string.Join(", ", Roles); }
+        if (s.Type is { } type && !word.IsMatch(type)) { field = at + ".type"; return "type is a class name without namespace"; }
+        if (s.Key is not null && (s.Within is null || s.Name is not null)) { field = at + ".key"; return "'key' requires 'within' and excludes 'name'"; }
+        if (s.Within is { } scope) return Problem(scope, depth + 1, at + ".within", out field);
+        field = "";
+        return null;
+
+        static bool Bad(string? x) => x is not null && (string.IsNullOrWhiteSpace(x) || x.Length > 256);
     }
 
     /// <summary>The controller's own judgement of a reply; the target's <see cref="SemanticResult.Met"/> alone is not trusted.</summary>

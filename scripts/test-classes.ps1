@@ -5,6 +5,10 @@ Runs built test assemblies one class per test host, with bounded time, and write
 A hanging class cannot hide the others: every class has its own process, temporary directory, result directory and TRX file, and
 the blame collector names the test that was running when the inactivity limit ended the host. Classes that drive a physical console
 or SDL window, or that look at the processes of the whole machine, run alone after all others.
+Logs and results go below -Output, which can be as deep as you like. The temporary directories of the classes are elsewhere, in a
+short directory of this run in the system's temporary folder: SQLite opens no database whose path has 260 characters or more on
+Windows, and socket paths are shorter still on Unix. The directory of a class is deleted when all of it passed, and otherwise kept
+and named (scratch.txt beside the results of the class).
 Nothing is built or prepared here. Inputs of the tests (docs/build.md, "Targeted test inputs") are passed on from the environment.
 Exit code 0 only when every discovered case ran to a result and none failed or hung; skipped cases are listed with their reasons.
 With -RequireFixtures a skip for a missing fixture also fails the run (scripts/test-fixtures.ps1 provides them); what remains
@@ -29,10 +33,20 @@ $repo = Split-Path $PSScriptRoot -Parent
 $root = [IO.Path]::GetFullPath((Join-Path $repo $Output))
 if (!$root.StartsWith((Join-Path $repo 'artifacts') + [IO.Path]::DirectorySeparatorChar, [StringComparison]::OrdinalIgnoreCase)) { throw 'Output must be below artifacts/.' }
 if (Test-Path -LiteralPath $root) { throw "Output already exists: $Output. Use a fresh directory." }
+# The longest path that the tests build below their temporary directory needs about 175 characters.
+$scratchLimit = 80
+$scratch = Join-Path $(if ($IsWindows) { [IO.Path]::GetTempPath() } else { '/tmp' }) "tsw-$([Guid]::NewGuid().ToString('N').Substring(0, 8))"
+if ($IsWindows -and "$scratch\000".Length -gt $scratchLimit) {
+    throw "The temporary folder is too deep for the tests: $scratch\000 has $("$scratch\000".Length) characters, and at most $scratchLimit leave room for their databases (259 characters on Windows). Set TEMP and TMP to a shorter folder for this run."
+}
 New-Item -ItemType Directory -Force -Path $root | Out-Null
+# Without -Force: a directory that is there already is not ours.
+New-Item -ItemType Directory -Path $scratch | Out-Null
+if (!$IsWindows) { [IO.File]::SetUnixFileMode($scratch, [IO.UnixFileMode]'UserRead, UserWrite, UserExecute') }
+$started = 0
 
 # These drive real console or SDL windows (focus, physical input), or inspect or stop processes by name across the machine.
-$exclusive = 'NativeProxyCaptureTests|ProxyDriverTests|ProxySessionTests|WindowsBackendTests|ConsoleHostTests|SemanticSessionTests|RealHostTests|RealRendererTests|SdlShutdownTests|CaptureWaitTests|DriverOutputTests|' +
+$exclusive = 'NativeProxyCaptureTests|ProxyDriverTests|ProxySessionTests|WindowsBackendTests|ConsoleHostTests|SemanticSessionTests|SemanticEditorRunTests|SemanticInspectorRunTests|RealHostTests|RealRendererTests|SdlShutdownTests|CaptureWaitTests|DriverOutputTests|' +
     'TestWorkbenchHostTests|TestWorkbenchTuiTests|TestWorkbenchConsoleTests|TestWorkbenchNativeTests|TestWorkbenchGpuTests|ExternalScenarioTests|ExternalDocumentFreshnessTests|FixtureOnlyRegistrationTests|' +
     'LayoutSuggestionTests|RecorderTests|RecorderIntegrationTests|SmartRecordingTests|ProductQualificationTests|TargetExitRaceTests|FixIssuesTests|CompatibilityTests|TargetDiagnosticsUxTests|TvDemoDeploymentUxTests|ProxyProjectTests'
 
@@ -51,7 +65,7 @@ if (!$work) { throw 'No class selected.' }
 
 function Start-Class($Item) {
     $name = "$([IO.Path]::GetFileNameWithoutExtension($Item.Dll) -replace '^TSharpWorkbench\.', '').$($Item.Short)"
-    $dir = Join-Path $root $name; $temp = Join-Path $root "t/$([Math]::Abs($name.GetHashCode()).ToString('x'))"
+    $dir = Join-Path $root $name; $temp = Join-Path $scratch "$((++$script:started))"
     New-Item -ItemType Directory -Force -Path $dir, $temp | Out-Null
     $info = [Diagnostics.ProcessStartInfo]::new('dotnet')
     foreach ($a in 'vstest', $Item.Dll, "--TestCaseFilter:FullyQualifiedName~$($Item.Class).", "--ResultsDirectory:$dir", '--logger:trx;LogFileName=result.trx',
@@ -65,7 +79,7 @@ function Start-Class($Item) {
         $info.Environment[$v] = $sub
     }
     $p = [Diagnostics.Process]::Start($info)
-    [pscustomobject]@{ Item = $Item; Name = $name; Dir = $dir; Process = $p; Clock = [Diagnostics.Stopwatch]::StartNew(); Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
+    [pscustomobject]@{ Item = $Item; Name = $name; Dir = $dir; Temp = $temp; Process = $p; Clock = [Diagnostics.Stopwatch]::StartNew(); Out = $p.StandardOutput.ReadToEndAsync(); Err = $p.StandardError.ReadToEndAsync() }
 }
 function Complete-Class($Run) {
     $late = !$Run.Process.HasExited
@@ -89,6 +103,10 @@ function Complete-Class($Run) {
     $row = [pscustomobject]@{ class = $Run.Name; discovered = $Run.Item.Discovered; executed = $cases.Count; passed = [int]$by['Passed']; failed = [int]$by['Failed']; skipped = [int]$by['NotExecuted'];
         hang = [bool]$hang; hungTest = $hung; seconds = [Math]::Round($Run.Clock.Elapsed.TotalSeconds, 1); exclusive = $Run.Item.Exclusive; exit = $Run.Process.ExitCode }
     Write-Host ('{0,-58} pass {1,3} fail {2,3} skip {3,3} {4} {5}s' -f $row.class, $row.passed, $row.failed, $row.skipped, $(if ($hang) { "HANG/ABORT $hung" } else { '' }), $row.seconds)
+    if ($hang -or $row.failed -or $row.executed -lt $row.discovered) {
+        Set-Content -LiteralPath (Join-Path $Run.Dir 'scratch.txt') -Value $Run.Temp; Write-Host "  temporary files kept: $($Run.Temp)"
+    }
+    else { try { Remove-Item -LiteralPath $Run.Temp -Recurse -Force -ErrorAction Stop } catch { Write-Host "  temporary files not deleted: $($Run.Temp): $($_.Exception.Message)" } }
     $script:rows.Add($row); foreach ($x in $problems) { $script:cases.Add($x) }
     $script:rows | ConvertTo-Json -AsArray | Set-Content (Join-Path $root 'ledger.json')
     $script:cases | ConvertTo-Json -AsArray | Set-Content (Join-Path $root 'not-passed.json')
@@ -105,6 +123,7 @@ foreach ($phase in @(@{ Items = @($work | Where-Object { !$_.Exclusive }); Width
         }
     } finally { foreach ($r in $running) { if (!$r.Process.HasExited) { $r.Process.Kill($true) } } }
 }
+if (!(Get-ChildItem -LiteralPath $scratch -Force)) { Remove-Item -LiteralPath $scratch }
 $sum = { param($n) [int]($rows | Measure-Object -Property $n -Sum).Sum }
 $bad = @($rows | Where-Object { $_.hang -or $_.failed -or $_.executed -lt $_.discovered })
 "TOTAL classes $($rows.Count) discovered $(& $sum discovered) executed $(& $sum executed) passed $(& $sum passed) failed $(& $sum failed) skipped $(& $sum skipped) hung $(@($rows | Where-Object hang).Count)" | Tee-Object -FilePath (Join-Path $root 'total.txt')

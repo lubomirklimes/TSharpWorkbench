@@ -13,14 +13,13 @@ internal sealed record RunMonitorView(RunState State, string Setup, int Complete
 
 // Run Monitor (window 3, Alt+3 while a run is active): modeless, bottom-right, never the default focus of Cancel run. Esc returns to the
 // previously active window and the run continues; Close while a run is active does the same instead of closing.
-internal sealed class WorkbenchRunMonitor : TWindow
+internal sealed class WorkbenchRunMonitor : RememberedWindow
 {
     internal const ushort Context = 0x7d98;
     internal const string WindowTitle = "Run Monitor";
     private readonly Func<bool> active;
     private readonly Action cancel;
     private readonly WorkbenchNotifications notifications;
-    internal Action? Closed { get; set; }
     // The window Esc returns to; the workspace when the monitor was activated some other way.
     internal TView? Previous { get; set; }
     internal TProgressBar Progress { get; }
@@ -50,7 +49,7 @@ internal sealed class WorkbenchRunMonitor : TWindow
     {
         int dw = desktop.size.x, dh = desktop.size.y;
         // Remembered geometry (user settings) when it still fits the desktop; otherwise bottom-right.
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(60, dw) && r.b.y - r.a.y >= Math.Min(16, dh)) return r;
+        if (Usable(desktop, remembered, 60, 16) is { } r) return r;
         int w = Math.Min(73, dw), h = Math.Min(16, dh);
         int x = Math.Max(0, dw - w - 1), y = Math.Max(0, dh - h - 1);
         return new(x, y, x + w, y + h);
@@ -130,8 +129,6 @@ internal sealed class WorkbenchRunMonitor : TWindow
 
     public override void ChangeBounds(TRect bounds) { base.ChangeBounds(bounds); if (View is { } view) Update(view); }
     public override void SizeLimits(ref TPoint min, ref TPoint max) { base.SizeLimits(ref min, ref max); min = new(Math.Min(60, max.x), Math.Min(16, max.y)); }
-    public override void ShutDown() { base.ShutDown(); Closed?.Invoke(); }
-
     public override bool Valid(ushort command)
     {
         if (command == Views.cmClose && active())

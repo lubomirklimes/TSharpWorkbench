@@ -5,6 +5,7 @@
 using TSharpWorkbench.Testing;
 using TSharpWorkbench.SampleTarget;
 
+if (ProxyPeerWithoutSemantics.IsRequested) return ProxyPeerWithoutSemantics.Run();
 if (TestTargetHost.IsActivated(args)) return TestTargetHost.Run(SampleScenarios.Definition);
 Console.Error.WriteLine("This is a TestWorkbench diagnostic target. Run it through TSharpWorkbench:");
 Console.Error.WriteLine("  dotnet <TSharpWorkbench.dll> run --target <this executable> --all --size both --output <dir>");

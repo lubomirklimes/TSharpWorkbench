@@ -26,7 +26,7 @@ internal sealed record ResultsView(BatchResult Batch, string[] Header, bool Live
 // Results (window 4-§9.12): header, Executions list with separate Result and Visual verdicts, the
 // checkpoint list of the selected execution and an inspector (Overview, assertions, evidence rows). Modeless; Esc and
 // Close close it; it never starts a run by itself (Re-run opens Run Configuration for review).
-internal sealed class WorkbenchResultsDialog : TWindow
+internal sealed class WorkbenchResultsDialog : RememberedWindow
 {
     internal const ushort Context = 0x7dc5, CloseResults = 0x7dc6;
     // ToggleFailed = All/Problems filter, PreviousRun/NextRun = earlier/later run, Locations = run folder, ResultDetails = inspect.
@@ -34,9 +34,8 @@ internal sealed class WorkbenchResultsDialog : TWindow
     internal const ushort NextRun = 0x7db0, OpenImage = 0x7db1, NativeEvidence = 0x7db2, CompareCheckpoint = 0x7db3, ReviewCandidate = 0x7db4,
         CopyPath = 0x7db5, OpenRunFile = 0x7db6, Rerun = 0x7db7;
     internal const string WindowTitle = "Results";
-    internal Action? Closed { get; set; }
     // The Results-only commands return to the enabled default when the window closes.
-    public override void ShutDown() { foreach (ushort command in SelectionCommands) EnableCommand(command); base.ShutDown(); Closed?.Invoke(); }
+    public override void ShutDown() { foreach (ushort command in SelectionCommands) EnableCommand(command); base.ShutDown(); }
 
     private readonly IResultsHost host;
     private readonly List<(TView View, Func<int, int, TRect> Bounds)> layout = [];
@@ -110,7 +109,7 @@ internal sealed class WorkbenchResultsDialog : TWindow
     internal static TRect DefaultBounds(TDeskTop desktop, TRect? remembered)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(100, dw) && r.b.y - r.a.y >= Math.Min(30, dh)) return r;
+        if (Usable(desktop, remembered, 100, 30) is { } r) return r;
         return new(0, 0, dw, dh);
     }
 

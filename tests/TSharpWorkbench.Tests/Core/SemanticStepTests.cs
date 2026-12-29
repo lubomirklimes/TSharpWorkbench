@@ -30,7 +30,8 @@ public sealed class SemanticStepTests
         Assert.Equal(name, edited.Name);
         Assert.Equal(JsonNode.Parse(step)!.ToJsonString(), edited.ToJson().ToJsonString()); // the editor keeps every field
         Assert.True(ScenarioSchemaV1.IsStepKind(edited.Kind));
-        Assert.DoesNotContain(edited.Kind, ScenarioSchemaV1.StepKinds); // not offered for new steps
+        Assert.Contains(edited.Kind, ScenarioSchemaV1.StepKinds); // offered for new steps
+        Assert.Empty(SemanticStepRules.Problems(edited.ToJson(), edited.Kind));
     }
 
     [Theory]
@@ -59,6 +60,10 @@ public sealed class SemanticStepTests
         if (step.Contains("drain")) return;
         Assert.Null(ScenarioDocumentStep.FromJson((JsonObject)JsonNode.Parse(step)!).Semantic(out string? problem));
         Assert.NotNull(problem);
+        var json = (JsonObject)JsonNode.Parse(step)!;
+        var own = ScenarioSchemaV1.StepFields((string)json["kind"]!);
+        // The editor's located check refuses the same steps; a property of another kind is reported for every kind of step.
+        Assert.True(SemanticStepRules.Problems(json, (string)json["kind"]!).Count > 0 || json.Any(p => p.Key != "kind" && !own.Contains(p.Key)));
     }
 
     [Fact]

@@ -76,7 +76,35 @@ A provider registered only on a `TAutomation` of the application stays private t
 | `modal` | `any` or `none`: whether a modal view is running. |
 | `timeoutMilliseconds` | How long to look again; default 0. The settled event loop does not know about work in the background, so give a time for its results. At most the operation timeout of the run less one second. An application that never becomes idle ends the step by the operation timeout. |
 
-What each step found is saved in `<scenario>--semantic--<grid>.semantic.json`, apart from screen cells and native captures; bounds in it are screen cells. The text of `setText` and values found in fields are not recorded, except a `value` the document itself states and what checkpoints show on the screen; the same holds for the `key` of an item. The displayed text of the element that was found, such as the label of a row, is recorded: treat the file as data of the application. A target without this support fails at start, and no input is sent in its place. The Scenario Editor shows, checks, and keeps these steps, but they are written in JSON. The [SemanticTarget](../diagnostics/SemanticTarget/README.md) application has examples.
+What each step found is saved in `<scenario>--semantic--<grid>.semantic.json`, apart from screen cells and native captures; bounds in it are screen cells. The text of `setText` and values found in fields are not recorded, except a `value` the document itself states and what checkpoints show on the screen; the same holds for the `key` of an item. The displayed text of the element that was found, such as the label of a row, is recorded: treat the file as data of the application. A target without this support fails at start, and no input is sent in its place. The [SemanticTarget](../diagnostics/SemanticTarget/README.md) application has examples.
+
+### Semantic steps in the Scenario Editor
+
+`Ctrl+A` adds a **Semantic action** (`perform`) and `Ctrl+E` a **Semantic expectation** (`expect`); both are also in **Add Step** (`Ins`). The scenario must be in Black-Box Mode. The other commands of the editor work as for every step, `F1` explains the dialogs, and nothing but the changed property is rewritten: explicit defaults, the order of properties and properties the editor does not know stay in the file.
+
+1. **Selector...** (`Alt+S`) names the element. The list shows the element and then the scopes it is in; the fields belong to the marked line. **Add within** and **Remove within** change the scopes. The dialog says when what is given is seldom enough for one element, such as a role alone.
+2. For an action choose **Action**, and for `setText` the **Text**. For an expectation choose what to compare: tick **Value is** (ticked and empty expects an empty value), and set states with Space: `+` must hold, `!` must not hold, blank is not checked.
+3. **Outcome**, **Identity**, **Completion** and **Wait** are written only when they are changed from the default. **Identity** `position` shows a warning, because it acts on whatever is in that place.
+
+The first example above is made with `Ctrl+A`, `Alt+S`, `customer`, `Enter`, `Alt+A`, `S` twice (`setText`), `Alt+X`, `Ada`, `Enter`.
+
+Mistakes are named by their place, such as `$.steps[2].target.within.role`. Whether the target supports semantic steps is known only when a run starts it. A run started in the Workbench window has an operation timeout of 10 seconds, so **Wait** can be at most 9000 ms there; the editor warns about more, which needs `--timeout` of the command line.
+
+The text of `setText` is masked in the dialog until **Show** is ticked, and the step list, the messages and the reports give only its length or nothing. The scenario file keeps it as plain text, so do not use real passwords.
+
+### Semantic Inspector
+
+`Ctrl+K` in the Scenario Editor opens the **Semantic Inspector**: the live elements of the project's target, from which steps are made without looking up names. It needs Black-Box Mode and a target prepared by this version of Workbench and built with TSharpVision 2.0 or later. A target prepared earlier still runs semantic steps, but has to be prepared again to be inspected.
+
+1. **Start target** (`Alt+T`) opens the target in a window of its own. Use it there, for example to open the dialog you need, and read its elements with **Refresh** (`Alt+R`). The Inspector itself only looks: it sends no input and carries out no action, and it does not join a running test or a recording. The target ends with the Inspector. Its display driver is the one of the project when that is a window; otherwise it is a console window on Windows and a terminal window on Linux and macOS.
+2. Select an element in the tree, or find it with **Filter** (`Alt+F`). **Details** show what the application tells about it; of a value only that there is one.
+3. A selector is proposed and checked by the application at once: the assigned `name`, then the `key` of an item within its control, then `role` and `text` within a named element. Only *found: exactly the selected element* can be used. When it is ambiguous, refine it with **Selector...** (`Alt+S`), or better, give the control a name in the application.
+4. **Add Action...** (`Alt+A`) and **Add Expectation...** (`Alt+E`) open the step dialog with the target filled in. The element is looked for again before the step is inserted after the selected step; if it is gone or another one is found, nothing is inserted. The Inspector stays open with the same target, so go on with the next element; every step follows the one added before.
+5. **Close** or `Esc` returns to the editor, where the last added step is selected. The added steps stay. They have been written only, not carried out in the target, and not saved: save the scenario as usual.
+
+If the target ends, the steps added so far stay in the scenario; **Start target** opens a new one.
+
+On Linux and macOS a terminal window is opened by the terminal application of the system: on Linux the one named in the `TERMINAL` variable, else the first one found (`xdg-terminal-exec`, `x-terminal-emulator`, GNOME Terminal, Ptyxis, Konsole, Xfce and MATE terminals, kitty, foot, Alacritty, xterm); on macOS the application set for `.command` files, normally Terminal. The application needs the package `TSharpVision.Drivers.Terminal` for it. The window has the size its terminal application gives it, which can differ from the screen size of the project. On macOS the window may stay open after the target has ended, as set in the profile of Terminal. A desktop session is needed for any window. Recording stays limited to Windows.
 
 ## Diagnostic fixtures
 

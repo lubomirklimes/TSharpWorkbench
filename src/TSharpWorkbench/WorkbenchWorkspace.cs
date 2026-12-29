@@ -16,6 +16,8 @@ internal sealed partial class WorkbenchDialog
     internal Action? Closed { get; set; }
     internal Action? QuitReady { get; set; }
     internal Action<string>? ProjectSaved { get; set; }
+    /// <summary>Shows Project Information, the entry of a native project.</summary>
+    internal Action? ShowInformation { get; set; }
     internal bool Busy => busy;
     // Only project data marks the project dirty: properties, marked scenario IDs and saved run defaults.
     // Search text, group focus and collapsed groups are per-user view state (user settings).
@@ -113,8 +115,11 @@ internal sealed partial class WorkbenchDialog
             Native?.Store(CaptureProject());
             if (copyPath is not null)
             {
+                // Where the scenarios of the open editors are kept in the new project, by their present file.
+                var moved = new Dictionary<string, string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
                 Native?.Session.SaveCopy(copyPath);
-                var prepared = Native is null ? CreateFromSession(copyPath) : NativeProject.Open(copyPath);
+                var previous = Native;
+                var prepared = previous is null ? CreateFromSession(copyPath, moved) : NativeProject.Open(copyPath);
                 WorkbenchProject settings;
                 try
                 {
@@ -125,23 +130,38 @@ internal sealed partial class WorkbenchDialog
                         settings = settings with { OutputRoot = ProjectLocation.DefaultRuns(copyPath, settings.Name) };
                         prepared.Store(settings); prepared.Session.Save();
                     }
-                    Native?.Session.Close(CloseChoice.Discard);
+                    if (previous is not null)
+                        foreach (string file in projectDefaults.ScenarioFiles)
+                            moved[Path.GetFullPath(file)] = prepared.Session.ResolveArtifact(previous.ArtifactName(file));
                 }
                 catch
                 {
                     prepared.Dispose();
                     throw;
                 }
-                foreach (var editor in ScenarioEditors.ToArray()) editor.CloseApproved();
                 Native = prepared; output.SetData(settings.OutputRoot);
-                history.Clear(); runInfo.Clear(); requests.Clear(); resultIndex = 0;
-                resultsWindow?.Reload(); ReloadRunExplorer(); baselineExplorer?.Reload();
-                ApplyProject(settings, copyPath);
+                // From here on the new project is the current one; the open windows go on with it.
+                int closed = 0;
+                foreach (var editor in ScenarioEditors.ToArray())
+                    if (editor.Document.Path is { } file && moved.TryGetValue(file, out string? now)) editor.MovedTo(now);
+                    else { editor.CloseApproved(); closed++; }   // not part of the project, which edits only its own copies
+                if (previous is not null)
+                {
+                    // The results lie in the working copy of the previous project, which ends here. Its file stays as it was.
+                    history.Clear(); runInfo.Clear(); requests.Clear(); resultIndex = 0;
+                    try { previous.Session.Close(CloseChoice.Discard); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { notifications.Warning("Working files of the previous project were left behind: " + ex.Message); }
+                    finally { previous.Dispose(); }
+                }
+                ApplyProject(settings, copyPath, new(search.Data, FilterGroup, groups.Collapsed.ToArray(), false));
                 // The scenarios are the same, only their files moved: the marks stay while the catalog is read again.
                 RecheckScenarioFiles();
+                resultsWindow?.Reload(); ReloadRunExplorer(); baselineExplorer?.Reload(); WorkbenchTestExplorer.Reload(this);
                 if (!closing) LoadCatalog();
                 ProjectSaved?.Invoke(copyPath);
-                Status((untitled ? "Saved native project: " : "Switched to ") + copyPath);
+                Status((untitled ? "Saved native project: " : "Switched to ") + copyPath
+                    + (closed > 0 ? $" ({closed} editor{(closed == 1 ? "" : "s")} of files outside the project closed)" : ""));
+                if (untitled && !closing) LeaveWorkspace();
                 return true;
             }
             Native!.Session.Save();
@@ -154,12 +174,23 @@ internal sealed partial class WorkbenchDialog
             return false;
         }
     }
+    // A native project works without the Workspace window, also right after its first save. The other windows stay; without
+    // one the project shows its information, as after New and Open.
+    private void LeaveWorkspace()
+    {
+        Hide();
+        TWindow? top = null;
+        for (TView? view = desktop.First(); view is not null && top is null; view = view.NextView())
+            if (view is TWindow window && window.GetState(Views.sfVisible)) top = window;
+        if (top is null) ShowInformation?.Invoke(); else top.Select();
+    }
     // The native project of an untitled session: its settings and its own copies of the attached scenarios. Nothing is
     // left behind when it cannot be written; the session stays untitled and Save can be tried again.
-    private NativeProject CreateFromSession(string path)
+    private NativeProject CreateFromSession(string path, Dictionary<string, string> moved)
     {
         var project = CaptureProject();
-        string name = project.Name == ProjectLocation.DefaultName ? Path.GetFileNameWithoutExtension(path) : project.Name;
+        // A name nobody chose gives way to the name of the file, as for a new project.
+        string name = project.Name == ProjectLocation.DefaultName || project.Name == ApplicationName(project.Target) ? Path.GetFileNameWithoutExtension(path) : project.Name;
         string folder = Path.GetDirectoryName(path)!;
         // Only the suggested folder is created; any other folder has to exist, as for every project file.
         if (string.Equals(Path.GetExtension(path), ".tsw", StringComparison.OrdinalIgnoreCase)
@@ -168,12 +199,14 @@ internal sealed partial class WorkbenchDialog
         try
         {
             WorkbenchEnvironments.Provision(created.Session);
+            string[] files = created.Import(project.ScenarioFiles);
             created.Store(project with
             {
-                Name = name, ScenarioFiles = created.Import(project.ScenarioFiles),
+                Name = name, ScenarioFiles = files,
                 OutputRoot = ProjectLocation.IsDefaultRuns(project.OutputRoot, null, project.Name) ? ProjectLocation.DefaultRuns(path, name) : project.OutputRoot
             });
             created.Session.Save();
+            for (int i = 0; i < files.Length; i++) moved[Path.GetFullPath(project.ScenarioFiles[i])] = files[i];
             return created;
         }
         catch { created.Session.Close(CloseChoice.Discard); created.Dispose(); throw; }

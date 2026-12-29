@@ -17,7 +17,8 @@ internal static class WorkbenchEntry
             WorkbenchProject? project = null;
             // Plain `tui` shows the Start window; `tui --target` creates an untitled project from the arguments.
             bool start = !options.ContainsKey("--target");
-            return TSharpVisionRuntime.Run(() => new WorkbenchApp(preferences.Target, preferences.Output, preferences, project, projectPath, start));
+            try { return TSharpVisionRuntime.Run(() => new WorkbenchApp(preferences.Target, preferences.Output, preferences, project, projectPath, start)); }
+            finally { SemanticInspectorSession.WaitForClosed(); }
         }
         catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 2; }
     }
@@ -56,7 +57,7 @@ internal sealed class WorkbenchApp : TApplication
     internal const ushort NewProject = 0x7d80, OpenProject = 0x7d81, SaveProject = 0x7d82, SaveAsProject = 0x7d83,
         CloseProject = 0x7d84, ProjectWindow = 0x7d85, Shortcuts = 0x7d86, About = 0x7d87, MessagesWindow = 0x7d89,
         ComparisonWindow = 0x7d8a, TestModes = WorkbenchDialog.Capabilities, LaunchApplication = 0x7d8c, StopApplication = 0x7d8d;
-    internal const ushort NoProjectContext = WorkbenchStartWindow.Context, EmptyDesktopContext = 0x7d8b, DialogContext = 0x7dc4;
+    internal const ushort NoProjectContext = WorkbenchStartWindow.Context, EmptyDesktopContext = 0x7d8b, DialogContext = 0x7dc4, InspectorContext = 0x7dc7;
     internal WorkbenchNotifications Notifications => notifications;
     internal WorkbenchStartWindow? Start => startWindow;
     internal WorkbenchMessagesWindow? Messages => messagesWindow;
@@ -127,6 +128,8 @@ internal sealed class WorkbenchApp : TApplication
             TMenuItem.NewLine() +
             new TMenuItem("S~c~enarios", WorkbenchHelpContext.Command(HelpTopic.Scenarios), Keys.kbNoKey) +
             new TMenuItem("Scenario ~E~ditor", WorkbenchHelpContext.Command(HelpTopic.Editor), Keys.kbNoKey) +
+            new TMenuItem("Sema~n~tic steps", WorkbenchHelpContext.Command(HelpTopic.Semantic), Keys.kbNoKey) +
+            new TMenuItem("Semantic Inspector (~l~ive)", WorkbenchHelpContext.Command(HelpTopic.Inspector), Keys.kbNoKey) +
             new TMenuItem("~R~ecorder", WorkbenchHelpContext.Command(HelpTopic.Recorder), Keys.kbNoKey) +
             new TMenuItem("Run c~o~nfiguration", WorkbenchHelpContext.Command(HelpTopic.Run), Keys.kbNoKey) +
             new TMenuItem("Run ~M~onitor", WorkbenchHelpContext.Command(HelpTopic.Monitor), Keys.kbNoKey) +
@@ -168,6 +171,11 @@ internal sealed class WorkbenchApp : TApplication
             new TStatusItem("~F10~ Menu", Keys.kbF10, Views.cmMenu) + Exit();
         var dialogs = new TStatusDef(DialogContext, DialogContext) +
             new TStatusItem("~Esc~ Cancel", Keys.kbEsc, Views.cmCancel) +
+            new TStatusItem("~Tab~ Next field", Keys.kbNoKey, 0) +
+            new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts);
+        // Leaving the Inspector takes nothing back.
+        var inspector = new TStatusDef(InspectorContext, InspectorContext) +
+            new TStatusItem("~Esc~ Close", Keys.kbEsc, Views.cmCancel) +
             new TStatusItem("~Tab~ Next field", Keys.kbNoKey, 0) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts);
         var messages = new TStatusDef(WorkbenchMessagesWindow.Context, WorkbenchMessagesWindow.Context) +
@@ -213,17 +221,20 @@ internal sealed class WorkbenchApp : TApplication
             new TStatusItem("~F10~ Menu", Keys.kbF10, Views.cmMenu) +
             new TStatusItem("~Alt+X~ Exit", Keys.kbAltX, Views.cmQuit);
         var scenarioEditor = new TStatusDef(WorkbenchScenarioEditorWindow.Context, WorkbenchScenarioEditorWindow.Context) +
-            new TStatusItem("~Ins~ New step", Keys.kbNoKey, WorkbenchScenarioEditorWindow.NewStep) +
+            new TStatusItem("~Ins~ New", Keys.kbNoKey, WorkbenchScenarioEditorWindow.NewStep) +
+            new TStatusItem("~Ctrl+A~ Action", Keys.kbNoKey, WorkbenchScenarioEditorWindow.NewSemanticAction) +
+            new TStatusItem("~Ctrl+E~ Expect", Keys.kbNoKey, WorkbenchScenarioEditorWindow.NewSemanticExpectation) +
             new TStatusItem("~Enter~ Edit", Keys.kbNoKey, WorkbenchScenarioEditorWindow.EditStep) +
             new TStatusItem("~Del~ Delete", Keys.kbNoKey, WorkbenchScenarioEditorWindow.DeleteStep) +
             new TStatusItem("~Ctrl+S~ Save", Keys.kbNoKey, WorkbenchScenarioEditorWindow.SaveDocument) +
+            new TStatusItem("~Ctrl+K~ Inspect", Keys.kbNoKey, WorkbenchScenarioEditorWindow.InspectTarget) +
             new TStatusItem("~Esc~ Close", Keys.kbNoKey, WorkbenchScenarioEditorWindow.CloseEditor) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts) +
             new TStatusItem("~F10~ Menu", Keys.kbF10, Views.cmMenu) + Exit();
         var recording = new TStatusDef(WorkbenchRecordingWindow.Context, WorkbenchRecordingWindow.Context) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts) +
             new TStatusItem("~F10~ Menu", Keys.kbF10, Views.cmMenu) + Exit();
-        workspace.Next = results; results.Next = dialogs; dialogs.Next = messages; messages.Next = monitor; monitor.Next = comparison; comparison.Next = noProject; noProject.Next = emptyDesktop; emptyDesktop.Next = scenarioFiles; scenarioFiles.Next = scenarioEditor; scenarioEditor.Next = recording; recording.Next = fallback;
+        workspace.Next = results; results.Next = dialogs; dialogs.Next = inspector; inspector.Next = messages; messages.Next = monitor; monitor.Next = comparison; comparison.Next = noProject; noProject.Next = emptyDesktop; emptyDesktop.Next = scenarioFiles; scenarioFiles.Next = scenarioEditor; scenarioEditor.Next = recording; recording.Next = fallback;
         var help = new TStatusDef(WorkbenchHelpWindow.Context, WorkbenchHelpWindow.Context) +
             new TStatusItem("~F1~ Index", Keys.kbF1, Shortcuts) +
             new TStatusItem("~Tab~ Link", Keys.kbNoKey, 0) +
@@ -311,6 +322,7 @@ internal sealed class WorkbenchApp : TApplication
         main.Closed = () => { Overview?.EndModal(Views.cmCancel); main = null; };
         main.QuitReady = () => { if (main?.ConfirmDiscard() != false) EndModal(Views.cmQuit); };
         main.ProjectSaved = AddRecent;
+        main.ShowInformation = () => Post(WorkbenchDialog.ProjectInfo);
         main.ShowMessagesFor = ShowMessages;
         // Native projects use this window as a controller; keep it hidden before insertion to avoid a startup flash.
         if (!showWindow) main.Hide();
@@ -426,11 +438,10 @@ internal sealed class WorkbenchApp : TApplication
         if (messagesWindow is null)
         {
             messagesWindow = new WorkbenchMessagesWindow(DeskTop!, notifications, WorkbenchPreferences.Load(preferences.StoragePath).Window("messages"));
-            var window = messagesWindow;
-            messagesWindow.Closed = () =>
+            messagesWindow.Closed = normal =>
             {
                 messagesWindow = null;
-                try { WorkbenchPreferences.Update(preferences.StoragePath, p => p.WithWindow("messages", window.GetBounds())); }
+                try { WorkbenchPreferences.Update(preferences.StoragePath, p => p.WithWindow("messages", normal)); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             };
             DeskTop!.Insert(messagesWindow);
@@ -1216,8 +1227,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         if(runningWindow is null)
         {
             runningWindow=new(desktop,()=>busy&&activeRequest is not null,RequestCancel,notifications,WorkbenchPreferences.Load(preferences.StoragePath).Window("monitor"));
-            var monitor=runningWindow;
-            runningWindow.Closed=()=>{runningWindow=null;RememberWindow("monitor",monitor);};
+            runningWindow.Closed=normal=>{runningWindow=null;RememberWindow("monitor",normal);};
             desktop.Insert(runningWindow);
         }
         else runningWindow.MakeFirst();

@@ -725,6 +725,7 @@ internal sealed class TargetSession : IAsyncDisposable
     private NamedPipeClientStream? pipe;
     private Process? child;
     private OwnedConsoleProcess? consoleOwner;
+    private OwnedTerminalProcess? terminalOwner;
     private bool disposed;
     private int launchAttempted;
     internal int? OwnedProcessId => consoleOwner?.ProcessId;
@@ -756,6 +757,9 @@ internal sealed class TargetSession : IAsyncDisposable
     /// <summary>The controller-owned state directory (recording journal) until the session is disposed.</summary>
     internal string StateDirectory => state;
     internal bool HasExited => child is { HasExited: true };
+    /// <summary>Completes when the target ends, whoever ended it.</summary>
+    internal Task Exited => exited.Task;
+    private readonly TaskCompletionSource exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
     /// <summary>Test seam: runs after a request was written and before its reply is read (operation name).</summary>
     internal Func<string, Task>? BeforeReply { get; init; }
     internal int? ProcessId => child?.Id;
@@ -790,6 +794,7 @@ internal sealed class TargetSession : IAsyncDisposable
         if (Interlocked.Exchange(ref launchAttempted,1)!=0) throw new InvalidOperationException("Target session launch is single-use.");
         bool ownedConsole = proxy && driver == "Win32ConsoleDriver";
         if (ownedConsole && !OperatingSystem.IsWindows()) throw new PlatformNotSupportedException("Owned Console requires Windows.");
+        bool ownedTerminal = proxy && driver == OwnedTerminalProcess.Driver;
         var start = new ProcessStartInfo(target) { UseShellExecute = false, CreateNoWindow = true,
             WorkingDirectory = Fixture, RedirectStandardOutput = true, RedirectStandardError = true };
         if (!proxy) start.ArgumentList.Add(TestTargetHost.ActivationArgument);
@@ -804,6 +809,10 @@ internal sealed class TargetSession : IAsyncDisposable
         // TMPDIR is kept: the local IPC endpoint lives there on Unix.
         foreach (string key in new[] { "HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "APPDATA", "LOCALAPPDATA" })
             start.Environment[key] = key == "HOME" ? profile : Path.Combine(profile, key.ToLowerInvariant());
+        // The permission for the X display is looked up in the home folder, which is another one for the target.
+        if (!OperatingSystem.IsWindows() && !start.Environment.ContainsKey("XAUTHORITY")
+            && Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".Xauthority") is var permission && File.Exists(permission))
+            start.Environment["XAUTHORITY"] = permission;
         start.Environment[TestTargetHost.InstanceVariable] = instance;
         start.Environment[TestTargetHost.SecretVariable] = secret;
         start.Environment[TestTargetHost.StateVariable] = state;
@@ -825,20 +834,31 @@ internal sealed class TargetSession : IAsyncDisposable
             consoleOwner = OwnedConsoleProcess.Start(start);
             child = consoleOwner.Process;
         }
+        else if (ownedTerminal)
+        {
+            var (columns, rows) = ScenarioSelection.ParseSize(size);
+            terminalOwner = OwnedTerminalProcess.Start(start, state, columns, rows);
+            try { child = await terminalOwner.TargetAsync(pending.Token); }
+            catch (OperationCanceledException) when (deadline.IsCancellationRequested && !external.IsCancellationRequested)
+            { throw new TimeoutException("The terminal application did not start the target in time."); }
+        }
         else child = Process.Start(start) ?? throw new IOException("Target launch failed.");
         child.EnableRaisingEvents = true; child.Exited += (_, _) => OnTargetExit();
-        if (!ownedConsole) drains = [child.StandardOutput.ReadToEndAsync(), child.StandardError.ReadToEndAsync()];
+        if (!ownedConsole && !ownedTerminal) drains = [child.StandardOutput.ReadToEndAsync(), child.StandardError.ReadToEndAsync()];
         if (child.HasExited) OnTargetExit();
         pipe = new NamedPipeClientStream(".", "tsharp-diagnostics-" + instance, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(pending.Token); }
+        catch (OperationCanceledException) when (ownedTerminal && child.HasExited && !external.IsCancellationRequested && !File.Exists(Path.Combine(Path.GetDirectoryName(target)!, OwnedTerminalProcess.DriverFile)))
+        { throw new TerminalWindowException($"Target exited ({await CodeAsync()}): it has no display driver for a terminal. Add {Path.GetFileNameWithoutExtension(OwnedTerminalProcess.DriverFile)} to the application, or choose an SDL window as its display driver in Run Configuration (F5)."); }
         catch (OperationCanceledException) when (child.HasExited && !external.IsCancellationRequested)
-        { throw new IOException($"Target exited ({child.ExitCode}) before connecting; {StartupDiagnostics() ?? "verify the explicitly selected automation mode and matching deployment."}"); }
+        { throw new IOException($"Target exited ({await CodeAsync()}) before connecting; {StartupDiagnostics() ?? "verify the explicitly selected automation mode and matching deployment."}"); }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !external.IsCancellationRequested)
         { throw new TimeoutException("Target session deadline expired before the target connected."); }
         Reply hello = await SendAsync(Protocol.Operations.Handshake, Protocol.States.Ready);
         var (width, height) = ScenarioSelection.ParseSize(size);
         if (hello.Target is null) throw new IOException("Target identity missing.");
-        if ((proxy || scenario is not null) && (hello.Target.Driver != NativeExecution.ActualDriver(driver) || hello.Target.Width != width || hello.Target.Height != height))
+        // A terminal window has the size its application gives it.
+        if ((proxy || scenario is not null) && (hello.Target.Driver != NativeExecution.ActualDriver(driver) || !ownedTerminal && (hello.Target.Width != width || hello.Target.Height != height)))
             throw new IOException("Target driver/grid mismatch.");
         if (ownedConsole && (hello.Target.Console is not { } console || console.ProcessId != child.Id
             || console.WindowHandle == 0 || console.WindowWidth != width || console.WindowHeight != height
@@ -851,10 +871,11 @@ internal sealed class TargetSession : IAsyncDisposable
     // Internal for tests: the notification alone, without an exit.
     internal void OnTargetExit()
     {
+        exited.TrySetResult();
         try { exchange.CancelAfter(ExitDrain); pending.Cancel(); } catch (ObjectDisposedException) { }
     }
 
-    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null, SemanticStep? semantic = null)
+    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null, SemanticStep? semantic = null, SemanticQuery? query = null)
     {
         using var operationDeadline = CancellationTokenSource.CreateLinkedTokenSource(exchange.Token);
         operationDeadline.CancelAfter(operationMs ?? 10000);
@@ -864,7 +885,7 @@ internal sealed class TargetSession : IAsyncDisposable
         try
         {
             await Protocol.WriteAsync(pipe!, new Request(Protocol.Version, Protocol.Schema, instance, id, secret, operation, scenario, checkpoint, input,
-                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null, semantic), operationToken);
+                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null, semantic, query), operationToken);
             if (BeforeReply is { } hook) await hook(operation);
             reply = await Protocol.ReadAsync<Reply>(pipe!, operationToken);
         }
@@ -872,7 +893,7 @@ internal sealed class TargetSession : IAsyncDisposable
         catch (OperationCanceledException) when (!external.IsCancellationRequested)
         {
             if (deadline.IsCancellationRequested) throw new TimeoutException($"Target session deadline expired during {operation}.");
-            if (exchange.IsCancellationRequested) throw new IOException($"Target exited{(child is { HasExited: true } ? $" ({child.ExitCode})" : "")} during {operation} without a reply.");
+            if (exchange.IsCancellationRequested) throw new IOException($"Target exited{(child is { HasExited: true } ? $" ({await CodeAsync()})" : "")} during {operation} without a reply.");
             throw new TimeoutException("Target operation deadline expired.");
         }
         // EOF, or on Unix a reset or broken pipe when the target died with the request unread.
@@ -890,9 +911,13 @@ internal sealed class TargetSession : IAsyncDisposable
     private async Task<string> ExitNoteAsync()
     {
         if (child is null) return "";
-        try { await child.WaitForExitAsync(exchange.Token).WaitAsync(TimeSpan.FromSeconds(1)); return $" (exit code {child.ExitCode})"; }
+        try { await child.WaitForExitAsync(exchange.Token).WaitAsync(TimeSpan.FromSeconds(1)); return $" (exit code {await CodeAsync()})"; }
         catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or InvalidOperationException) { return ""; }
     }
+
+    // Only a parent learns the exit code; a target in a terminal window is the child of the program in that window.
+    private async Task<string> CodeAsync() => terminalOwner is null ? child!.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        : (await terminalOwner.ExitCodeAsync())?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "code unknown";
 
     internal static Reply Validate(Reply reply, string id, string instance, string expected)
     {
@@ -919,8 +944,8 @@ internal sealed class TargetSession : IAsyncDisposable
             await Task.WhenAll(drains).WaitAsync(wait.Token); // a process the target started may keep its output open
         }
         catch (OperationCanceledException) when (!external.IsCancellationRequested)
-        { throw new TimeoutException("Target session deadline expired while waiting for the target " + (child!.HasExited ? $"output to close (exit code {child.ExitCode})." : "to exit.")); }
-        if (child.ExitCode != 0) throw new IOException("Target shutdown failed (exit code " + child.ExitCode + ").");
+        { throw new TimeoutException("Target session deadline expired while waiting for the target " + (child!.HasExited ? $"output to close (exit code {await CodeAsync()})." : "to exit.")); }
+        if (await CodeAsync() is var code and not "0") throw new IOException("Target shutdown failed (exit code " + code + ").");
     }
 
     /// <summary>When the target already exited (crash), waits briefly for its stderr so the failure reason can include it.</summary>
@@ -933,6 +958,7 @@ internal sealed class TargetSession : IAsyncDisposable
     public async Task StopAsync()
     {
         pipe?.Dispose(); // EOF ends the target session; the host unwinds nested loops and quits.
+        if (child is null && terminalOwner is not null) { await terminalOwner.RevokeAsync(); child = terminalOwner.Process; }
         if (child is null) return;
         if (StopOutcome != "not started")
         {
@@ -953,7 +979,7 @@ internal sealed class TargetSession : IAsyncDisposable
                 await child.WaitForExitAsync(killed.Token); StopOutcome = "owned target terminated after grace timeout";
             }
         }
-        ExitCode = child.ExitCode;
+        ExitCode = terminalOwner is null ? child.ExitCode : await terminalOwner.ExitCodeAsync();
         consoleOwner?.Dispose();
         if (consoleOwner is not null) await consoleOwner.WaitForWindowReleaseAsync();
     }
@@ -969,7 +995,7 @@ internal sealed class TargetSession : IAsyncDisposable
             if (HasNoLinks(root)) { Directory.Delete(root, true); Cleanup = true; }
         }
         catch (Exception ex) { Cleanup = false; CleanupFailure = ex.ToString(); }
-        consoleOwner?.Dispose(); child?.Dispose(); pending.Dispose(); exchange.Dispose(); deadline.Dispose();
+        consoleOwner?.Dispose(); terminalOwner?.Dispose(); child?.Dispose(); pending.Dispose(); exchange.Dispose(); deadline.Dispose();
     }
 
     private static string? Tail(string text)

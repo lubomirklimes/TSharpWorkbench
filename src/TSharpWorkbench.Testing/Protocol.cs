@@ -8,13 +8,14 @@ namespace TSharpWorkbench.Testing;
 // default, so a peer built against an earlier contract deserializes it as null or a different identity and is refused.
 public sealed record Request(int Version, string Schema, string Instance, string Id, string Secret, string Operation,
     string? Scenario = null, string? Checkpoint = null, InputStep? Input = null, string[]? Evidence = null, string? CaptureKind = null,
-    long? After = null, long? MarksAfter = null, string[]? RecordOptions = null, SemanticStep? Semantic = null);
+    long? After = null, long? MarksAfter = null, string[]? RecordOptions = null, SemanticStep? Semantic = null,
+    SemanticQuery? Query = null);
 
 public sealed record Reply(string Id, string State, string Schema, string? Instance = null, string? Reason = null,
     int ProtocolVersion = Protocol.Version, TargetIdentity? Target = null, ScenarioDescriptor[]? Scenarios = null,
     CheckpointCapture? Capture = null, InteractionRecord? Interaction = null, AutomationCapabilities? Capabilities = null,
     RecordingBatch? Recording = null, RecordInspection? Inspect = null, SnapshotBatch? Snapshots = null,
-    SemanticResult? Semantic = null);
+    SemanticResult? Semantic = null, SemanticTree? Tree = null);
 
 /// <summary>One input event the target's real backend delivered to the application while a
 /// recording was active. <see cref="Origin"/> names where the Proxy observed it: <c>backend-key</c> (returned by the real
@@ -252,7 +253,7 @@ public sealed record AutomationCapabilities(string Mode, string[] InputKinds, st
     public string[] RecordKinds { get; init; } = [];
     /// <summary>Smart Recorder capture features (<see cref="Protocol.RecordFeatures"/>); empty = legacy recording only.</summary>
     public string[] RecordFeatures { get; init; } = [];
-    /// <summary>Semantic step support (<see cref="SemanticSteps.Feature"/>); empty = the target has no automation, or an older proxy.</summary>
+    /// <summary>Semantic step support (<see cref="SemanticSteps.Feature"/>, <see cref="SemanticTree.Feature"/>); empty = the target has no automation, or an older proxy.</summary>
     public string[] Semantic { get; init; } = [];
 }
 
@@ -281,6 +282,9 @@ public static class Protocol
         public const string RecordPickArm = "RecordPickArm", RecordPickCancel = "RecordPickCancel";
         /// <summary>One semantic step (additive; only a target that advertises <see cref="AutomationCapabilities.Semantic"/>).</summary>
         public const string Semantic = "Semantic";
+        /// <summary>A read-only <see cref="SemanticQuery"/> (additive, nonfatal busy; only a target that advertises
+        /// <see cref="Testing.SemanticTree.Feature"/>).</summary>
+        public const string SemanticTree = "SemanticTree";
     }
 
     public static class States
@@ -288,7 +292,7 @@ public static class Protocol
         public const string Ready = "Ready", Started = "Started", Routed = "Routed", Captured = "Captured",
             Completed = "Completed", ShutdownAccepted = "ShutdownAccepted", Rejected = "Rejected";
         public const string Recording = "Recording";
-        /// <summary>A RecordInspect reply.</summary>
+        /// <summary>A RecordInspect or SemanticTree reply.</summary>
         public const string Inspected = "Inspected";
         /// <summary>A Semantic reply: the step was carried out or refused by the application; see <see cref="SemanticResult"/>.</summary>
         public const string Observed = "Observed";
@@ -415,6 +419,7 @@ public static class Protocol
         && (request.Input is null || (request.Input.Kind is not null && InputKinds.IsValid(request.Input)))
         && (request.Evidence is null || (request.Evidence.Length <= EvidenceKinds.All.Length && request.Evidence.All(EvidenceKinds.All.Contains)))
         && (request.Semantic is null || SemanticSteps.Problem(request.Semantic) is null)
+        && (request.Query is null || SemanticQuery.Problem(request.Query) is null)
         && (request.CaptureKind is null || ProxyCaptureKinds.All.Contains(request.CaptureKind))
         && request.Secret is not null && request.Secret.Length == secret.Length
         && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(

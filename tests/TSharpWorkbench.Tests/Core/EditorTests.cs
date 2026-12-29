@@ -59,15 +59,19 @@ public sealed class EditorTests
             ["key"] = "\"key\":\"kbF10\"", ["keyDown"] = "\"key\":\"kbF10\"", ["keyUp"] = "\"key\":\"kbF10\"", ["text"] = "\"text\":\"abc\"",
             ["modifiers"] = "\"modifier\":\"shift\",\"state\":\"down\"", ["mouse"] = "\"input\":\"click-left@1,1\"", ["release"] = "", ["resize"] = "\"width\":90,\"height\":30",
             ["action"] = "\"adapter\":\"go\"", ["checkpoint"] = "\"id\":\"c1\"",
+            ["perform"] = "\"target\":{\"name\":\"a\"},\"action\":\"setText\",\"text\":\"\",\"outcome\":\"success\",\"identity\":\"exact\",\"completion\":\"settled\"",
+            ["expect"] = "\"target\":{\"name\":\"a\"},\"outcome\":\"found\",\"value\":\"\",\"states\":[\"enabled\"],\"modal\":\"none\",\"timeoutMilliseconds\":0",
         };
         Assert.Equal(samples.Keys.Order(), ScenarioSchemaV1.StepKinds.Order());
         foreach (var (kind, fields) in samples)
         {
             string head = "{\"kind\":\"" + kind + "\"" + (fields.Length > 0 ? "," + fields : "");
             string steps = kind switch { "keyUp" => "{\"kind\":\"keyDown\",\"key\":\"kbF10\"}," + head + "}", "modifiers" => head + "},{\"kind\":\"release\"}", _ => head + "}" };
-            Assert.True(Accepts(Doc(steps)), kind);
-            Assert.True(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"note\":\"n\""))), kind + " note");
-            Assert.False(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"bogus\":1"))), kind + " unknown field");
+            // Semantic steps need the proxy backend.
+            bool proxy = SemanticSteps.Kinds.Contains(kind);
+            Assert.True(Accepts(Doc(steps, proxy)), kind);
+            Assert.True(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"note\":\"n\""), proxy)), kind + " note");
+            Assert.False(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"bogus\":1"), proxy)), kind + " unknown field");
             foreach (string field in ScenarioSchemaV1.StepFields(kind).Where(f => !samples[kind].Contains('"' + f + '"')))
                 Assert.True(kind == "checkpoint", $"{kind}.{field} has no sample");
         }

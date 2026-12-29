@@ -19,19 +19,22 @@ internal interface IScenarioEditorHost
     string? EditorChoosePath(string suggested);
     void EditorStatus(string message, bool warning = false);
     string? EditorSaveProblem(ScenarioDocument document) => null;
+    /// <summary>Called right before a changed document is written to its own file.</summary>
+    void EditorSaving(ScenarioDocument document) { }
 }
 
 // The structured scenario editor, a modeless window (Scenario Manager > New / Edit,
 // Scenarios window). Header summary on top, the ordered step list on the left, the selected step's fields on the right,
 // validation problems below, two rows of buttons (step operations; document operations). Steps and assertions are edited in
 // small modal dialogs (WorkbenchScenarioStepDialog.cs). Read-only documents are shown with their problems and never written.
-internal sealed class WorkbenchScenarioEditorWindow : TWindow
+internal sealed class WorkbenchScenarioEditorWindow : RememberedWindow
 {
     internal const ushort Context = 0x7d20, NewStep = 0x7d21, EditStep = 0x7d22, DuplicateStep = 0x7d23, DeleteStep = 0x7d24,
         MoveUp = 0x7d25, MoveDown = 0x7d26, EditMetadata = 0x7d27, ValidateDocument = 0x7d28, SaveDocument = 0x7d29, SaveDocumentAs = 0x7d2a,
-        CloseEditor = 0x7d2b, DocumentInformation = 0x7d3e;
-    private static readonly ushort[] EditCommands = [NewStep, EditStep, DuplicateStep, DeleteStep, MoveUp, MoveDown, EditMetadata, SaveDocument];
-    internal const string Hint = "Ins New step  Enter Edit  Del Delete  Alt+U/Alt+D Move  Shift+Up/Down Select range  Ctrl+S Save  Esc Close";
+        CloseEditor = 0x7d2b, DocumentInformation = 0x7d3e,
+        NewSemanticAction = 0x7d49, NewSemanticExpectation = 0x7d4a, InspectTarget = 0x7d4f;
+    private static readonly ushort[] EditCommands = [NewStep, EditStep, DuplicateStep, DeleteStep, MoveUp, MoveDown, EditMetadata, SaveDocument, NewSemanticAction, NewSemanticExpectation, InspectTarget];
+    internal const string Hint = "Ins New step  Ctrl+A Semantic action  Ctrl+E Semantic expectation  Ctrl+K Semantic Inspector  Enter Edit  Del Delete  Alt+U/Alt+D Move  Shift+Up/Down Select range  Ctrl+S Save  Esc Close";
 
     /// <summary>Optional recorder entry point (Agent C): when set before the window is created, a Rec~o~rd... button
     /// is shown in the step row and invokes it with this editor.</summary>
@@ -57,7 +60,6 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
     internal TListBox ProblemList => problemList;
     internal string HeaderText { get; private set; } = "";
     internal string HintText => document.ReadOnly ? "Read-only; External editor (Alt+L). Esc closes." : Hint;
-    internal Action? Closed { get; set; }
 
     private sealed class Line(TRect bounds) : TStaticText(bounds, "")
     {
@@ -122,21 +124,22 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         this.document = document; this.host = host;
         helpCtx = Context;
         flags = (byte)(Views.wfMove | Views.wfGrow | Views.wfClose | Views.wfZoom);
-        void Caption(string text, int left, int right, int row) =>
-            Place(new TStaticText(default, text), (w, h) => new(left, row, right, row + 1));
-        WorkbenchReadOnlyField SummaryField(int left, int right, int row)
+        // Columns of the wide and of the compact arrangement.
+        void Caption(string text, int row, (int Left, int Right) wide, (int Left, int Right) compact) =>
+            Place(new TStaticText(default, text), (w, h) => Compact(w) ? new(compact.Left, row, compact.Right, row + 1) : new(wide.Left, row, wide.Right, row + 1));
+        WorkbenchReadOnlyField SummaryField(int row, (int Left, int Right) wide, (int Left, int Right) compact)
         {
             var field = new WorkbenchReadOnlyField(default);
-            Place(field, (w, h) => new(left, row, right, row + 1)); return field;
+            Place(field, (w, h) => Compact(w) ? new(compact.Left, row, compact.Right, row + 1) : new(wide.Left, row, wide.Right, row + 1)); return field;
         }
-        Caption("ID", 2, 5, 2); summaryId = SummaryField(5, 29, 2);
+        Caption("ID", 2, (2, 5), (2, 5)); summaryId = SummaryField(2, (5, 29), (5, 21));
         summaryState = new WorkbenchReadOnlyChecks(default, new TSItem("Saved", new TSItem("Valid", new TSItem("Read-only", null!))));
-        Place(summaryState, (w, h) => new(31, 2, 77, 3));
-        Caption("Steps", 80, 87, 2); summarySteps = SummaryField(87, 94, 2);
-        Caption("Mode", 2, 8, 3); summaryMode = SummaryField(8, 20, 3);
-        Caption("Group", 23, 30, 3); summaryGroup = SummaryField(30, 50, 3);
-        Caption("Expected", 53, 63, 3); summaryExpected = SummaryField(63, 73, 3);
-        infoHint = new Line(default); Place(infoHint, (w, h) => new(w - 16, 3, w - 2, 4));
+        Place(summaryState, (w, h) => Compact(w) ? new(22, 2, 60, 3) : new(31, 2, 77, 3));
+        Caption("Steps", 2, (80, 87), (61, 67)); summarySteps = SummaryField(2, (87, 94), (67, 72));
+        Caption("Mode", 3, (2, 8), (2, 7)); summaryMode = SummaryField(3, (8, 20), (7, 18));
+        Caption("Group", 3, (23, 30), (19, 25)); summaryGroup = SummaryField(3, (30, 50), (25, 40));
+        Caption("Expected", 3, (53, 63), (41, 50)); summaryExpected = SummaryField(3, (63, 73), (50, 59));
+        infoHint = new Line(default); Place(infoHint, (w, h) => new(w - 13, 3, w - 2, 4));
         infoHint.Set("Ctrl+P Info");
         columns = new Line(default); Place(columns, (w, h) => new(4, 5, Split(w), 6));
         var scroll = new TScrollBar(default); Place(scroll, (w, h) => new(Split(w), 6, Split(w) + 1, ListBottom(h)));
@@ -149,46 +152,65 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         problemTitle = new Line(default); Place(problemTitle, (w, h) => new(2, ListBottom(h), w - 2, ListBottom(h) + 1));
         // Tab order: steps, fields, visible problems, then actions. Local mnemonics avoid P T R B G W H X.
         // Delete uses Alt+Y because Alt+T belongs to the Tests menu.
-        var stepActions = new List<(string Text, ushort Command)>
+        var actions = new List<(string Text, ushort Command)>
         {
-            ("~N~ew step...", NewStep), ("Ed~i~t...", EditStep), ("Dupli~c~ate", DuplicateStep),
-            ("Delete (~Y~)", DeleteStep), ("Move ~u~p", MoveUp), ("Move ~d~own", MoveDown)
+            ("~N~ew step...", NewStep), ("Ed~i~t...", EditStep), ("Dupli~c~ate", DuplicateStep), ("Delete (~Y~)", DeleteStep),
+            ("Move ~u~p", MoveUp), ("Move ~d~own", MoveDown)
         };
-        if (RecordRequested is not null) stepActions.Add(("Rec~o~rd...", RecordCommand));
-        void Actions((string Text, ushort Command)[] actions, int bottomOffset)
+        if (RecordRequested is not null) actions.Add(("Rec~o~rd...", RecordCommand));
+        int steps = actions.Count;
+        actions.AddRange([("Semantic Inspector... (~K~)", InspectTarget), ("~M~etadata...", EditMetadata), ("~V~alidate", ValidateDocument), ("~S~ave", SaveDocument),
+            ("Save ~a~s...", SaveDocumentAs), ("Externa~l~ editor", WorkbenchDialog.OpenScenarioExternal), ("Clos~e~", CloseEditor)]);
+        // Two rows, or three where two cannot show the whole captions. The order, also of Tab, is the same in both.
+        var wide = new Range[] { ..steps, steps.. };
+        var compact = new Range[] { ..4, 4..(steps + 1), (steps + 1).. };
+        for (int i = 0; i < actions.Count; i++)
         {
-            int totalWidth = actions.Sum(a => a.Command == WorkbenchDialog.OpenScenarioExternal ? 20 : 14), used = 0;
-            for (int i = 0; i < actions.Length; i++)
+            int index = i;
+            Place(new TButton(default, actions[i].Text, actions[i].Command, ButtonConstants.bfNormal), (w, h) =>
             {
-                var action = actions[i]; int index = i, offset = used;
-                int width = action.Command == WorkbenchDialog.OpenScenarioExternal ? 20 : 14;
-                Place(new TButton(default, action.Text, action.Command, ButtonConstants.bfNormal), (w, h) =>
-                {
-                    int left = 2 + offset + index * (w - 4 - totalWidth) / (actions.Length - 1);
-                    return new(left, h - bottomOffset, left + width, h - bottomOffset + 2);
-                });
-                used += width;
-            }
+                var rows = Compact(w) ? compact : wide;
+                int row = Array.FindIndex(rows, r => index < r.End.GetOffset(actions.Count));
+                var (first, count) = rows[row].GetOffsetAndLength(actions.Count);
+                int[] captions = actions.GetRange(first, count).Select(a => a.Text.Length - 2).ToArray();
+                // One width for the buttons of a row where they fit so. Otherwise as wide as the caption needs: the shadow, and a cell on
+                // both sides of the caption; on the right only the shadow when there is no room.
+                int room = w - 3, extra = captions.Sum() + 4 * count <= room ? 4 : 3;
+                int[] widths = captions.Select(c => c + 3 <= 14 ? 14 : c + 5).ToArray();
+                if (Compact(w) || widths.Sum() > room) widths = captions.Select(c => c + extra).ToArray();
+                int total = widths.Sum(), gaps = Math.Max(0, room - 1 - total), at = index - first;
+                gaps = Compact(w) ? at * Math.Min(1, gaps / (count - 1)) : at * gaps / (count - 1);
+                int left = (total > room ? 1 : 2) + widths.Take(at).Sum() + gaps;
+                int top = Compact(w) ? h - ButtonHeight(w) + 2 * row : h - ButtonHeight(w) + 3 * row;
+                return new(left, top, left + widths[at], top + 2);
+            });
         }
-        Actions(stepActions.ToArray(), 6);
-        Actions([("~M~etadata...", EditMetadata), ("~V~alidate", ValidateDocument), ("~S~ave", SaveDocument),
-            ("Save ~a~s...", SaveDocumentAs), ("Externa~l~ editor", WorkbenchDialog.OpenScenarioExternal), ("Clos~e~", CloseEditor)], 3);
         document.Changed += OnChanged;
         Refresh(true);
         list.Select();
     }
 
     private static int Split(int w) => w * 61 / 100;
-    private int ListBottom(int h) => h - 8 - Math.Min(problems.Count, 3);
+    internal const int CompactWidth = 110;
+    private static bool Compact(int w) => w < CompactWidth;
+    private static int ButtonHeight(int w) => Compact(w) ? 7 : 6;
+    private int ListBottom(int h) => h - ButtonHeight(size.x) - 2 - Math.Min(problems.Count, h < 22 ? 1 : 3);
     private int ProblemTop(int h) => ListBottom(h) + 1;
-    private int ProblemBottom(int h) => h - 7;
+    private int ProblemBottom(int h) => h - ButtonHeight(size.x) - 1;
     private void Reflow()
     {
         var focus = current;
         Lock();
         foreach (var item in layout) item.View.ChangeBounds(item.Bounds(size.x, size.y));
         bool visible = problems.Count > 0;
-        if (problemList.GetState(Views.sfVisible) != visible) problemList.SetState(Views.sfVisible, visible);
+        if (problemList.GetState(Views.sfVisible) != visible)
+        {
+            // Not selectable meanwhile: otherwise the first button becomes current in between, and Tab later takes it for reached.
+            problemList.options &= unchecked((ushort)~Views.ofSelectable);
+            problemList.SetState(Views.sfVisible, visible);
+            problemList.options |= Views.ofSelectable;
+            if (!visible && ReferenceEquals(focus, problemList)) list.Select();
+        }
         if (problemScroll.GetState(Views.sfVisible) != visible) problemScroll.SetState(Views.sfVisible, visible);
         Unlock();
         if (focus?.GetState(Views.sfVisible) == true && !ReferenceEquals(current, focus)) focus.Select();
@@ -204,11 +226,11 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         DrawView();
     }
 
-    // Centered with a small margin; large enough for both button rows at the minimum 120x36 grid (desktop 120x34).
+    // Centered with a small margin. A smaller desktop gives the window its own size; the compact arrangement serves it.
     internal static TRect DefaultBounds(TDeskTop desktop, TRect? remembered = null)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(MinWidth, dw) && r.b.y - r.a.y >= Math.Min(MinHeight, dh)) return r;
+        if (Usable(desktop, remembered, MinWidth, MinHeight) is { } r) return r;
         int w = Math.Min(dw, Math.Max(MinWidth, dw - 6)), h = Math.Min(dh, Math.Max(MinHeight, dh - 2));
         int x = (dw - w) / 2, y = (dh - h) / 2;
         return new(x, y, x + w, y + h);
@@ -266,7 +288,7 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         summaryId.SetData(WorkbenchText.Fit(document.Id, summaryId.size.x));
         summarySteps.SetData(document.Steps.Count.ToString());
         summaryMode.SetData(mode);
-        summaryGroup.SetData(WorkbenchText.Fit(document.Group ?? "external (default)", summaryGroup.size.x));
+        summaryGroup.SetData(document.Group ?? (summaryGroup.size.x < 20 ? "external" : "external (default)"));
         summaryExpected.SetData(document.ExpectedOutcome);
         summaryState.value = (!document.Dirty && document.Path is not null ? 1u : 0u) | (errors == 0 ? 2u : 0u) | (document.ReadOnly ? 4u : 0u);
         summaryState.DrawView();
@@ -323,7 +345,10 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         var step = document.Steps[start];
         string Value(System.Text.Json.Nodes.JsonNode? node) => node is System.Text.Json.Nodes.JsonValue value && value.GetValueKind() == System.Text.Json.JsonValueKind.String
             ? value.GetValue<string>() : node?.ToJsonString() ?? "null";
-        foreach (string field in ScenarioSchemaV1.StepFields(step.Kind).Where(f => f is not ("assertions" or "evidence") && step.Has(f)))
+        if (SemanticSteps.Kinds.Contains(step.Kind))
+            foreach (var (label, value) in SemanticText.Fields(step))
+                foreach (string line in DetailField(label, value)) yield return line;
+        else foreach (string field in ScenarioSchemaV1.StepFields(step.Kind).Where(f => f is not ("assertions" or "evidence") && step.Has(f)))
             foreach (string line in DetailField(field, Value(step.Node(field)))) yield return line;
         if (step.Kind == "checkpoint")
         {
@@ -446,6 +471,9 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
                 Keys.kbDown when inList && ctrl => MoveDown,
                 Keys.kbCtrlS => SaveDocument,
                 Keys.kbCtrlP => DocumentInformation,
+                Keys.kbCtrlA => NewSemanticAction,
+                Keys.kbCtrlE => NewSemanticExpectation,
+                Keys.kbCtrlK => InspectTarget,
                 Keys.kbAltV => ValidateDocument,
                 _ => (ushort)0
             };
@@ -458,7 +486,7 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
                 return;
             }
         }
-        if (ev.What == Events.evCommand && ev.message.command is >= NewStep and <= CloseEditor or DocumentInformation)
+        if (ev.What == Events.evCommand && ev.message.command is >= NewStep and <= CloseEditor or DocumentInformation or NewSemanticAction or NewSemanticExpectation or InspectTarget)
         { ushort command = ev.message.command; ClearEvent(ref ev); Execute(command); return; }
         if (ev.What == Events.evCommand && ev.message.command == RecordCommand && RecordRequested is { } record)
         { ClearEvent(ref ev); record(this); return; }
@@ -485,7 +513,12 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
             switch (command)
             {
                 case DocumentInformation: ShowDocumentInformation(); break;
-                case NewStep: AddStep(); break;
+                case NewStep: AddStep(null); break;
+                case NewSemanticAction or NewSemanticExpectation:
+                    if (WorkbenchStepKindDialog.SemanticProblem(document.Proxy) is { } unavailable) Status(unavailable, true);
+                    else AddStep(command == NewSemanticAction ? SemanticSteps.Perform : SemanticSteps.Expect);
+                    break;
+                case InspectTarget: Inspect(); break;
                 case EditStep: Edit(); break;
                 case DuplicateStep:
                 {
@@ -507,6 +540,7 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
                     Refresh(true);
                     int errors = problems.Count(p => p.Severity == ScenarioProblemSeverity.Error);
                     Status(errors == 0 ? $"{FileName}: valid schema v1" + (problems.Count > 0 ? $" ({problems.Count} warning{(problems.Count == 1 ? "" : "s")})." : ".")
+                            + (document.Steps.Any(s => SemanticSteps.Kinds.Contains(s.Kind)) ? " Whether the target supports semantic steps is checked when a run starts." : "")
                         : $"{FileName}: {errors} problem{(errors == 1 ? "" : "s")}; the first is {problems.First(p => p.Severity == ScenarioProblemSeverity.Error).Location}.", errors > 0);
                     break;
                 }
@@ -521,17 +555,33 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
 
     private ScenarioDescriptor? BoundFixture => host?.EditorBinding.Fixture(document.Fixture);
 
-    private void AddStep()
+    private void AddStep(string? kind)
     {
-        string? kind = WorkbenchStepKindDialog.Choose(owner as TDeskTop ?? (TDeskTop)owner!, document.Proxy, null);
+        kind ??= WorkbenchStepKindDialog.Choose(owner as TDeskTop ?? (TDeskTop)owner!, document.Proxy, null);
         if (kind is null) return;
         var created = WorkbenchScenarioStepDialog.Edit(owner as TDeskTop ?? (TDeskTop)owner!, ScenarioDocumentStep.FromJson(new() { ["kind"] = kind }), document.Proxy, BoundFixture, true);
-        if (created is null) return;
+        if (created is not null) InsertStep(created);
+    }
+
+    private void Inspect()
+    {
+        var context = RecordingContext();
+        if (SemanticInspectorSession.Unavailable(context) is { } reason) { Status("Semantic Inspector: " + reason, true); return; }
+        var desktop = owner as TDeskTop ?? (TDeskTop)owner!;
+        // Every step goes behind the one before, which the insertion has selected.
+        using var inspector = new SemanticInspectorDialog(desktop, context, BoundFixture, InsertStep);
+        desktop.ExecView(inspector);
+    }
+
+    /// <summary>Inserts a step after the selected ones, selects it and tells its number.</summary>
+    private int InsertStep(ScenarioDocumentStep created)
+    {
         var (start, count) = list.Range;
         int at = document.Steps.Count == 0 ? 0 : start + count;
         document.Insert(at, created);
         Refresh(true); SelectSteps(at);
-        Status($"Added a {created.Kind} step as step {at + 1}.");
+        Status($"Added {(created.Kind[0] is 'a' or 'e' ? "an" : "a")} {created.Kind} step as step {at + 1}.");
+        return at + 1;
     }
 
     private void Edit()
@@ -570,6 +620,7 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
             if (System.IO.Path.GetExtension(path).Length == 0) path += ".json";
         }
         var binding = host?.EditorBinding;
+        if (path is null && document.Dirty) host?.EditorSaving(document);
         var result = document.Save(path, false, binding);
         if (result.TargetExists)
         {
@@ -605,6 +656,9 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
         var cancel = new TButton(new(w - 15, h - 3, w - 3, h - 1), "~C~ancel", Views.cmCancel, ButtonConstants.bfDefault); dialog.Insert(cancel); cancel.Select();
         return desktop.ExecView(dialog);
     }
+
+    /// <summary>The project now keeps this document in another file with the same content.</summary>
+    internal void MovedTo(string path) { document.MovedTo(path); Refresh(true); }
 
     /// <summary>Discards the edits and reads the file again (after an external change).</summary>
     internal void Reload()
@@ -644,7 +698,6 @@ internal sealed class WorkbenchScenarioEditorWindow : TWindow
     {
         document.Changed -= OnChanged;
         host?.EditorClosed(this);
-        Closed?.Invoke();
         base.ShutDown();
     }
 }

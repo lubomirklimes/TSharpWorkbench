@@ -77,11 +77,9 @@ internal sealed partial class WorkbenchDialog : IResultsHost
     {
         if (resultsWindow is not null) { resultsWindow.Reload(); resultsWindow.Select(); return; }
         resultsWindow = new WorkbenchResultsDialog(desktop, this, WorkbenchPreferences.Load(preferences.StoragePath).Window("results"));
-        var window = resultsWindow;
-        resultsWindow.Closed = () => { resultsWindow = null; RememberWindow("results", window); };
+        resultsWindow.Closed = normal => { resultsWindow = null; RememberWindow("results", normal); };
         desktop.Insert(resultsWindow); resultsWindow.Select();
     }
-    private void RememberWindow(string name, TView window) => RememberWindow(name, window.GetBounds());
     private void RememberWindow(string name, TRect bounds)
     {
         try { WorkbenchPreferences.Update(preferences.StoragePath, p => p.WithWindow(name, bounds)); }
@@ -330,8 +328,7 @@ internal sealed partial class WorkbenchDialog : IResultsHost
         if (comparisonWindow?.owner is not null) comparisonWindow.Close();
         comparisonWindow = new WorkbenchComparisonWindow(desktop, model, path => OpenPath(path, false), review,
             WorkbenchPreferences.Load(preferences.StoragePath).Window("comparison")) { WorkbenchNotificationsHook = text => Error(text) };
-        var window = comparisonWindow;
-        comparisonWindow.Closed = () => RememberWindow("comparison", window);
+        comparisonWindow.Closed = normal => RememberWindow("comparison", normal);
         desktop.Insert(comparisonWindow); comparisonWindow.Select();
         Status($"Comparison of {r.ScenarioId} > {model.Checkpoint} at {model.Grid}: " + (model.Native ? "native evidence only (no approved native baselines)." : ResultText.VisualPhrase(model.Status) + "."));
     }

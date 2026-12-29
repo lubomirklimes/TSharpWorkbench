@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Text.Json;
 using TSharpWorkbench.Testing;
 
+// Inside a terminal window opened for a target (Linux and macOS); not a command for users.
+if (args is [OwnedTerminalProcess.Verb, var launch]) return OwnedTerminalProcess.Run(launch);
 // CLI dispatch is deliberately before TUI construction or driver configuration.
 return args.Length == 0 || args[0] == "tui" ? WorkbenchEntry.Run(args.Skip(1).ToArray()) : await Cli.RunAsync(args);
 

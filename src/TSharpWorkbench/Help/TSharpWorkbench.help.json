@@ -13,6 +13,8 @@
       5,
       6,
       7,
+      19,
+      20,
       8,
       9,
       10,
@@ -107,6 +109,7 @@
       "The window title shows the scenario name and ID. The summary uses read-only fields and Saved, Valid and Read-only indicators; clicking them does not change the document. The ordered list keeps actions and checkpoints interleaved. Tab reaches selected-step fields and visible problems; scroll the fields to read complete values. Ctrl+P opens Scenario Information with the full document path and document details. The right pane contains only the selected step properties. A checkpoint with zero assertions is capture only.",
       "Checkpoint: use a stable, unique ID. In Black-Box Mode this can name any stable screen; it does not have to match a fixture expectation. White-Box contract checkpoints must be advertised by the fixture; refresh an unavailable fixture catalog with F2. Legacy fixtures keep their existing checkpoint rules. Evidence view-tree, menu and status are optional additional captures. With both retry fields empty the effective default is 5 attempts at 250 ms intervals. Otherwise enter both: attempts 1..20 and interval 0..30000 ms. Assertions are explicit: nothing is added automatically. Add, Edit and Remove keep their list order; scroll to reach more assertions. Note is multiline: Enter inserts a newline, Tab changes fields; OK accepts and Cancel/Esc discards the draft.",
       "Add Step keeps kinds in schema order. In Black-Box Mode, keys, text and mouse input go to the real application; checkpoints capture and assert. In White-Box Mode, action steps run registered fixture actions and checkpoints name its expectations. Enter chooses the focused kind; a double-click chooses the clicked kind. Choose accepts and Cancel/Esc returns without adding a step.",
+      "Ctrl+A adds a semantic action and Ctrl+E a semantic expectation after the selection; both are also in Add Step. They need Black-Box Mode and a target built with TSharpVision 2.0 or later. See Semantic steps. Ctrl+K opens the Semantic Inspector, which shows the elements of the running application and makes such steps.",
       "Scenario Metadata: Description is multiline; Enter inserts a newline, Tab and Shift+Tab move between fields. OK accepts the draft; Cancel or Esc discards it. Black-Box uses an ordinary application; White-Box names a diagnostic fixture. Select an advertised fixture with Enter, or enter its existing ID. An unavailable catalog requires refreshing scenarios (F2); it does not select a fixture for you. Expected Failed means deliberate failure. An implicit grid uses the fixture or standard range. Explicit grid keeps positive Minimum/Maximum Width and Height and a comma-separated Defaults list such as 80x25, 140x40. Schema version and existing $schema or other properties are preserved. Validation messages appear above OK/Cancel.",
       "Invalid source files open read-only and are never written. If a file changes externally, Reload or Save as avoids overwriting those changes. Esc closes with an unsaved-changes decision when needed.",
       "Record opens Record Interaction. Key names in key steps use TSharpVision constants such as kbEnter or kbF10. Assertions and metadata dialogs use this same topic.",
@@ -116,7 +119,53 @@
     "Links": [
       1,
       15,
-      16
+      16,
+      19,
+      20
+    ]
+  },
+  {
+    "Id": 19,
+    "Title": "Semantic steps",
+    "Paragraphs": [
+      "A semantic step asks the application itself, through the automation of TSharpVision 2.0 or later, instead of sending keys or clicks. Semantic action (perform) does something with one element. Semantic expectation (expect) looks at an element, at the modal view, or at both.",
+      "Add them in the Scenario Editor with Ctrl+A and Ctrl+E, or with Ins and Add Step. Enter edits, and duplicate, move and delete work as for every step. The scenario must be in Black-Box Mode (Metadata). Whether the target supports semantic steps is checked when a run starts. A target without them fails there; no key or click is sent instead.",
+      "Selector... names the element. Everything you give must match, and exactly one element must match; the first of several is never taken. Name is set by the application and is the best choice. Text is what is displayed and changes with the language. Role and Type alone are seldom enough. Item key is the application's key of a row or item and needs a within.",
+      "Add within limits the search to the inside of another element, for example a Button with the text OK within the dialog named details-dialog. The list shows the element first and then its scopes; the fields below belong to the marked line. An empty field is left out.",
+      "Action: invoke, focus, select, toggle, setText, expand or collapse. Outcome is what must happen, normally success. Completion accepted is for an action that runs a dialog itself: the next step then starts while the action is still running.",
+      "setText replaces the text of a field; an empty text clears it. The text is masked in the dialog (Show displays it) and never appears in the step list, messages or reports, but it is saved in the scenario file as plain text. Do not use real passwords.",
+      "Identity exact acts only on an element that is proven to be the one found. Check boxes and plain list rows have no such proof and end as unverifiable. Position acts on whatever is in that place at the moment; choose it only for them.",
+      "Expectation: tick Value is to compare the value; ticked and empty expects an empty value. Space on a state goes from + (must hold) to ! (must not hold) to blank (not checked). Modal view checks whether any dialog is open. Wait looks again until the time is over; empty looks once. A run started here waits at most 9000 ms.",
+      "Value and states need a target and the outcome found; otherwise they are greyed and left out. Problems name the field, such as $.steps[2].target.within.role. Values the schema does not know are shown, kept and reported.",
+      "Change kind between the two kinds keeps the target, the note and an outcome both have."
+    ],
+    "Links": [
+      20,
+      7,
+      16,
+      15,
+      1
+    ]
+  },
+  {
+    "Id": 20,
+    "Title": "Semantic Inspector",
+    "Paragraphs": [
+      "Shows the elements of the running application and makes a semantic step for the selected one. Open it in the Scenario Editor with Ctrl+K or the button Semantic Inspector. It needs a scenario in Black-Box Mode and a target prepared by this version of Workbench and built with TSharpVision 2.0 or later.",
+      "Start target (Alt+T) opens the application in a window of its own, only for looking. Use it there as usual, for example to open a dialog. The Inspector never presses, types or changes anything in it, and never joins a running test or a recording. Close and Esc end the application again. On Linux and macOS it opens in a window of the system's terminal, or in an SDL window if the project uses one.",
+      "Refresh (Alt+R) reads the elements once more; nothing is read by itself. The line below the target tells when they were read and which dialog is open. Incomplete means that some elements were left out, so a selector that finds nothing proves nothing.",
+      "Elements (Alt+L): Up and Down select, Right or + opens a branch, Left or - closes it, Enter does either. Filter (Alt+F) keeps the matching elements and what they are in. At the right of an element stands blocked (behind an open dialog), hidden, disabled or incomplete.",
+      "Details (Alt+D) shows role, name, text, type, item key, states, actions and place. Whether there is a value is told, but not the value. Unknown means that the application does not tell.",
+      "Selector is proposed from the most lasting properties: the name set by the application, then an item key, then role and text within a named element. The application itself checks it. Only found: exactly the selected element can be added. Ambiguous means that several elements match, notFound none. Selector... (Alt+S) changes it, and it is checked again.",
+      "Add Action (Alt+A) offers what the element supports; the text of setText is yours to enter. Add Expectation (Alt+E) checks that the element is found; add a value or states yourself. Both look for the element once more before the step goes into the scenario after the selected step. The Inspector and the application stay open for the next step, which follows the one added before. A step is only written here, not carried out in the application, and nothing is saved until you save the scenario. Close and Esc keep the added steps.",
+      "An element that is gone or has changed cannot be added: use Refresh and select it again. A row of a plain list is known by its place and text only. The dialog of the action says so, and identity exact then ends as unverifiable.",
+      "If the target cannot be inspected, the reason is shown below the lists. Steps with keys, mouse and checkpoints work without it, and so do Ctrl+A and Ctrl+E."
+    ],
+    "Links": [
+      19,
+      7,
+      5,
+      1
     ]
   },
   {
@@ -245,6 +294,8 @@
       "  Edit scenario... opens the internal editor; its External editor button uses TSHARPWORKBENCH_EDITOR, else the system text editor.",
       "Scenario editor  ordered steps, the selected step's fields, problems with their location ($.steps[i].field)",
       "  Ins / Alt+N New step   Enter / Alt+I Edit   Del / Alt+Y Delete   Alt+C Duplicate   Alt+U / Alt+D Move   Shift+Up/Down Select a range",
+      "  Ctrl+A New semantic action   Ctrl+E New semantic expectation    Ctrl+K Semantic Inspector",
+      "  F4 or Alt+Down opens a drop-down list",
       "  Alt+M Metadata   Alt+V Validate   Ctrl+S Save   Alt+A Save as   Alt+L External editor   Esc Close",
       "  Tab reaches the Problems list when present; Enter selects its affected step. Alt+O Record...  records input you make in the target's own Console/SDL window (Record Interaction window)",
       "Record Interaction  Start (Tab)  Alt+A Pause  Alt+U Resume  Alt+O Stop  Alt+C Cancel  Esc back to the editor",

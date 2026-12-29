@@ -137,7 +137,7 @@ public sealed class TuiStartupProjectTests
         using var app = new TApplication();
         bool closed = false;
         var window = new WorkbenchResultsDialog(app.DeskTop!, new EmptyResults());
-        window.Closed = () => closed = true;
+        window.Closed = _ => closed = true;
         app.DeskTop!.Insert(window); window.Select();
         TButton? close = null;
         window.ForEachView(view => { if (view is TButton button && button.Command == WorkbenchResultsDialog.CloseResults) close = button; });

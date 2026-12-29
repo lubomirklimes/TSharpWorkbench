@@ -12,14 +12,13 @@ internal sealed record ComparisonModel(string Scenario, string Checkpoint, strin
 // Baseline Comparison (window 5): modeless, one at a time (a new comparison replaces the content).
 // Header with provenance, the cell viewport (Diff / Expected / Actual), a side panel with the focused cell and the list
 // of differences, and actions. Native evidence comparisons list the native and logical artifacts with open actions.
-internal sealed class WorkbenchComparisonWindow : TWindow
+internal sealed class WorkbenchComparisonWindow : RememberedWindow
 {
     internal const ushort Expected = 0x7d71, Actual = 0x7d72, Diff = 0x7d73, NextDiff = 0x7d74, PreviousDiff = 0x7d75, Review = 0x7d76,
         CloseComparison = 0x7d77, OpenFile = 0x7d78, Context = 0x7d79, OpenNative = 0x7d7b, OpenLogical = 0x7d7c;
     internal const string LogicalTitle = "Baseline Comparison", NativeTitle = "Native Evidence Comparison";
-    internal Action? Closed { get; set; }
     // The Comparison-only commands return to the enabled default when the window closes.
-    public override void ShutDown() { SetAvailable(true, true); base.ShutDown(); Closed?.Invoke(); }
+    public override void ShutDown() { SetAvailable(true, true); base.ShutDown(); }
     private static void SetAvailable(bool expected, bool review)
     {
         foreach (ushort command in new[] { Diff, Expected }) { if (expected) EnableCommand(command); else DisableCommand(command); }
@@ -58,7 +57,7 @@ internal sealed class WorkbenchComparisonWindow : TWindow
     internal static TRect DefaultBounds(TDeskTop desktop, TRect? remembered)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(100, dw) && r.b.y - r.a.y >= Math.Min(30, dh)) return r;
+        if (Usable(desktop, remembered, 100, 30) is { } r) return r;
         return new(0, 0, dw, dh);
     }
 

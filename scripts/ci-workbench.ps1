@@ -124,8 +124,8 @@ switch ($Phase) {
             $record.target = $prepared
             $env:TSWB_SEMANTIC_TARGET = $prepared
             $env:TSWB_PROXY_RESULTS = Join-Path $root 'sessions'
-            # Category=Semantic is the trait of SemanticSessionTests. Its one test for builds without automation is skipped by design here.
-            $record.sessions = Test-Selection 'Category=Semantic&FullyQualifiedName!~SemanticSessionTests.TargetWithoutAutomationIsRefusedByNameBeforeAnyInput' 'semantic-sessions' $proxyTestProject 15
+            # Category=Semantic is the trait of SemanticSessionTests and SemanticTreeTests. Its one test for builds without automation is skipped by design here.
+            $record.sessions = Test-Selection 'Category=Semantic&FullyQualifiedName!~SemanticSessionTests.TargetWithoutAutomationIsRefusedByNameBeforeAnyInput' 'semantic-sessions' $proxyTestProject 23
             $results = Join-Path $root 'scenarios.json'
             Invoke-Checked $cli @('run', 'diagnostics/SemanticTarget/semantic.twproj', '--target', $prepared, '--proxy-backend', 'NullDriver',
                 '--size', '80x25', '--output', (Join-Path $root 'runs'), '--results', $results)

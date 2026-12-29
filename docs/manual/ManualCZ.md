@@ -340,6 +340,8 @@ Operace s kroky:
 | Akce | Zkratka | Výsledek |
 | --- | --- | --- |
 | **New step…** | Ins | Otevře Add Step s výběrem druhu kroku. |
+| **Semantic action / expectation** | Ctrl+A / Ctrl+E | Přidá krok pro automatizaci aplikace, viz [5.13](#semantic-steps). |
+| **Semantic Inspector…** | Ctrl+K | Ukáže prvky spuštěné aplikace a pro vybraný z nich vytvoří sémantický krok, viz [5.14](#semantic-inspector). |
 | **Edit…** | Enter nebo dvojklik | Upraví vybraný krok. |
 | **Duplicate** | Alt+C | Zkopíruje vybraný krok nebo výběr. |
 | **Delete** | Del / Alt+Y | Odstraní vybrané kroky. |
@@ -349,7 +351,7 @@ Operace s kroky:
 
 Operace s dokumentem jsou na samostatném řádku: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor** a **Close**. **Alt+V** provede validaci; **Ctrl+S** uloží scénář, **Alt+A** otevře Save As a **Alt+L** externí editor.
 
-V **Add Step** vyberte druh kroku a potvrďte **Choose**, Enterem nebo dvojklikem. V editoru kroku **OK** přijme změny, **Cancel** je zahodí. Společné pole **Note** je poznámka pro čtenáře scénáře. **Change kind…** umožní zvolit jiný druh; při změně druhu se zachová poznámka a parametry nového druhu je třeba vyplnit znovu.
+V **Add Step** vyberte druh kroku a potvrďte **Choose**, Enterem nebo dvojklikem. V editoru kroku **OK** přijme změny, **Cancel** je zahodí. Společné pole **Note** je poznámka pro čtenáře scénáře. **Change kind…** umožní zvolit jiný druh; při změně druhu se zachová poznámka a parametry nového druhu je třeba vyplnit znovu. Mezi oběma sémantickými druhy zůstane i cíl.
 
 ### 5.2 Scenario Metadata
 
@@ -440,6 +442,32 @@ V Black-Box může ID označovat libovolný stabilní stav obrazovky. U kontrakt
 Obě pole opakování ponechte prázdná pro výchozích **5 pokusů s intervalem 250 ms**. Při vlastním nastavení vyplňte obě: počet pokusů **1–20**, interval **0–30000 ms**. Opakování pomáhá počkat na dosažení očekávaného stavu.
 
 Prázdný seznam **No assertions (capture only)** znamená samotné zachycení bez explicitních kontrolních podmínek. Assertions se automaticky nepřidávají. Note zachovává řádky textu; Enter v něm vloží nový řádek a Tab přesune fokus.
+
+<a id="semantic-steps"></a>
+
+### 5.13 Semantic action a Semantic expectation (`perform`, `expect`)
+
+Tyto kroky se místo posílání kláves a kliknutí ptají přímo aplikace přes automatizaci TSharpVision 2.0 nebo novější. Vyžadují **Black-Box** scénář. **Ctrl+A** přidá akci, **Ctrl+E** očekávání; obojí je také v **Add Step** a F1 dialogy vysvětlí.
+
+- **Selector…** (Alt+S) určuje prvek: **Name** přidělené aplikací, **Role**, zobrazený **Text**, **Type** nebo **Item key**. **Add within** omezí hledání na vnitřek jiného prvku. Vyhovět musí právě jeden prvek; první z několika se nikdy nepoužije.
+- **Semantic action**: **Action** je invoke, focus, select, toggle, setText, expand nebo collapse; **Outcome** je výsledek, který musí nastat. **Identity** position působí na to, co je právě na daném místě, proto ji volte jen pro zaškrtávací políčka a prosté řádky seznamu.
+- **Semantic expectation**: zaškrtnutím **Value is** se porovná hodnota (prázdné pole znamená prázdnou hodnotu). Mezerník mění stav z **+** (musí platit) na **!** (nesmí platit) a na prázdno (nekontroluje se). **Modal view** ověří, zda je otevřený dialog. **Wait (ms)** hledá znovu až do vypršení času, v běhu spuštěném zde nejvýše 9000 ms.
+
+Text pro setText je v dialogu skrytý a seznamy ani reporty jej neuvádějí, soubor scénáře ho však obsahuje jako prostý text. Zda aplikace tyto kroky podporuje, se zjistí při spuštění běhu; bez podpory běh selže a žádná klávesa ani kliknutí se náhradou nepošle. Zápis v JSON popisuje dokument [Scenarios](../scenarios.md#semantic-steps).
+
+<a id="semantic-inspector"></a>
+
+### 5.14 Semantic Inspector
+
+**Ctrl+K** ve Scenario Editoru ukáže prvky spuštěné aplikace a pro vybraný prvek vytvoří sémantický krok. Vyžaduje **Black-Box** scénář a target připravený touto verzí Workbench a sestavený s TSharpVision 2.0 nebo novější.
+
+1. **Start target** (Alt+T) otevře aplikaci ve vlastním okně. Tam ji ovládejte jako obvykle, například otevřete dialog. Inspector se jen dívá: nic nestiskne ani nenapíše a nepřipojuje se k běžícímu testu ani k nahrávání. Aplikace skončí spolu s Inspectorem. Na Linuxu a macOS se otevře v okně systémového terminálu, případně v SDL okně, pokud ho projekt používá.
+2. **Refresh** (Alt+R) načte prvky znovu. Prvek vyberte v **Elements** (Alt+L), nebo je zužte přes **Filter** (Alt+F). **Details** (Alt+D) ukazují jeho vlastnosti; samotná hodnota se nikdy nezobrazí.
+3. Inspector navrhne **Selector** a aplikace jej ověří. Pokračujte, když hlásí **found: exactly the selected element**. Při **ambiguous** jej upřesněte přes **Selector…** (Alt+S).
+4. **Add Action…** (Alt+A) nebo **Add Expectation…** (Alt+E) otevře krok s vyplněným cílem. Po **OK** se prvek vyhledá ještě jednou a krok se vloží za vybraný krok. Inspector i aplikace zůstanou otevřené, můžete tedy pokračovat dalším prvkem; každý další krok se vloží za předchozí přidaný.
+5. **Close** nebo Esc vás vrátí do editoru, kde je vybraný poslední přidaný krok. Přidané kroky ve scénáři zůstanou. V aplikaci se neprovedly a nejsou ještě uložené: scénář uložte.
+
+Prvek označený **blocked** je za otevřeným dialogem. **Incomplete** znamená, že některé prvky chybějí. Když prvek zmizel nebo se změnil, nic se nevloží: použijte **Refresh** a vyberte jej znovu. Pokud target nelze prohlížet, důvod i náprava jsou pod seznamy; například starší připravenou kopii je třeba připravit znovu.
 
 <a id="assertions"></a>
 

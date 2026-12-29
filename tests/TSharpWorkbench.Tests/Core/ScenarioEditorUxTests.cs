@@ -69,7 +69,7 @@ public sealed class ScenarioEditorUxTests
                     ushort[] expected = [WorkbenchScenarioEditorWindow.NewStep, WorkbenchScenarioEditorWindow.EditStep,
                         WorkbenchScenarioEditorWindow.DuplicateStep, WorkbenchScenarioEditorWindow.DeleteStep,
                         WorkbenchScenarioEditorWindow.MoveUp, WorkbenchScenarioEditorWindow.MoveDown,
-                        WorkbenchScenarioEditorWindow.EditMetadata, WorkbenchScenarioEditorWindow.ValidateDocument,
+                        WorkbenchScenarioEditorWindow.InspectTarget, WorkbenchScenarioEditorWindow.EditMetadata, WorkbenchScenarioEditorWindow.ValidateDocument,
                         WorkbenchScenarioEditorWindow.SaveDocument, WorkbenchScenarioEditorWindow.SaveDocumentAs,
                         WorkbenchDialog.OpenScenarioExternal, WorkbenchScenarioEditorWindow.CloseEditor];
                     Assert.Equal(expected.Order(), buttons.Where(b => b.Command != WorkbenchScenarioEditorWindow.RecordCommand).Select(b => b.Command).Order());
@@ -81,7 +81,10 @@ public sealed class ScenarioEditorUxTests
                         Assert.InRange(b.origin.x, 1, editor.size.x - b.size.x - 1);
                         Assert.InRange(b.origin.y, 2, editor.size.y - b.size.y - 1);
                         Assert.DoesNotContain(buttons, other => other != b && b.origin.y == other.origin.y && b.origin.x < other.origin.x + other.size.x && other.origin.x < b.origin.x + b.size.x);
-                        Assert.Equal(b.Command == WorkbenchDialog.OpenScenarioExternal ? 20 : 14, b.size.x);
+                        // One width in a row, but on the narrowest screen the document row has only room for the captions.
+                        int caption = b.Title.Length - 2;
+                        Assert.Equal(b.origin.y == editor.size.y - 3 && width == 120 ? caption + 4
+                            : b.Command == WorkbenchScenarioEditorWindow.InspectTarget ? 30 : b.Command == WorkbenchDialog.OpenScenarioExternal ? 20 : 14, b.size.x);
                     }
                     Assert.Equal(new[] { editor.size.y - 6, editor.size.y - 3 }, buttons.Select(b => b.origin.y).Distinct().Order());
                     int left = app.DeskTop!.origin.x + editor.origin.x, top = app.DeskTop.origin.y + editor.origin.y;
@@ -195,7 +198,7 @@ public sealed class ScenarioEditorUxTests
         finally { Delete(root); }
     }
 
-    private static int RecordCount() => WorkbenchScenarioEditorWindow.RecordRequested is null ? 12 : 13;
+    private static int RecordCount() => WorkbenchScenarioEditorWindow.RecordRequested is null ? 13 : 14;
     private static void Click(TView view, int x, int row, bool twice = false)
     {
         var down = new TEvent { What = Events.evMouseDown };

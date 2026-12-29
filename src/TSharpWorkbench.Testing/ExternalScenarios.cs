@@ -285,16 +285,22 @@ public static class ExternalScenarios
     /// <summary>Also the editor's check of such a step, so both accept the same.</summary>
     internal static ScenarioStep ParseSemantic(JsonElement s, string kind)
     {
+        var step = ReadSemantic(s, kind);
+        if (SemanticSteps.Problem(step) is { } problem) throw new ArgumentException(problem);
+        return new(kind, step.Describe(), Optional(s, "note")) { Semantic = step };
+    }
+
+    // The step as written; its values are not checked yet.
+    internal static SemanticStep ReadSemantic(JsonElement s, string kind)
+    {
         bool perform = kind == SemanticSteps.Perform;
         Fields(s, "step", ["kind", "note", "target", "outcome", .. perform ? new[] { "action", "text", "identity", "completion" } : ["value", "states", "modal", "timeoutMilliseconds"]]);
         // An empty text or value is meaningful: it clears a field, or expects an empty one.
         static string? Value(JsonElement e, string key) => e.TryGetProperty(key, out var v) ? v.GetString() ?? throw new ArgumentException("Null '" + key + "'.") : null;
-        var step = new SemanticStep(kind, s.TryGetProperty("target", out var target) ? Selector(target, "target") : null, Value(s, "action"), Value(s, "text"),
+        return new SemanticStep(kind, s.TryGetProperty("target", out var target) ? Selector(target, "target") : null, Value(s, "action"), Value(s, "text"),
             Value(s, "outcome") ?? (perform ? SemanticSteps.Success : SemanticSteps.Found), Value(s, "identity") ?? SemanticSteps.Exact,
             Value(s, "completion") ?? SemanticSteps.Settled, Value(s, "value"), s.TryGetProperty("states", out var states) ? Strings(states) : null,
             Value(s, "modal"), s.TryGetProperty("timeoutMilliseconds", out _) ? Number(s, "timeoutMilliseconds") : 0);
-        if (SemanticSteps.Problem(step) is { } problem) throw new ArgumentException(problem);
-        return new(kind, step.Describe(), Optional(s, "note")) { Semantic = step };
 
         static SemanticSelector Selector(JsonElement e, string at)
         {

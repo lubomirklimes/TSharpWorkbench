@@ -102,6 +102,14 @@ internal sealed partial class ProxySessionHost : IDisposable
                     if (over) break;
                     continue;
                 }
+                if (request.Operation == Protocol.Operations.SemanticTree)
+                {
+                    var answer = await LookAsync(request);
+                    using var write = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                    write.CancelAfter(operationMs);
+                    await Protocol.WriteAsync(pipe, answer, write.Token);
+                    continue;
+                }
                 var completion = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
                 await commands.Writer.WriteAsync(new(request, completion, deadline.Token), deadline.Token);
                 TEventQueue.WakeEventLoop();
@@ -161,6 +169,23 @@ internal sealed partial class ProxySessionHost : IDisposable
         // Application code failed in a handler or provider. Its message may hold application data: the type only.
         catch (Exception ex) when (ex is not OperationCanceledException)
         { return (Response(request, Protocol.States.Rejected, "Semantic step failed in the application: " + ex.GetType().Name), true); }
+    }
+
+    // Transport thread. Nothing is changed in the application, so no failure ends the session.
+    private async Task<Reply> LookAsync(Request request)
+    {
+        if (semantic is null || !started || completed || driver.Recorder.Active || request.Query is null)
+            return Response(request, Protocol.States.Rejected, "Unsupported operation or invalid state: the semantic tree needs a started scenario without a recording.");
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        limit.CancelAfter(InspectMs);
+        try { return Response(request, Protocol.States.Inspected) with { Tree = await semantic.LookAsync(request.Query, limit.Token).WaitAsync(limit.Token) }; }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        { return Response(request, Protocol.States.Rejected, Protocol.BusyPrefix + "The application is busy and did not answer in time."); }
+        catch (SemanticRequestException ex)
+        { return Response(request, Protocol.States.Rejected, "Unsupported operation or invalid state: " + ex.Message); }
+        // A provider of the application failed. Its message may hold application data: the type only.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { return Response(request, Protocol.States.Rejected, "Reading the application failed: " + ex.GetType().Name); }
     }
 
     /// <summary>RecordInspect UI-boundary bound. Never above the operation limit (the controller's per-operation

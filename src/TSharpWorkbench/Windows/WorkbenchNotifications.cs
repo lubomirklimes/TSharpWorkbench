@@ -51,6 +51,8 @@ internal sealed class WorkbenchStatusLine(TRect bounds, TStatusDef defs, Workben
     // 38 columns for a notice beside the keys. With F3 Info the Workspace keys up to
     // F10 Menu still show beside a notice at 120 columns; Space Mark and Ins Mark next are hidden first.
     private const int MinimumHint = 38;
+    // The keys that show beside a notice in any case: the three ways to add a step in the Scenario Editor need this much.
+    private const int MinimumKeys = 39;
     private string drawn = "";
     public override string Hint(ushort aHelpCtx) => drawn = notifications?.HintText() ?? "";
     internal void Refresh() { if ((notifications?.HintText() ?? "") != drawn) DrawView(); }
@@ -60,11 +62,12 @@ internal sealed class WorkbenchStatusLine(TRect bounds, TStatusDef defs, Workben
     {
         string hint = notifications?.HintText() ?? "";
         var all = Items;
+        int room = Math.Max(size.x - 4 - MinimumHint, MinimumKeys);
         static int Width(TStatusItem? t) { int n = 0; for (; t is not null; t = t.Next) if (t.Text is not null) n += t.Text.Replace("~", "").Length + 2; return n; }
-        if (hint.Length == 0 || all is null || Width(all) + 4 + MinimumHint <= size.x) { base.Draw(); return; }
+        if (hint.Length == 0 || all is null || Width(all) <= room) { base.Draw(); return; }
         var shown = new List<TStatusItem>();
         for (var t = all; t is not null; t = t.Next) if (t.Text is not null) shown.Add(t);
-        while (shown.Count > 1 && shown.Sum(t => t.Text!.Replace("~", "").Length + 2) + 4 + MinimumHint > size.x) shown.RemoveAt(shown.Count - 1);
+        while (shown.Count > 1 && shown.Sum(t => t.Text!.Replace("~", "").Length + 2) > room) shown.RemoveAt(shown.Count - 1);
         TStatusItem? chain = null;
         for (int i = shown.Count - 1; i >= 0; i--) chain = new TStatusItem(shown[i].Text, shown[i].KeyCode, shown[i].Command, chain);
         try { Items = chain; base.Draw(); }
@@ -73,14 +76,13 @@ internal sealed class WorkbenchStatusLine(TRect bounds, TStatusDef defs, Workben
 }
 
 // Messages (Alt+6): time, level and message of every session notice; details of the selected one below.
-internal sealed class WorkbenchMessagesWindow : TWindow
+internal sealed class WorkbenchMessagesWindow : RememberedWindow
 {
     internal const ushort Context = 0x7d94, CopyDetails = 0x7d95, ClearHistory = 0x7d96, CloseMessages = 0x7d97;
     private readonly WorkbenchNotifications notifications;
     private readonly MessageList list;
     private readonly TListBox details;
     private WorkbenchNotice? shown;
-    internal Action? Closed { get; set; }
     internal TListBox Entries => list;
     internal TListBox DetailLines => details;
 
@@ -127,7 +129,8 @@ internal sealed class WorkbenchMessagesWindow : TWindow
     private static TRect DefaultBounds(TDeskTop desktop, TRect? remembered)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(60, dw) && r.b.y - r.a.y >= Math.Min(10, dh)) return r;
+        if (Usable(desktop, remembered, 60, 10) is { } r) return r;
+        if (remembered is { } whole && whole.b.x - whole.a.x >= dw && whole.b.y - whole.a.y >= dh) remembered = null;
         int w = Math.Min(dw, Math.Max(60, remembered is { } bounds ? bounds.b.x - bounds.a.x : dw - 8));
         int h = Math.Min(dh, Math.Max(10, remembered is { } saved ? saved.b.y - saved.a.y : 18));
         int x = (dw - w) / 2, y = (dh - h) / 2;
@@ -156,8 +159,6 @@ internal sealed class WorkbenchMessagesWindow : TWindow
         details.NewList(lines);
     }
     public override void SizeLimits(ref TPoint min, ref TPoint max) { base.SizeLimits(ref min, ref max); min = new(Math.Min(60, max.x), Math.Min(10, max.y)); }
-    public override void ShutDown() { base.ShutDown(); Closed?.Invoke(); }
-
     public override void HandleEvent(ref TEvent ev)
     {
         if (ev.What == Events.evKeyDown && ev.keyDown.keyCode == Keys.kbEsc) { ClearEvent(ref ev); Close(); return; }

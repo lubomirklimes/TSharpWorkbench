@@ -1,6 +1,8 @@
 using TSharpVision;
+using TSharpWorkbench.Testing;
 using TSharpWorkbench.Tests.Infrastructure;
 using Xunit;
+using static TSharpWorkbench.Tests.Core.ProjectInformationUxTests;
 
 namespace TSharpWorkbench.Tests.Core;
 
@@ -109,6 +111,112 @@ public sealed class WindowGeometryFollowUpTests
         Assert.Equal(small, kept);
         Assert.True(small.a.x >= 0 && small.a.y >= 0 && small.b.x <= 120 && small.b.y <= 34);
         Assert.Equal(small, Round(160, 50, kept, true, out _));   // back on the large desktop: a valid place, not the old maximum
+    }
+
+    private static RememberedWindow Open(string kind, TDeskTop desktop, TRect? remembered)
+    {
+        var notifications = new WorkbenchNotifications();
+        return kind switch
+        {
+            "results" => new WorkbenchResultsDialog(desktop, new NoResults(), remembered),
+            "monitor" => new WorkbenchRunMonitor(desktop, () => false, () => { }, notifications, remembered),
+            "messages" => new WorkbenchMessagesWindow(desktop, notifications, remembered),
+            "comparison" => new WorkbenchComparisonWindow(desktop, new("s", "c", "80x25", "k", "", null, "run", "Unchanged", "", null, null, "", "", [], "", false), _ => { }, null, remembered),
+            "scenario-editor" => new WorkbenchScenarioEditorWindow(desktop, ScenarioDocument.New("a/b", "T", "d"), null, remembered),
+            _ => throw new ArgumentException(kind)
+        };
+    }
+
+    // The same policy for the other windows that remember their place.
+    [Theory]
+    [InlineData("results")] [InlineData("monitor")] [InlineData("messages")] [InlineData("comparison")] [InlineData("scenario-editor")]
+    public void EveryRememberedWindowKeepsItsNormalPlaceWhileMaximized(string kind)
+    {
+        var normal = new TRect(5, 3, 135, 37);
+        TRect Round(int width, int height, TRect? remembered, bool restore, bool resize, out TRect opened)
+        {
+            using var driver = new DriverScope((ushort)width, (ushort)height);
+            using var app = new TApplication();
+            var desktop = app.DeskTop!;
+            var window = Open(kind, desktop, remembered);
+            opened = window.GetBounds();
+            var closed = new List<TRect>(); window.Closed = closed.Add;
+            desktop.Insert(window); window.Zoom();
+            Assert.Equal(desktop.GetExtent(), window.GetBounds()); Assert.Equal(opened, window.NormalBounds);
+            if (resize)
+            {
+                // The desktop changes its size around the maximized window, which follows it.
+                app.ChangeBounds(new TRect(0, 0, width - 10, height - 5));
+                Assert.Equal(desktop.GetExtent(), window.GetBounds()); Assert.Equal(opened, window.NormalBounds);
+            }
+            if (restore) { window.Zoom(); Assert.Equal(opened, window.GetBounds()); }
+            // A new scenario is not saved yet; its question whether to save has no place here.
+            if (window is WorkbenchScenarioEditorWindow editor) editor.CloseApproved(); else window.Close();
+            window.ShutDown();
+            app.ShutDown();
+            return Assert.Single(closed);
+        }
+        TRect kept = normal;
+        foreach (var (restore, resize) in new[] { (false, false), (false, false), (true, false), (false, true), (false, false) })
+        { kept = Round(160, 50, kept, restore, resize, out var opened); Assert.Equal(normal, opened); Assert.Equal(normal, kept); }
+        // A desktop too small for it: a place that fits, and never the maximum.
+        kept = Round(120, 36, kept, false, false, out var small);
+        Assert.Equal(small, kept);
+        Assert.True(small.a.x >= 0 && small.a.y >= 0 && small.b.x <= 120 && small.b.y <= 34);
+        // The whole desktop, as earlier versions saved it, is not taken for a place.
+        Round(160, 50, new TRect(0, 0, 160, 48), false, false, out var fallback);
+        Round(160, 50, null, false, false, out var first);
+        Assert.Equal(first, fallback);
+    }
+
+    // Through the application: maximized, closed and opened again twice, with the settings file in between.
+    [Fact]
+    public async Task ScenarioEditorAndMessagesComeBackAtTheirNormalPlace()
+    {
+        string root = Temp();
+        try
+        {
+            string settings = Path.Combine(root, "settings.json"), path = Path.Combine(root, "one.scenario.json");
+            Directory.CreateDirectory(root); File.WriteAllText(path, ScenarioDocument.New("a/one", "One", "d").SerializeText());
+            var places = new Dictionary<string, TRect> { ["scenario-editor"] = new(3, 2, 130, 38), ["messages"] = new(6, 4, 120, 30) };
+            await Drive(160, 50, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                await Loaded(app, bridge, 1);
+                for (int round = 0; round < 3; round++)
+                {
+                    var editor = await Wait(bridge, () => app.Project!.OpenScenarioEditor(path));
+                    await bridge.Invoke(() =>
+                    {
+                        if (round == 0) editor.Locate(places["scenario-editor"]);
+                        Assert.Equal(places["scenario-editor"], editor.GetBounds());
+                        editor.Zoom(); editor.CloseApproved();
+                    });
+                    await bridge.Invoke(() => app.ShowMessages());
+                    var messages = await Wait(bridge, () => app.Messages);
+                    await bridge.Invoke(() =>
+                    {
+                        if (round == 0) messages.Locate(places["messages"]);
+                        Assert.Equal(places["messages"], messages.GetBounds());
+                        messages.Zoom(); messages.Close();
+                        foreach (var (name, place) in places) Assert.Equal(place, WorkbenchPreferences.Load(settings).Window(name));
+                    });
+                }
+            });
+        }
+        finally { Delete(root); }
+    }
+
+    private sealed class NoResults : IResultsHost
+    {
+        public ResultsView View() => new(new BatchResult("", []), ["Run       none", "", "", ""], false, "", _ => null, null);
+        public WorkbenchNotifications Notifications { get; } = new();
+        public ScenarioDescriptor? Descriptor(string id) => null;
+        public void Navigate(int direction) { }
+        public void OpenRun() { }
+        public void Rerun(BatchResult batch, ScenarioResult result) { }
+        public void Compare(BatchResult batch, ScenarioResult result, CheckpointResult? checkpoint) { }
+        public void ReviewCandidate(BatchResult batch, ScenarioResult result, CheckpointResult? checkpoint) { }
+        public void OpenPath(string path, bool folder) { }
     }
 
     [Fact]

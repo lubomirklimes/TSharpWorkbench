@@ -109,7 +109,7 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
     internal WorkbenchScenarioEditorWindow ShowEditor(ScenarioDocument document)
     {
         var window = new WorkbenchScenarioEditorWindow(desktop, document, this, WorkbenchPreferences.Load(preferences.StoragePath).Window("scenario-editor"));
-        window.Closed = () => RememberWindow("scenario-editor", window);
+        window.Closed = normal => RememberWindow("scenario-editor", normal);
         editors.Add(window);
         desktop.Insert(window);
         window.Select();
@@ -179,6 +179,11 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         string artifact = Native.ArtifactName(path);
         var prior = Native.Session.Scenarios.FirstOrDefault(s => s.ArtifactPath == artifact);
         return prior is not null && prior.Id != document.Id ? "Managed scenario IDs are stable. Keep the existing ID to preserve test assignments." : null;
+    }
+    // An editor stays open over a project Save: the archive no longer holds what is written from here on.
+    void IScenarioEditorHost.EditorSaving(ScenarioDocument document)
+    {
+        if (Native is not null && document.Path is { } path && projectDefaults.ScenarioFiles.Any(f => WorkbenchPreferences.SamePath(f, path))) Native.Session.EditArtifact(Native.ArtifactName(path));
     }
     void IScenarioEditorHost.EditorStatus(string message, bool warning) { if (warning) Error(message); else Status(message); }
 

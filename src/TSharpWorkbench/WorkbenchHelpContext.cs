@@ -21,19 +21,23 @@ internal enum HelpTopic : ushort
     Modes = 16,
     Troubleshooting = 17,
     About = 18,
+    Semantic = 19,
+    Inspector = 20,
 }
 
 internal static class WorkbenchHelpContext
 {
     internal const ushort CommandBase = 0x7200;
     internal static ushort Command(HelpTopic topic) => (ushort)(CommandBase + (ushort)topic);
-    internal static bool IsCommand(ushort command) => command > CommandBase && command <= CommandBase + (ushort)HelpTopic.About;
+    internal static bool IsCommand(ushort command) => command > CommandBase && command <= CommandBase + (ushort)HelpTopic.Inspector;
     // Resolve the deepest focused view first, then its functional owner. No caption matching.
     internal static HelpTopic Resolve(TView? view)
     {
         if (view is TGroup group && group.current is { } child) {
             var nested = Resolve(child); if (nested != HelpTopic.Index) return nested;
         }
+        if (view is SemanticInspectorDialog) return HelpTopic.Inspector;
+        if (view is WorkbenchSelectorDialog or WorkbenchScenarioStepDialog { Panel: SemanticStepPanel }) return HelpTopic.Semantic;
         if (view?.helpCtx == WorkbenchScenariosWindow.Context) return HelpTopic.Scenarios;
         if (view?.helpCtx == WorkbenchRecordingReview.Context) return HelpTopic.Recorder;
         if (view?.helpCtx == WorkbenchScenarioEditorWindow.Context || view is WorkbenchScenarioMetadataDialog or WorkbenchStepKindDialog || view is WorkbenchScenarioStepDialog { CheckpointNoteField: not null }) return HelpTopic.Editor;

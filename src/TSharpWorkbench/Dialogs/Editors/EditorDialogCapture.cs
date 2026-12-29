@@ -16,7 +16,7 @@ internal static class EditorDialogCapture
         var errors = new List<string>();
         foreach (string kind in ScenarioSchemaV1.StepKinds)
             Shot(app, Path.Combine(output, "step-" + kind + ".png"), () =>
-                (TDialog)Create(typeof(WorkbenchScenarioStepDialog), desktop, ScenarioDocumentStep.FromJson(Sample(kind)), false, null, false), ref count, errors);
+                (TDialog)Create(typeof(WorkbenchScenarioStepDialog), desktop, ScenarioDocumentStep.FromJson(Sample(kind)), SemanticSteps.Kinds.Contains(kind), null, false), ref count, errors);
         foreach (string kind in ScenarioSchemaV1.AssertionKinds)
             Shot(app, Path.Combine(output, "assertion-" + kind + ".png"), () =>
             {
@@ -49,6 +49,8 @@ internal static class EditorDialogCapture
         "text" => new() { ["kind"] = kind, ["text"] = "Hello" },
         "mouse" => new() { ["kind"] = kind, ["input"] = "click-left@10,5" },
         "resize" => new() { ["kind"] = kind, ["width"] = 100, ["height"] = 30 },
+        "perform" => new() { ["kind"] = kind, ["target"] = new JsonObject { ["name"] = "customer" }, ["action"] = "setText", ["text"] = "Ada" },
+        "expect" => new() { ["kind"] = kind, ["target"] = new JsonObject { ["role"] = "Button", ["text"] = "OK", ["within"] = new JsonObject { ["name"] = "details" } }, ["states"] = new JsonArray("enabled", "!focused") },
         "checkpoint" => new()
         {
             ["kind"] = kind, ["id"] = "main-menu", ["evidence"] = new JsonArray("view-tree"),

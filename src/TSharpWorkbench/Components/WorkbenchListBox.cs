@@ -71,6 +71,8 @@ internal sealed class WorkbenchReadOnlyField : TInputLine
     internal WorkbenchReadOnlyField(TRect bounds) : base(bounds, 1024)
     { options &= unchecked((ushort)~(Views.ofSelectable | Views.ofFirstClick)); eventMask = 0; }
     public override void HandleEvent(ref TEvent ev) { }
+    // A text that does not fit shows its beginning: nobody can move through this field.
+    public override void SetData(object rec) { base.SetData(rec); SelectAll(false); }
 }
 
 internal sealed class WorkbenchReadOnlyChecks : TCheckBoxes

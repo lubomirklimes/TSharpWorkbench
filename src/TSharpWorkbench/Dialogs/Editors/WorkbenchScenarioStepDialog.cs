@@ -31,8 +31,8 @@ internal sealed class WorkbenchScenarioStepDialog : EditorDialog
     internal string NoticeText => notice.Current;
     internal string PreviewText => (panel as MouseStepPanel)?.PreviewText ?? "";
 
-    private WorkbenchScenarioStepDialog(TDeskTop desktop, ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, bool isNew)
-        : this(desktop, step, StepPanel.Create(step, proxy, fixture, desktop.size.x - 2 - 2 * PanelX), isNew) { }
+    private WorkbenchScenarioStepDialog(TDeskTop desktop, ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, bool isNew, SemanticTreeNode? element)
+        : this(desktop, step, StepPanel.Create(step, proxy, fixture, desktop.size.x - 2 - 2 * PanelX, element), isNew) { }
 
     private WorkbenchScenarioStepDialog(TDeskTop desktop, ScenarioDocumentStep step, StepPanel panel, bool isNew)
         : base(Math.Min(desktop.size.x - 2, panel.size.x + 2 * PanelX), Math.Min(HeightFor(panel, Unknown(step)), desktop.size.y),
@@ -107,6 +107,13 @@ internal sealed class WorkbenchScenarioStepDialog : EditorDialog
         return base.Valid(command);
     }
 
+    private JsonObject? Draft()
+    {
+        if (panel.Draft() is not { } o) return null;
+        SetText(o, "note", noteLine!.Data);
+        return o;
+    }
+
     private static string MemoText(TMemo memo)
     {
         var data = new TMemoData(memo.bufLen);
@@ -114,16 +121,23 @@ internal sealed class WorkbenchScenarioStepDialog : EditorDialog
         return new string(data.buffer, 0, (int)data.length);
     }
 
-    /// <summary>Edits <paramref name="step"/>; returns the changed step or null (cancelled). "Change kind" keeps only the note.</summary>
-    internal static ScenarioDocumentStep? Edit(TDeskTop desktop, ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, bool isNew)
+    /// <summary>Edits <paramref name="step"/>; returns the changed step or null (cancelled). "Change kind" keeps the note, and between semantic kinds all that both have.</summary>
+    /// <param name="element">The live element a new semantic step is made for.</param>
+    internal static ScenarioDocumentStep? Edit(TDeskTop desktop, ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, bool isNew, SemanticTreeNode? element = null)
     {
         while (true)
         {
-            using var dialog = new WorkbenchScenarioStepDialog(desktop, step, proxy, fixture, isNew);
+            using var dialog = new WorkbenchScenarioStepDialog(desktop, step, proxy, fixture, isNew, element);
             ushort result = desktop.ExecView(dialog);
             if (result == Views.cmOK) return dialog.Result;
             if (result != Views.cmYes) return null;
+            var draft = dialog.Draft();
             string? kind = WorkbenchStepKindDialog.Choose(desktop, proxy, step.Kind);
+            if (draft is not null)
+            {
+                if (kind is null || kind == step.Kind) { step = ScenarioDocumentStep.FromJson(draft); continue; }
+                if (SemanticSteps.Kinds.Contains(kind)) { step = ScenarioDocumentStep.FromJson(SemanticStepPanel.Convert(draft, kind)); continue; }
+            }
             if (kind is null || kind == step.Kind) continue;
             var fresh = new JsonObject { ["kind"] = kind };
             if (step.Note is { Length: > 0 } n) fresh["note"] = n;

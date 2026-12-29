@@ -30,7 +30,10 @@ internal abstract class StepPanel : FieldGroup
     /// <summary>Refreshes derived state (enabled controls, previews) after an event.</summary>
     internal virtual void Refresh() { }
 
-    internal static StepPanel Create(ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, int maxWidth) => step.Kind switch
+    /// <summary>The step as far as it is filled in, to go on with after "Change kind"; null starts the new kind empty.</summary>
+    internal virtual JsonObject? Draft() => null;
+
+    internal static StepPanel Create(ScenarioDocumentStep step, bool proxy, ScenarioDescriptor? fixture, int maxWidth, SemanticTreeNode? element = null) => step.Kind switch
     {
         "key" or "keyDown" or "keyUp" => new KeyStepPanel(step),
         "text" => new TextStepPanel(step),
@@ -40,6 +43,8 @@ internal abstract class StepPanel : FieldGroup
         "action" => new ActionStepPanel(step, fixture),
         "release" => new ReleaseStepPanel(step),
         "checkpoint" => new CheckpointStepPanel(step, fixture),
+        SemanticSteps.Perform => new PerformStepPanel(step, proxy, element),
+        SemanticSteps.Expect => new ExpectStepPanel(step, proxy),
         _ => new OtherStepPanel(step)
     };
 
