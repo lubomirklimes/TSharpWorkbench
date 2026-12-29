@@ -141,29 +141,44 @@ internal static class TargetDiagnostics
             static string Time(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture)
                 : Directory.Exists(path) ? "d" + Directory.GetLastWriteTimeUtc(path).Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture) : "-";
             string folder = System.IO.Path.GetDirectoryName(full) ?? "";
-            return string.Join("|", new[] { full, System.IO.Path.ChangeExtension(full, ".dll"), folder, System.IO.Path.Combine(folder, ProxyFile),
+            return string.Join("|", new[] { full, ManagedAssemblyPath(full), folder, System.IO.Path.Combine(folder, ProxyFile),
                 System.IO.Path.Combine(folder, TestingFile), System.IO.Path.Combine(folder, "TSharpVision.dll") }.Select(Time));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return "unreadable"; }
+    }
+
+    // The managed assembly an apphost runs: Foo.exe runs Foo.dll on Windows, while a Linux/macOS apphost has no extension,
+    // so a dotted name such as Contoso.App runs Contoso.App.dll (Path.ChangeExtension would give Contoso.dll).
+    internal static string ManagedAssemblyPath(string executable)
+    {
+        string extension = System.IO.Path.GetExtension(executable);
+        return extension.Equals(".exe", StringComparison.OrdinalIgnoreCase) || extension.Equals(".dll", StringComparison.OrdinalIgnoreCase)
+            ? System.IO.Path.ChangeExtension(executable, ".dll") : executable + ".dll";
     }
 
     private static TargetInspection InspectNow(string full, string stamp)
     {
         if (full.Length == 0) return new() { Target = "", Stamp = stamp };
         if (!File.Exists(full)) return new() { Target = full, Stamp = stamp };
-        string? access = null; bool portable = false; AssemblyFacts? exe = null;
+        string? access = null; bool portable = false, nativeUnix = false; AssemblyFacts? exe = null;
         try
         {
             using var stream = new FileStream(full, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            using var pe = new PEReader(stream);
-            portable = pe.PEHeaders.PEHeader is not null;
+            // On Linux and macOS the apphost of a framework-dependent application is a native ELF or Mach-O image, not a PE file.
+            nativeUnix = global::Preparation.UnixImage(stream) is not null;
+            if (!nativeUnix)
+            {
+                stream.Position = 0;
+                using var pe = new PEReader(stream);
+                portable = pe.PEHeaders.PEHeader is not null;
+            }
         }
         catch (BadImageFormatException) { portable = false; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { access = ex.Message; }
         if (access is not null) return new() { Target = full, Exists = true, AccessProblem = access, Stamp = stamp };
         if (portable) exe = ReadAssembly(full);
         string folder = System.IO.Path.GetDirectoryName(full)!;
-        string managedPath = System.IO.Path.ChangeExtension(full, ".dll");
+        string managedPath = ManagedAssemblyPath(full);
         // A framework-dependent .NET executable is an apphost (native) that runs <name>.dll; an IL executable is managed itself.
         AssemblyFacts? main = exe is { Readable: true } ? exe : !string.Equals(managedPath, full, StringComparison.OrdinalIgnoreCase) && File.Exists(managedPath) ? ReadAssembly(managedPath) : null;
         bool appHost = main is not null && !ReferenceEquals(main, exe);
@@ -189,7 +204,7 @@ internal static class TargetDiagnostics
         foreach (string name in SdlNative.Concat(GpuNative).Concat(GpuNativeOptional)) native[name] = FindNative(folder, name);
         return new()
         {
-            Target = full, Exists = true, Portable = portable, Main = main, AppHost = appHost, RuntimeConfigMissing = runtimeConfigMissing,
+            Target = full, Exists = true, Portable = portable || nativeUnix, Main = main, AppHost = appHost, RuntimeConfigMissing = runtimeConfigMissing,
             Framework = framework, Proxy = proxy, Testing = testing, Drivers = drivers, Assemblies = assemblies, Native = native,
             HostsDiagnostics = main is null ? null : ScenarioFiles.HostsDiagnostics(full), Stamp = stamp,
             FrameworkPackageVersion = main is null ? null : PackageVersion(System.IO.Path.ChangeExtension(main.Path, ".deps.json"), "TSharpVision")
@@ -356,7 +371,7 @@ internal static class TargetDiagnostics
             "The file was moved, renamed or deleted, or the path is wrong.", "Correct the executable in Project Properties (Alt+O), or rebuild the target.", i.Target, true);
         else if (i.AccessProblem is { } access) Add("EXE003", DiagnosticSeverity.Error, "Executable", "Target unreadable", $"The target executable cannot be read: {exeName}.",
             access, "Check the file's permissions, or whether another program holds it.", i.Target, true);
-        else if (!i.Portable) Add("EXE004", DiagnosticSeverity.Error, "Executable", "Not an executable", $"{exeName} is not a Windows or .NET executable.",
+        else if (!i.Portable) Add("EXE004", DiagnosticSeverity.Error, "Executable", "Not an executable", $"{exeName} is not an executable (Windows PE, Linux ELF or macOS Mach-O).",
             "The file has no executable image header.", "Select the application's executable (.exe) in Project Properties (Alt+O).", i.Target, true);
         else if (i.Main is null) Add("EXE005", DiagnosticSeverity.Warning, "Executable", "Not inspectable", $"{exeName} has no .NET application assembly beside it.",
             "Static inspection needs a framework-dependent .NET application (<name>.exe with <name>.dll). This may be a native program or a single-file bundle; "

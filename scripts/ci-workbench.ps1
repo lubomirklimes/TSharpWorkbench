@@ -93,7 +93,7 @@ switch ($Phase) {
     Build { foreach ($project in $testProject, $proxyTestProject, $semanticProject) { Invoke-Checked dotnet (@('build', $project, '-c', 'Release', '--no-restore') + $common) } }
     Test {
         $env:TSWB_PROXY_PAYLOAD = Join-Path $build 'bin/TSharpWorkbench/release/proxy-payload'
-        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests' 'headless'
+        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests|FullyQualifiedName~UnixAppHostTests' 'headless'
         Test-Selection 'FullyQualifiedName~PublishTests.BuildPayloadManifestListsEveryFileWithItsHashAndNuGetOrgProvenance|FullyQualifiedName~PublishTests.LeanPublishedLayoutLoadsForItsRidAndOffersNoNativeAssetsForOthers|FullyQualifiedName~PublishTests.PayloadWithoutManifestIsRefused|FullyQualifiedName~PublishTests.IncompletePayloadIsRefusedNamingTheMissingFile|FullyQualifiedName~PublishTests.TamperedPayloadIsRefusedNamingTheModifiedFile|FullyQualifiedName~PublishTests.ManifestThatOmitsAStagedFileIsRefused' 'payload-integrity'
     }
     Semantic {
@@ -110,7 +110,13 @@ switch ($Phase) {
             $prepareOutput = @(& $cli prepare $target --root (Join-Path $root 'prepared') --execute 2>&1)
             $prepareExit = $LASTEXITCODE
             $prepareOutput | Set-Content (Join-Path $root 'prepare.log')
-            if ($prepareExit -ne 0) { throw 'SemanticTarget preparation failed; see semantic/prepare.log.' }
+            if ($prepareExit -ne 0) {
+                # The reason in the step log, bounded: the refusal lines (prefixed '!') and the last lines; the whole log is an artifact.
+                $reasons = @($prepareOutput | ForEach-Object { "$_" } | Where-Object { $_ -match '^\s*!' } | Select-Object -First 10)
+                $excerpt = @($reasons + @($prepareOutput | ForEach-Object { "$_" } | Select-Object -Last 5)) | Select-Object -Unique | ForEach-Object { if ($_.Length -gt 300) { $_.Substring(0, 300) + '...' } else { $_ } }
+                Write-Host "SemanticTarget preparation exited ${prepareExit}:"; $excerpt | ForEach-Object { Write-Host "  $_" }
+                throw "SemanticTarget preparation failed (exit $prepareExit): $(@($reasons | Select-Object -First 1) -join '') See semantic/prepare.log."
+            }
             $preparedLine = @($prepareOutput | Where-Object { "$_" -match '^Prepared executable: ' })
             if ($preparedLine.Count -ne 1) { throw 'Preparation did not report exactly one prepared SemanticTarget.' }
             $prepared = "$($preparedLine[0])".Substring('Prepared executable: '.Length)

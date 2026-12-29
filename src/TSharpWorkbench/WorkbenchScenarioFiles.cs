@@ -262,7 +262,7 @@ internal static class ScenarioFiles
         try
         {
             string folder = System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(executable))!;
-            string? main = new[] { executable, System.IO.Path.ChangeExtension(executable, ".dll") }.Distinct(StringComparer.OrdinalIgnoreCase)
+            string? main = new[] { executable, TargetDiagnostics.ManagedAssemblyPath(executable) }.Distinct(StringComparer.OrdinalIgnoreCase)
                 .FirstOrDefault(p => File.Exists(p) && References(p) is not null);
             if (main is null) return null;
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);

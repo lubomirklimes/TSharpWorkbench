@@ -604,12 +604,14 @@ internal static class Preparation
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { return (null, "runtimeconfig.json cannot be read: " + ex.Message); }
     }
 
-    // The machine type of a Windows apphost or managed image (x64/arm64/x86), or null.
+    // The machine type of a Windows apphost or managed image, or of a Linux (ELF) or macOS (Mach-O) apphost (x64/arm64/x86), or null.
     internal static Architecture? ImageArchitecture(string path)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (UnixImage(stream) is { } unix) return unix.Architecture;
+            stream.Position = 0;
             using var pe = new PEReader(stream);
             return pe.PEHeaders.CoffHeader.Machine switch
             {
@@ -617,6 +619,32 @@ internal static class Preparation
             };
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BadImageFormatException or InvalidOperationException) { return null; }
+    }
+
+    // A native executable image of Linux (ELF) or macOS (thin 64-bit Mach-O), as the .NET apphost of a framework-dependent application is
+    // there; null for anything else (including PE files, which PEReader reads). Only the header is read; nothing is started.
+    internal static (string Format, Architecture? Architecture)? UnixImage(Stream stream)
+    {
+        Span<byte> h = stackalloc byte[20];
+        stream.Position = 0;
+        if (stream.ReadAtLeast(h, h.Length, throwOnEndOfStream: false) < h.Length) return null;
+        // ELF: 7F 'E' 'L' 'F', class 2 (64-bit), data 1 (little endian), e_type 2 (EXEC) or 3 (DYN, a PIE apphost), e_machine at 18.
+        if (h[0] == 0x7F && h[1] == (byte)'E' && h[2] == (byte)'L' && h[3] == (byte)'F')
+        {
+            if (h[4] != 2 || h[5] != 1) return null;
+            ushort type = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(h[16..]);
+            if (type is not (2 or 3)) return null;
+            return ("ELF", System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(h[18..]) switch
+            { 0x3E => Architecture.X64, 0xB7 => Architecture.Arm64, _ => null });
+        }
+        // Mach-O 64-bit, little endian (CF FA ED FE), filetype MH_EXECUTE (2) at offset 12; cputype at 4.
+        if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(h) == 0xFEEDFACF)
+        {
+            if (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(h[12..]) != 2) return null;
+            return ("Mach-O", System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(h[4..]) switch
+            { 0x01000007 => Architecture.X64, 0x0100000C => Architecture.Arm64, _ => null });
+        }
+        return null;
     }
 
     // Locations where an in-place installation is refused: system and program folders (no elevation is ever attempted)
@@ -828,7 +856,7 @@ internal sealed class TargetPreparationService
     {
         string name = Path.GetFileName(i.Target);
         if (i.AccessProblem is { } access) return $"{name} cannot be read: {access}";
-        if (!i.Portable) return $"{name} is not a Windows or .NET executable; only .NET TSharpVision applications can be prepared.";
+        if (!i.Portable) return $"{name} is not an executable (Windows PE, Linux ELF or macOS Mach-O); only .NET TSharpVision applications can be prepared.";
         if (i.Main is null) return $"{name} has no .NET application assembly beside it. Native programs and single-file bundles cannot load the Workbench Proxy; use a multi-file .NET build of the application.";
         if (!i.Main.Readable) return $"The application assembly cannot be inspected: {i.Main.Problem}";
         var config = Preparation.RuntimeConfig(Path.ChangeExtension(i.Main.Path, ".runtimeconfig.json"));

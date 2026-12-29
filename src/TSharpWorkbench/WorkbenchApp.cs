@@ -1037,7 +1037,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         try
         {
             string Hash(string file) { using var stream = File.OpenRead(file); return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(stream)); }
-            string managed = Path.ChangeExtension(path, ".dll");
+            string managed = TargetDiagnostics.ManagedAssemblyPath(path);
             return Hash(path) + (managed != path && File.Exists(managed) ? ":" + Hash(managed) : "");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
