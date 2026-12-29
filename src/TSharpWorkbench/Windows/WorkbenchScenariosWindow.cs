@@ -12,7 +12,7 @@ internal sealed class WorkbenchScenariosWindow : TWindow
     internal TComboBox GroupFilter => groupFilter;
     private static string GroupOf(AttachedScenario item) => item.Info.Compiled?.Group ?? item.Info.Document?.Scenario.Group ?? "Ungrouped";
     private readonly Line summary, columns;
-    internal Action? Closed { get; set; }
+    internal Action<TRect>? Closed { get; set; }
     internal AttachedScenario? Selected => list.Selected;
     internal AttachedScenario[] Items => list.Items;
     internal TListBox Entries => list;
@@ -90,18 +90,36 @@ internal sealed class WorkbenchScenariosWindow : TWindow
         list.Select();
     }
 
-    // Remembered geometry (user settings) when it still fits the desktop; otherwise centered with a margin, large
+    // Remembered geometry (user settings) when it still fits the desktop and is not the whole of it (that is the maximized
+    // window, not a place to restore to); otherwise centered with a margin, large
     // enough for the button row at the minimum 120x36 grid (desktop 120x34).
     internal static TRect DefaultBounds(TDeskTop desktop, TRect? remembered = null)
     {
         int dw = desktop.size.x, dh = desktop.size.y;
-        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && r.b.x - r.a.x >= Math.Min(114, dw) && r.b.y - r.a.y >= Math.Min(22, dh)) return r;
+        if (remembered is { } r && r.a.x >= 0 && r.a.y >= 0 && r.b.x <= dw && r.b.y <= dh && !(r.b.x - r.a.x == dw && r.b.y - r.a.y == dh) && r.b.x - r.a.x >= Math.Min(114, dw) && r.b.y - r.a.y >= Math.Min(22, dh)) return r;
         int w = Math.Min(dw, Math.Max(114, dw - 8)), h = Math.Min(dh, Math.Max(24, dh - 4));
         int x = (dw - w) / 2, y = (dh - h) / 2;
         return new(x, y, x + w, y + h);
     }
     public override void SizeLimits(ref TPoint min, ref TPoint max) { base.SizeLimits(ref min, ref max); min = new(Math.Min(114, max.x), Math.Min(22, max.y)); }
-    public override void ShutDown() { base.ShutDown(); Closed?.Invoke(); }
+    // Where the window stands when it is not maximized: what is remembered. Read before the window leaves the desktop.
+    internal TRect NormalBounds
+    {
+        get
+        {
+            TPoint min = default, max = default;
+            SizeLimits(ref min, ref max);
+            return size.x == max.x && size.y == max.y ? zoomRect : GetBounds();
+        }
+    }
+    private bool closed;
+    public override void ShutDown()
+    {
+        if (closed) return;
+        closed = true;
+        TRect normal = NormalBounds;
+        base.ShutDown(); Closed?.Invoke(normal);
+    }
 
     public override void ChangeBounds(TRect bounds)
     {
@@ -169,7 +187,7 @@ internal sealed class ScenarioText(TRect bounds) : TStaticText(bounds, "")
     internal void Set(string text) { if (Text == text) return; Text = text; DrawView(); }
 }
 
-// Scenarios > Add Folder: shows what the chosen folder contains before anything changes. Only documents that declare
+// Scenario Manager > Add folder: shows what the chosen folder contains before anything changes. Only documents that declare
 // the scenario schema are candidates; other JSON is listed as ignored. Cancel (or Esc) changes nothing.
 internal sealed class WorkbenchAddFolderDialog : TDialog
 {
@@ -261,7 +279,7 @@ internal sealed class WorkbenchAddFolderDialog : TDialog
     }
 }
 
-// Scenarios > New Scenario: the minimal schema-v1 document of one kind. Fixture-bound documents can name only fixtures
+// Scenario Manager > New: the minimal schema-v1 document of one kind. Fixture-bound documents can name only fixtures
 // the current target advertises (known after Refresh Catalog), so no fixture, action or expectation name is invented.
 internal sealed class WorkbenchNewScenarioDialog : TDialog
 {

@@ -1,77 +1,80 @@
 # TSharpWorkbench
 
-## Workspace and shell
+## Projects, windows and menus
 
-Plain `tui` opens the **Start Page**: the product name, its purpose and the Workbench version (centred, with an empty
-row before Recent projects; the window grows with the list instead of shortening it), up to eight recent
-projects (newest first), Open project... and New project.... The status line names Enter (opens the highlighted project)
-and Esc (leaves an empty desktop whose status line offers Ctrl+N / Ctrl+O). Help > About names the author, copyright and
-license.
-`tui --project <file>` opens a project and `tui --target <exe>` creates an untitled project, as before.
+Plain `tui` opens the **Start Page** with up to eight recent projects, Open project... and New project.... Enter opens the
+highlighted project; Esc leaves an empty desktop with Ctrl+N and Ctrl+O. `tui --project <file>` opens a project.
 
-Menus: Project, Tests, Runs, Baselines, Settings, Window, Help. Keys: F1 Keyboard reference, F2 Refresh scenarios,
-F3 Project Information, F4 Project Properties, F5 Run..., F6 Results, F10 menu, Alt+X exit, Ctrl+N/O/S project New/Open/Save, Alt+F3 close and Ctrl+F5 size/move the current
-window. Fixed window numbers: Alt+1 Workspace, Alt+2 Scenarios, Alt+3 Run Configuration (the Run Monitor while a run
-is active; Alt+3 never starts a run), Alt+4 Results, Alt+5 Comparison, Alt+6 Messages; Window lists them with the same
-shortcuts. The menu bar letters are unique: Alt+P Project, Alt+T Tests, Alt+R Runs, Alt+B Baselines, Alt+G Settings,
-Alt+W Window, Alt+H Help; no modeless window uses these letters as mnemonics.
-F3 and F4 need an open project (otherwise the no-project message); inside a dialog they do nothing. The Workspace status
-line lists F1 Help, F2 Refresh, F3 Info, F4 Properties, F5 Run, F6 Results, F10 Menu, Space Mark and Ins Mark next; beside a
-notice the trailing keys are hidden first.
+A project is a native `.tsw` archive: scenarios, tests, environments, results and baselines in one file. New... (Ctrl+N) asks
+for the name of the new archive, Save (Ctrl+S) commits the working changes to it and Save As... continues in another file.
 
-The Project menu is grouped: New / Open / Save / Save as / Close | Information... (F3), Properties... (F4) | Target
-diagnostics..., Prepare a copy..., Fix original target... | Exit. Verify target lives in Target Diagnostics (and in Fix
-original target, where it decides whether a fix beside another framework build is kept); Project Properties shows the
-compact diagnostics with Fix issues... and Details....
+Two sessions work without an archive:
 
-The **Workspace** (window 1) shows the Groups pane, the Scenarios list (mark, scenario, ID, supported grids, last
-result, note), a tool row with Search (Alt+E) above an empty row and the column headers, and the Details pane with the complete scenario definition, with one caption
-row below. It has no buttons: Run... is F5 (Alt+U), Results F6 (Alt+L) and Properties... F4 (Alt+O), also in the menus.
-Space or Enter marks, Ins marks and moves down; marks survive search and group filters. Target screen sizes are chosen
-in Run Configuration. Test > Scenario details (Alt+D) moves focus to the Details pane.
+- `tui --target <exe>` starts an untitled session. Save asks for a `.tsw` name and suggests
+  `<Documents>/TSharpWorkbench/<target>/<target>.tsw`. The new project owns copies of the attached scenarios; the original
+  files stay as they are, and the suggested automatic runs folder moves next to the project.
+- `tui --project <file>.twproj` opens a command-line configuration. The TUI reads it and never writes it; create a `.tsw`
+  project to keep changes.
 
-**Project > Properties...** (Project Information) is a read-only summary of the open project: display name, project file, target executable
-and its diagnostic state, scenarios and attached files, marks, last run, run setup and runs folder. It updates while it
-is open; F3 opens it as well. It has only Close (Properties is F4, Target Diagnostics is in the Settings menu). When the target is not ready, the message line says so once,
-with the exact first problem (for example Framework incompatible) and these routes.
+Menus and the commands they hold:
 
-**Project Properties** (F4 or Alt+O) edits the project name, executable, runs folder, baseline store and the allowed
-capabilities (Network, Child processes, Devices; elevation is never allowed). Arguments, environment and scenario
-files are shown read-only (scenario files are managed in the Scenarios menu). Changing the executable states before OK
-that the scenarios reload and marks are cleared.
+| Menu | Commands |
+| --- | --- |
+| Project | New..., Open..., Save, Save As..., Close, Properties... (F3), Exit (Alt+X) |
+| Tests | Test Explorer..., Scenario Manager... |
+| Runs | Run Explorer..., New Run... (F5), Cancel Run, Launch Application (Ctrl+F9), Stop Application (Ctrl+F2), Results... (F6), History..., Open Output Folder |
+| Baselines | Baseline Explorer..., Review Candidates..., Compare... |
+| Settings | Project... (F4), Environments..., Target Diagnostics..., Prepare Target Copy..., Fix Original Target... |
+| Window | Test Explorer, Scenario Manager (Alt+2), Run Explorer (Alt+3), Results (Alt+4), Baseline Explorer (Alt+5), Messages (Alt+6), Next, Previous, Size/Move (Ctrl+F5), Zoom, Close (Alt+F3) |
+| Help | help topics, About |
 
-## Scenarios menu and window
+F1 opens help for the current window, F2 refreshes the scenarios, F10 opens the menu bar and Alt+1 the project overview.
+F3 and F4 need an open project.
 
-External JSON scenario documents are attached to the project without editing the `.twproj`: New project → executable →
-Save → **Scenarios > Add files... / Add folder...** → mark scenarios → Run (F5) → Results.
+**Project > Properties... (F3)** is a read-only summary: project file, target and its diagnostic state, scenarios, tests and
+recent runs. **Settings > Project... (F4)** opens **Project Properties**, which edits the name, executable, arguments, process
+environment, runs folder, baseline store and the allowed capabilities (elevation is never allowed). Changing the executable
+states before OK that the scenarios reload and marks are cleared.
 
-- **Add files...** opens the file dialog on `*.json`; each **Add** validates and attaches one document and the dialog
-  opens again in the same folder (the framework dialog selects one file at a time); **Done** ends. Missing files,
-  malformed JSON, other JSON (manifests, `run.json`), unsupported schema versions, invalid documents, duplicate paths
-  or IDs and a second scenario kind are refused with the file and the cause; the project stays unchanged.
-- **Add folder...** shows what a folder contains before anything changes: valid documents to attach, already attached,
-  rejected (with the cause) and ignored JSON. Subfolders are not included unless *Include subfolders* is ticked.
-- **Manage scenarios...** (Alt+2) opens the modeless **Scenarios** window: status, scenario ID, type and file of every
-  attached document, details and the problem of the selected one, and New, Add files, Add folder, Remove, Open in
-  editor, Validate, Refresh. Ins adds files, Del removes, F2 refreshes, Esc closes.
-- The menu reads New scenario... / Edit scenario... / Remove scenario... | Add files... / Add folder... | Manage
-  scenarios... (Alt+2) / Validate scenarios | Refresh catalog (F2). Edit and Remove act on the selected attached file
-  (Scenarios window, or an external scenario focused in the Workspace) and say what to select otherwise.
-- **Remove scenario...** detaches the reference only; the JSON file is never deleted (the confirmation says so). Marks of removed scenarios are
+**Test Explorer** lists the tests by title, in natural order (`Step 2` before `Step 10`, upper and lower case alike). Tests
+of the same title follow by scenario group, mode, scenario ID and test ID. Test IDs identify tests in the project; they do not
+decide the order. Marks and the focused test follow the test when it is renamed or the list is filtered.
+
+### Workspace window of sessions without an archive
+
+`--target` and `.twproj` sessions show the **Workspace**: Groups, Search (Alt+E), the Scenarios list and the Details pane
+(Alt+D). Space or Enter marks a scenario, Ins marks and moves down; marks survive search and group filters. Alt+U, Alt+L and
+Alt+O work there as well as F5, F6 and F4. Esc does nothing. Alt+3 opens Run Configuration, or the Run Monitor while a
+run is active. The group tree is built from the scenario ID prefixes and counts include the subtree.
+
+## Scenario Manager
+
+**Tests > Scenario Manager... (Alt+2)** lists the scenarios of the project: status, ID, type and file, with details and the
+problem of the selected one. A native project keeps its own copies of the JSON documents. Discovered compiled scenarios are
+listed read-only.
+
+- **Add files...** validates and adds one document at a time; **Done** ends. Missing files, malformed or other JSON,
+  unsupported schema versions, invalid documents, duplicate paths or IDs and a second scenario kind are refused with the file
+  and the cause; the project stays unchanged.
+- **Add folder...** shows first what a folder contains: valid documents, already attached, rejected (with the cause) and
+  ignored JSON. Subfolders need *Include subfolders*.
+- **New...** writes a minimal valid schema-v1 document: Black-Box Mode (one checkpoint of the application's first screen)
+  or White-Box Mode (a fixture the current target advertises, known after F2).
+- **Edit...** opens the structured editor. Its **External editor** button starts `TSHARPWORKBENCH_EDITOR` when set, otherwise
+  Notepad (Windows), `open -t` (macOS) or `xdg-open`; the file is passed as one argument without a shell.
+- **Remove** detaches the document after a confirmation and never deletes a source file. Marks of removed scenarios are
   dropped with a notice, never remapped.
-- **Edit scenario...** opens the internal structured editor; its **External editor** button starts `TSHARPWORKBENCH_EDITOR` (an editor executable) when set, otherwise Notepad (Windows),
-  `open -t` (macOS) or `xdg-open`; the file is passed as one argument without a shell. Refresh (F2) reloads it.
-- **New scenario...** writes a minimal valid schema-v1 document: *Proxy logical* (one checkpoint of the application's
-  first screen) or *fixture-bound* (a fixture the current target advertises, known after a refresh, with its first
-  advertised checkpoint expectation). It is validated before it is written, then attached.
-- **Validate scenarios** checks existence, JSON, schema/version, document rules, duplicate IDs, the project's single
-  scenario kind and, for fixture-bound documents, the binding against the target's fixtures (discovered in the
-  background when needed; no scenario runs). **Refresh catalog** (F2) reloads every document and rebinds.
+- **Link Test** creates a test for the selected scenario.
+- **Validate** checks existence, JSON, schema and version, document rules, duplicate IDs, the single scenario kind of the
+  project and the binding of White-Box documents. No scenario runs.
+
+Ins adds files, Del removes, F2 reloads every document and rebinds, Esc closes. The window remembers its normal position and
+size, also when it is closed while maximized.
 
 Loading is per file: a missing or invalid document is left out of the catalog and reported (Scenarios window, Messages)
 instead of hiding the other scenarios. A Proxy project never launches the target for discovery; an ordinary application
 without the TSharpWorkbench diagnostic host and without attached documents is not launched either, and the Workspace
-says *No external scenarios are attached. Use Scenarios > Add Files or Add Folder.* The CLI keeps strict loading.
+says that no external scenarios are attached. The CLI keeps strict loading.
 
 Every message goes to one notification channel: the status line shows the latest notice in every window, the
 **Messages** window (Alt+6) keeps the session history with technical details (Copy details, Clear), and blocking
@@ -80,26 +83,13 @@ user settings; only properties, marked scenarios and saved run defaults mark a p
 Project Changes** dialog lists the changed groups and has Cancel as its default: Enter, Esc and the close icon cancel,
 Save and Discard need an explicit choice. Open project and Save as start in the current project's folder.
 
-## Project workspace
-
-The primary workspace is a modeless `TWindow` in the desktop. Closing a project keeps the application open;
-Esc in the workspace does nothing; it never cancels a run. Use Project > Exit / Alt+X to quit. Window
-frame controls provide move/resize/zoom/restore; Window > Workspace and Next/Previous Window restore focus.
-
-Project > New project, Open project, Save, Save as and Close project manage one `.twproj` JSON project, with the
-Unsaved Project Changes confirmation. Configuration save never writes to the tested application's source or
-baseline store. See [PROJECT-FORMAT.md](PROJECT-FORMAT.md) and [SampleTarget.twproj](SampleTarget.twproj).
-
-The left group tree is built from current catalog prefixes. Arrows and Enter expand/collapse and navigate; a mouse
-click focuses a group. Counts include its subtree. The upper right test list filters by that group and Search (ID or
-name). Space/Enter or a double-click toggles marks; marks survive group/search changes. Mark Group / Mark All omit
-expected-failure examples; explicit marking still permits them. The lower right details pane is always present,
-wraps long text and scrolls with Up/Down/PgUp/PgDn when focused with Tab. It shows identity, description, group,
-grid support, expected outcome/assertions, baseline status, session result and capability limits.
-
 ## Run Configuration and Run Monitor
 
-Test > Run / F5 opens the single modal **Run Configuration** dialog (no nested settings dialogs). Its `TGroupBox`
+In a native project, Runs > New Run... (F5) opens **Configure Test Run** with the marked tests and their environments, and
+**Run Explorer** (Alt+3) shows the progress and the history. The rest of this section describes direct scenario runs: sessions
+without an archive.
+
+F5 opens the single modal **Run Configuration** dialog (no nested settings dialogs). Its `TGroupBox`
 sections are What to run (marked / current group / all runnable, with counts), Test mode (Functional, Visual
 regression, Native driver), Target screen sizes (80x25, 140x40 and a comma-separated custom list), Target display
 driver (Headless, SDL window, SDL GPU window, Windows console; the native diagnostic backends in Native driver mode),
@@ -109,18 +99,18 @@ behaviour, output folder and every problem (`!`); Run is disabled until no probl
 so F5 Enter repeats the session configuration. Esc, Cancel and the close icon change nothing. Unavailable choices stay
 visible with a reason; nothing falls back silently. The target driver never changes the Workbench's own window.
 
-Running changes only the in-memory **session run configuration** (initialised from the project's run defaults when the
-project opens); the project is not marked changed. Tick **Save these settings as project defaults** (unchecked on every
-open) to copy them into the project defaults; the project then becomes changed only if they differ, and Ctrl+S writes
-it. The workspace header shows the session setup, prefixed `(session only)` while it differs from the defaults. The
-command-line runner always uses the saved project defaults. Each run uses an immutable snapshot of its request.
+Running changes only the in-memory **session run configuration** (initialised from the run defaults when the
+session starts); the session is not marked changed. Tick **Save these settings as project defaults** (unchecked on every
+open) to copy them into the project defaults; the project then
+becomes changed only if they differ. The workspace header shows the session setup, prefixed `(session only)` while it
+differs from the defaults. The command-line runner always uses the saved project defaults. Each run uses an immutable snapshot of its request.
 
-The modeless **Run Monitor** (window 3, Alt+3 while a run is active / Window > Run configuration / monitor, bottom right) opens without taking focus. It shows
+The modeless **Run Monitor** (window 3, Alt+3 while a run is active / Window > Run Explorer, bottom right) opens without taking focus. It shows
 the state (Starting, Running, CANCELLING, Finished, CANCELLED (n of m completed), ENDED UNEXPECTEDLY), a `TProgressBar`
 with "n of m", Passed / Failed / Blocked / Cancelled (aborted executions never count as failed), visual verdicts, target
 driver and sizes, the latest event and the run folder. Results is its default button; Cancel run is never the default.
 Esc returns to the previous window without cancelling; Close while a run is active keeps the monitor and the run.
-Cancel the run only with Run Monitor > Cancel run or Test > Cancel run. New, Open, Close project and Exit during a run
+Cancel the run only with Run Monitor > Cancel run or Runs > Cancel Run. New, Open, Close project and Exit during a run
 show **Tests Are Running** (Keep running is the default; Esc keeps running); choosing cancellation waits for the owned
 target cleanup before continuing, then the Unsaved Project Changes check applies. A runner failure (not a test failure)
 shows **Run Ended Unexpectedly** with cause, kept executions, cleanup outcome and next step; details are in Messages.
@@ -129,7 +119,7 @@ the changed selection stays dirty. A rebuilt target must be refreshed before a r
 
 Logical NullDriver and approved TVS1 visual comparison remain available. Native SDL software execution still covers
 the four audited Commander scenarios documented below. Console supports the four keyboard workflows listed in below; GPU modes are documented in below. Run Configuration,
-per-project preferences, modeless progress/results, baseline menus and comparison are described below. Inline grids
+per-project preferences, modeless progress/results and baseline comparison are described below. Inline grids
 remain available as initial defaults for Run Configuration. Repeat Last Run is not offered.
 
 Development tooling only. Discovers scenarios from a compiled TSharpVision test target, runs them in isolated target
@@ -200,16 +190,15 @@ On Linux/macOS use the target apphost without `.exe`. **Target** means a diagnos
 the authenticated TestTargetHost protocol. A normal product executable may refuse discovery; rebuild its diagnostic
 configuration and use that executable. A prepared script can pass `--target` and `--output` so browsing is unnecessary.
 
-The **Run Tests** screen shows the target name and loaded scenario count. A provided or remembered target loads
-automatically; F2 refreshes its catalog. Project Properties > Browse... selects a target. Changing target discards the
+The **Workspace** shows the loaded scenario count. A provided or remembered target loads
+automatically; F2 refreshes its catalog. Settings > Project... (F4) > Browse... selects a target. Changing target discards the
 previous catalog and marks before discovery; refreshing the same unchanged build keeps marks whose stable IDs still exist.
 The Workbench checks the selected apphost and its companion managed assembly at discovery and run boundaries. A rebuilt
 target at the same path invalidates its catalog and marks; refresh with F2 and select from the current build before running.
 
 1. Choose **All scenarios** or a group to filter the list. Search matches scenario name or ID, ignoring case.
 2. Tab to scenarios; arrows move, Space or Enter marks, and double-click toggles a mark. Marks survive filtering.
-   The marked count includes hidden marks. **Test > Clear marks** removes all marks. The menu can mark the whole group
-   (excluding deliberate expected failures).
+   The marked count includes hidden marks.
 3. **Run... / F5** opens Run Configuration (see above). Explicitly marked expected failures remain runnable. Enter in
    the workspace's group or text field never launches a run. The summary explains eligibility and incompatible grids.
 4. Run freezes the request and starts the batch; Cancel discards the edit copy. The session configuration is kept
@@ -246,8 +235,8 @@ rebuild the diagnostic target using matching Testing binaries, select it and ref
 
 The default application-scenario launch path is **Logical UI â€” NullDriver**. It tests cell state, geometry, simulated
 input and assertions, captures TVS1 and logical PNG, and can compare visual baselines. Logical PNG renders cells;
-it is not a native screenshot. **Mode** on the main form (or **Menu â†’ Select test mode**) selects the target mode;
-**Menu â†’ Test mode capabilities** explains availability.
+it is not a native screenshot. **Test mode** in Run Configuration (F5) selects the target mode;
+**Help > Black-Box / White-Box modes** explains the modes.
 
 On Windows, **Native SDLDriver / software** executes these audited real Commander workflows through production SDL
 rendering and target-owned `SDL_PushEvent` input:
@@ -293,12 +282,12 @@ qualification and any Commander-side changes belong to the Commander qualificati
 
 ## Run and results workflow
 
-F5 and Test > Run open the same compact modal **Run Configuration** dialog. Choose Functional / Interaction,
+F5 and Runs > New Run... open the same compact modal **Run Configuration** dialog. Choose Functional / Interaction,
 Visual Regression, or Rendering & Drivers; choose marked tests, current group, or all eligible tests. Both standard grids
 and a validated custom grid can be selected together. The scrollable summary identifies target, driver, eligibility,
 incompatible grids, visual gating, baseline store and actual output root. Options edits the manifest, comparison/candidate
 policy, inspection and bounded timeouts. Cancel commits none of the edit copy; Run updates the project dirty state.
-Save the `.twproj` separately to persist it. See [PROJECT-FORMAT.md](PROJECT-FORMAT.md).
+A `.twproj` document is edited outside the TUI. See [PROJECT-FORMAT.md](PROJECT-FORMAT.md).
 
 Functional scenarios use NullDriver and semantic assertions without requiring baselines. Visual mode runs those same
 scenarios/assertions and the existing TVS1 gate. Candidate mode retains comparisons and emits unreviewed canonical review
@@ -306,8 +295,7 @@ copies, including matching captures. Missing, invalid, mismatch, normalization e
 gated capture remain distinct. Assertion outcomes and visual review are separate; captures never become approved by running.
 
 Rendering & Drivers identifies Layer B driver-output qualification and Layer C native pixels separately. The executable
-application paths are Windows SDL software and owned Console for their audited Commander subsets. Test > Show supported native tests / all
-filters the explorer without removing hidden marks. Marked/group requests containing unsupported native scenarios are refused;
+application paths are Windows SDL software and owned Console for their audited Commander subsets. Marked/group requests containing unsupported native scenarios are refused;
 all-eligible native scope states its exclusion of unsupported scenarios. Standalone fixture paths have no
 universal application-driver picker. The native runner refuses logical gating and never falls back.
 
@@ -320,7 +308,7 @@ Only one batch is active; project replacement/closure is guarded until its clean
 
 ### Results, captures and baselines
 
-Results (window 4, F6 / Alt+4 / Results > Show results) is a master/detail window: a four-line header (run identity,
+Results (window 4, F6 / Alt+4 / Runs > Results...) is a master/detail window: a four-line header (run identity,
 date, duration, position in the runs folder, session or historical run; setup; output folder; verdict with completed,
 passed, failed, blocked and cancelled counts and the visual counts), the Executions list (marker, Result, Visual, Grid,
 Scenario, Time) with an All / Problems only filter, the Checkpoints list of the selected execution and the Details
@@ -334,16 +322,16 @@ Open run..., Re-run..., Run folder, Close. Disabled actions are explained under 
 
 Run navigation lists the `run-*` folders next to the shown run (runner folder names carry the UTC start time; within
 one second the folder creation time decides). Unreadable folders are skipped and reported; an invalid run.json never
-replaces the shown run, and navigation never writes. Results > Open run... still opens any run.json.
+replaces the shown run, and navigation never writes. Open run... still opens any run.json.
 
-Re-run... (button Alt+E, Results > Re-run selected...) opens Run Configuration with a fourth scope, "Re-run from
+Re-run... (Alt+E) opens Run Configuration with a fourth scope, "Re-run from
 Results": the selected scenario at its grid with the setup that run recorded (the session request, or run.json and
 workbench-request.json of a historical run; fields neither file records are named in the Summary). Nothing runs until
 Run is pressed; the run gets a new run folder, the original run is not touched, and a Re-run changes neither the
 session configuration nor the project defaults (Save as defaults is disabled for it). A scenario missing from the
 current catalog, or a driver this catalog cannot run, is a visible problem; nothing is substituted.
 
-Baseline Comparison (window 5, Alt+5, Results > Open comparison, Baselines > Compare with baseline) shows the
+Baseline Comparison (window 5, Alt+5, Baselines > Compare...) shows the
 checkpoint, baseline key, store, approved cells hash, run, status and capture provenance, the cell viewport with Diff /
 Expected / Actual (Alt+D/E/A), the focused cell, the list of differences (Enter jumps), Next / Previous (N / P) and
 Review candidate.... A missing baseline shows the candidate only. The existing guards stay: a changed approved baseline
@@ -357,8 +345,7 @@ change. Approve/Replace stays disabled until "I inspected this candidate..." is 
 the close icon or Enter on another control write nothing. A final confirmation names the target (Cancel default).
 The candidate and store hashes bound when the dialog opened are re-checked, and all writes still go through
 `VisualBaselineSet.Approve` (one explicit key, `approve-1`, replace only when the store has a baseline). Failures show a
-readable error with details in Messages and leave the store unchanged. Baselines > Baseline store status lists the
-store state and every gated checkpoint; an unreadable store is shown as such. Native approval remains unavailable.
+readable error with details in Messages and leave the store unchanged. Native approval remains unavailable.
 
 Baselines are environment-specific: the environment is the operating system, the driver the logical
 cells came from (NullDriver for diagnostic runs, the Proxy backend for ordinary applications) and the capture type; the
@@ -371,32 +358,10 @@ it. `baseline status --driver <driver>` lists one environment.
 
 Results, Comparison, Messages and the Run Monitor remember their position and size in user settings.
 
-Results > Open Run loads completed `run.json` with its `report.md` and validates flat artifact references and TVS1 hashes. New
+Open run... in Results loads completed `run.json` with its `report.md` and validates flat artifact references and TVS1 hashes. New
 Workbench runs also write `workbench-request.json` containing the effective configuration. Older visual metadata recorded only
 a manifest filename: statuses/artifacts load, but comparison/approval requires recoverable original manifest provenance. No
 report database or production/public Testing API was added. CLI parsing, runner semantics, output formats and exit codes are unchanged.
-
-
-## Real Commander Console execution
-
-Run Configuration (F5) > Rendering & Drivers > Select... > Windows Console uses the real
-Win32ConsoleDriver and real Commander event loop in a private classic conhost. The existing authenticated
-pipe, isolated CommanderSession, assertions, modeless Running Tests/Results and flat run.json/report.md
-remain authoritative. `--driver Win32ConsoleDriver` is also accepted by the CLI and maintained Commander launcher.
-Only F10 open/close, nested submenu, Window > Jobs status transition, and Copy/Rename here cancellation are eligible. Mouse, resize, held/text
-input, arbitrary actions remain unavailable; GPU modes are documented below. Unsupported marked/group selections are refused before
-launch; All eligible explicitly excludes unsupported scenarios. Native baselines are never approved here.
-
-The Console adapter is the fixed internal NativeHosts provider, staged only by CommanderDiagnostics builds.
-It launches conhost with a bounded lease helper, verifies the exact helper image and private console membership,
-attaches the target, opens CONIN$/CONOUT$, and initializes the production driver before TCommanderApp creation.
-Each supported key uses WriteConsoleInputW; acknowledgement requires production ReadKeyEvent consumption and
-subsequent framework settling. This qualifies programmatic input, not a physical keyboard or keyboard layout.
-Host PNGs use the existing NativeHosts PrintWindow client-area capture. Metadata records actual driver, target,
-lease/launcher/window identities, DPI, font, palette, grid, screenshot dimensions and hashes; output readback is
-separate driver-output evidence. Surrogates/shared consoles/mismatches/blank capture fail without fallback.
-Normal exit uses native Alt+X plus the verified quit confirmation and Enter. Cancellation retains bounded
-modal unwind and owned-target termination; the lease also watches target death. No system terminal settings change.
 
 
 ## Real Commander Console execution

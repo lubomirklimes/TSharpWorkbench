@@ -1,6 +1,8 @@
 # TestWorkbench project format, version 1
 
-A single active project is a UTF-8 JSON file with extension `.twproj`. The file is configuration, not a result archive.
+This is the format of a **command-line configuration**: a UTF-8 JSON file with extension `.twproj`. It is configuration, not a
+result archive. The TUI saves projects as native `.tsw` archives. It opens a `.twproj` file but never writes one, so edit
+the JSON to change it.
 Opening a project validates its schema, resolves paths against its containing directory, and discovers the target's
 current catalog. Discovery does not execute a scenario or construct the tested application's UI.
 
@@ -30,15 +32,14 @@ current catalog. Discovery does not execute a scenario or construct the tested a
 }
 ```
 
-Paths in this example are relative to this diagnostic project directory. Use the platform's executable name when
-editing a project for another platform. Save and Save As recompute portable references from the destination directory;
-different volumes may require absolute references. The process working directory is never changed.
+Paths in this example are relative to the folder of the file. Use the platform's executable name when
+editing a project for another platform; different volumes may require absolute references. The process working directory is never changed.
 
 `schema` and `version` are mandatory and checked before deserialization. Unsupported versions, unknown properties,
 malformed JSON, invalid mode/scope/inspection/capabilities, nonpositive timeouts, null collections and invalid grid
 dimensions are rejected. Other omitted fields take the documented defaults shown above (`name` defaults to
 `Untitled project`, `target` to empty, `outputRoot` to `runs`, and `collapsedGroups`/`selectedIds` to empty arrays).
-An empty target permits saving an unfinished project; an absent executable produces a recovery message on open.
+The target may be empty; an absent executable produces a recovery message on open.
 
 `mode`: `NullDriver`, `SDLDriver`, `Win32ConsoleDriver`, `SDLGpuDriver`, `SDLGpuDriver-D3D12Fallback` or `SDLGpuDriver-Vulkan`. Logical visual comparison uses the optional approved TVS1 baseline manifest.
 SDL is the audited four-scenario Commander subset. Console uses an explicitly owned classic conhost and the four keyboard-only scenarios (F10, nested submenu, Window > Jobs, Copy/Rename cancellation); GPU uses the same audited SDL subset; D3D12 shader/fallback qualified, Vulkan F10 smoke qualified. Mode values
@@ -53,7 +54,7 @@ window; SDL/GPU capture renderer targets (GPU rerenders the submitted applicatio
 Optional `preferredNativeMode` remembers a chosen native backend across Functional/Visual runs; omitted values
 use the saved native `mode` or the first offered path. Unsupported values are refused without fallback.
 
-`runScope`: `selected`, `group` or `all`. F5 opens the modal Run Configuration dialog. The same dialog opens from Test > Run.
+`runScope`: `selected`, `group` or `all`. F5 opens the modal Run Configuration dialog. The same dialog opens from Runs > New Run....
 The run fields (`mode`, `proxyBackend`, `proxyCapture`, `preferredNativeMode`, `runScope`, `testType`, `visualBehavior`,
 `screenSizes`, `customWidth`, `customHeight`, `inspect`, `timeout`, `scenarioTimeout`) are the project's run defaults.
 The TUI copies them into a session run configuration when the project opens; running never changes them unless
@@ -71,18 +72,17 @@ Results, screenshots, resolved session fixture paths, IPC
 tokens and credentials have no fields in this format. Baseline approval is outside project save.
 
 The tree is derived from current catalog slash prefixes. Counts include descendants. `group`, `search` and
-`collapsedGroups` are still read and are written by an explicit save (compatibility), but since the redesign they are user view
+`collapsedGroups` are the initial view; after that they are user view
 state: the Workbench keeps the current values per project path in its user settings, restores them from there when
 present, and changing them never marks the project as changed. Marks are independent stable scenario IDs. Missing IDs
 are removed after discovery and reported on the status line and in Window > Messages (Alt+6); this reconciliation
-leaves the project dirty.
+leaves the session changed.
 
-Writes use a sibling temporary file followed by replacement. Dirty state clears only after successful replacement.
 Closing/replacing/exiting asks Save / Discard / Cancel (Cancel is the default) if project data changed: properties,
 marked scenarios or run defaults. Changing the target in Project Properties states before OK that marks will be
 cleared. Close while work is active refuses closure; cancellation and quit wait for runner cleanup.
 
-Run acceptance changes project configuration and its dirty state; Project Save remains separate. Cancel discards the
+Run acceptance changes the session, not the file. Cancel discards the
 dialog's edit copy, including Options changes. Each launch freezes target/build identity, IDs, scope, mode/driver, grids,
 baseline policy, output and advanced options. Browsing cannot alter it. Only one batch can be active. Results and Running
 Tests are modeless TWindows; project replacement/closure waits for cancellation and owned cleanup.
@@ -97,10 +97,8 @@ Repeat Last Run is not offered; reopening Run remembers configuration, then free
 
 Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` and the existing TUI use the same loader and runner. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.
 
-Since the TUI edits this list through the Scenarios menu (Add files, Add folder, Remove scenario, New
-scenario); the format is unchanged. The list keeps its order, changing it marks the project as changed, and Save / Save as
-write the references relative to the project file (absolute when on another volume). Documents are never copied,
-moved or rewritten. The TUI loads each listed document separately and reports a missing or invalid one; the CLI stays
+The list keeps its order. Scenario Manager can change it for the open session; documents are never copied, moved or
+rewritten. The TUI loads each listed document separately and reports a missing or invalid one; the CLI stays
 strict.
 
 ## Proxy logical sessions
@@ -130,4 +128,4 @@ clean application's nested quit-confirmation loop consumes it. It does not bypas
 handler. Use only for a known clean test session whose quit dialog has an affirmative Enter default;
 unsaved documents/background jobs require a different scenario and are not covered by this shortcut.
 A refused shutdown still times out and uses bounded owned-process cleanup.
-See `examples/TSharpCommander/commander.twproj` for per-run profile isolation with this contract.
+For per-run profile isolation, point an argument or variable of the application at `{state}`.

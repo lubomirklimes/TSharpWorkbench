@@ -74,9 +74,41 @@ public sealed class WindowGeometryFollowUpTests
         // Off the desktop (saved on a larger grid) or below the minimum size: back to the centred default.
         Assert.Equal(fallback, WorkbenchScenariosWindow.DefaultBounds(desktop, new TRect(10, 2, desktop.size.x + 5, 30)));
         Assert.Equal(fallback, WorkbenchScenariosWindow.DefaultBounds(desktop, new TRect(0, 0, 60, 10)));
+        // The whole desktop is the maximized window (settings of earlier versions), not a place to restore to.
+        Assert.Equal(fallback, WorkbenchScenariosWindow.DefaultBounds(desktop, desktop.GetExtent()));
         using var window = new WorkbenchScenariosWindow(desktop, remembered);
         Assert.Equal(remembered, window.GetBounds());
         app.ShutDown();
+    }
+
+    // The normal place survives any number of maximized open-close rounds; a desktop too small for it gets the centred default.
+    [Fact]
+    public void ScenariosWindowRemembersItsNormalPlaceWhileMaximized()
+    {
+        var normal = new TRect(5, 3, 135, 33);
+        TRect Round(int width, int height, TRect? remembered, bool restore, out TRect opened)
+        {
+            using var driver = new DriverScope((ushort)width, (ushort)height);
+            using var app = new TApplication();
+            var desktop = app.DeskTop!;
+            var window = new WorkbenchScenariosWindow(desktop, remembered);
+            opened = window.GetBounds();
+            TRect? closed = null; window.Closed = bounds => closed = bounds;
+            desktop.Insert(window); window.Zoom();
+            Assert.Equal(desktop.GetExtent(), window.GetBounds()); Assert.Equal(opened, window.NormalBounds);
+            if (restore) { window.Zoom(); Assert.Equal(opened, window.GetBounds()); }
+            window.Close();
+            Assert.NotNull(closed);
+            app.ShutDown();
+            return closed.Value;
+        }
+        TRect kept = normal;
+        foreach (bool restore in new[] { false, false, true, false })
+        { kept = Round(160, 50, kept, restore, out var opened); Assert.Equal(normal, opened); Assert.Equal(normal, kept); }
+        kept = Round(120, 36, kept, false, out var small);
+        Assert.Equal(small, kept);
+        Assert.True(small.a.x >= 0 && small.a.y >= 0 && small.b.x <= 120 && small.b.y <= 34);
+        Assert.Equal(small, Round(160, 50, kept, true, out _));   // back on the large desktop: a valid place, not the old maximum
     }
 
     [Fact]

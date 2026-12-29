@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -241,9 +242,8 @@ public sealed class WorkspaceUxTests
                     Assert.Contains("Marked 2 of 16  |  Showing 16  |  Group: All scenarios", main.CaptionText);
                     Assert.Contains("Marked     2 of 16", main.HeaderText);
                     Assert.Contains("[x] Menu navigation", main.TestList.GetText(1, 200));
-                    // The session without a native project is stored as its command line document, and opened from it.
+                    // A command line document of the same session opens as such (saving the session: ProjectCreationTests).
                     string document = Path.Combine(root, $"layout-{width}.twproj");
-                    Assert.False(main.SaveProject(false, document)); Assert.False(File.Exists(document));
                     main.CaptureProject().Save(document); main.TestList.ClearMarks(); Assert.False(main.Dirty);
                     app.ActivateProject(WorkbenchProject.Load(document), document);
                 });
@@ -733,13 +733,11 @@ public sealed class WorkspaceUxTests
     private static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
     private static async Task Dismiss(Bridge bridge, WorkbenchApp app, TView top)
     { Press(Keys.kbEsc); await Until(bridge, () => !ReferenceEquals(app.DeskTop!.TopView(), top)); }
-    private static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    private static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    private static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    private static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     private sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }

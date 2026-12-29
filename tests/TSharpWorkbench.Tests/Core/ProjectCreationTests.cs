@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -73,6 +74,97 @@ public sealed class ProjectCreationTests
         var project = Read(root, expected);
         Assert.Equal("MyTests", project.Name); Assert.Equal(Target, project.Target); Assert.Equal(runs, project.OutputRoot);
         Assert.False(Directory.Exists(runs));
+        Delete(root);
+    }
+
+    // An untitled project (tui --target): every suggestion is a .tsw file, Save asks for it once, and the project it writes owns
+    // copies of the attached scenarios. Cancel, a refused name and a .twproj name leave the session untitled, ready to try again.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UntitledTargetProjectIsSavedAsNativeProject(bool saveAs)
+    {
+        string root = Temp(), home = Path.Combine(root, "home"), name = Path.GetFileNameWithoutExtension(Target);
+        string suggested = Path.Combine(home, name, name + ".tsw"), automatic = Path.Combine(home, name, "runs");
+        string scenario = Path.Combine(root, "external.scenario.json");
+        await Drive(140, 40, root, home, async (app, bridge) =>
+        {
+            var main = await Loaded(app, bridge);
+            File.WriteAllText(scenario, ScenarioDocument.New("external-one", "External one", "Kept outside", "Outside").SerializeText());
+            string text = File.ReadAllText(scenario);
+            Press(Keys.kbF4); var props = (WorkbenchPropertiesDialog)await Wait(bridge, () => Modal(app, "Project Properties"));
+            await bridge.Invoke(() =>
+            {
+                Assert.Null(main.ProjectPath); Assert.EndsWith(name + ".tsw", props.ProjectFileText); Assert.DoesNotContain(".twproj", Text());
+                props.RunsField.SetData(""); Nudge(props);   // empty: the automatic folder
+            });
+            Press(Keys.kbEnter); await Until(bridge, () => Modal(app, "Project Properties") is null && !main.Busy, 60);
+            await bridge.Invoke(() => { Assert.Equal(automatic, main.CaptureProject().OutputRoot); main.SetScenarioFiles([scenario], "Attached.", scenario); });
+            await Until(bridge, () => !main.Busy, 60);
+            const string mark = "external-one";
+            await bridge.Invoke(() => { main.TestList.Toggle(mark); Assert.Equal([mark], main.TestList.MarkedIds.ToArray()); });
+            async Task<TFileDialog> Ask()
+            {
+                Send(saveAs ? WorkbenchApp.SaveAsProject : WorkbenchApp.SaveProject);
+                var dialog = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+                await bridge.Invoke(() => Assert.Equal(suggested, dialog.fileName!.Data));
+                return dialog;
+            }
+            // Cancel: still untitled, nothing created.
+            await Ask(); Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Save project as") is null);
+            await bridge.Invoke(() => { Assert.Null(main.ProjectPath); Assert.Null(main.Native); Assert.False(Directory.Exists(home)); });
+            // The old format cannot be chosen, nor an existing file.
+            string taken = Path.Combine(root, "taken.tsw"); File.WriteAllText(taken, "mine");
+            foreach (string refused in new[] { Path.Combine(root, "old.twproj"), taken })
+            {
+                Task save = bridge.Invoke(() => Assert.False(main.SaveProject(saveAs, refused)));
+                await Wait(bridge, () => Modal(app, "Cannot Save Project")); Press(Keys.kbEsc); await save;
+                await bridge.Invoke(() => { Assert.Null(main.ProjectPath); Assert.Null(main.Native); });
+            }
+            Assert.False(File.Exists(Path.Combine(root, "old.twproj"))); Assert.Equal("mine", File.ReadAllText(taken));
+            // Enter accepts the suggestion.
+            await Ask(); Press(Keys.kbEnter);
+            await Until(bridge, () => File.Exists(suggested) && main.Native is not null && !main.Busy, 60);
+            await bridge.Invoke(() =>
+            {
+                Assert.Equal(suggested, main.ProjectPath); Assert.False(main.Dirty, string.Join("; ", main.ChangedGroups()));
+                Assert.Equal(automatic, main.CaptureProject().OutputRoot); Assert.Equal([mark], main.TestList.MarkedIds.ToArray());
+                Assert.NotEqual(scenario, Assert.Single(main.ScenarioFileList));
+                Assert.Equal(suggested, WorkbenchPreferences.Load(app.PreferencesPath).RecentProjects[0]);
+                Assert.True(main.SaveProject(false)); Assert.Null(Modal(app, "Save project as"));   // the next Save does not ask
+            });
+            Assert.Equal(text, File.ReadAllText(scenario));
+        });
+        var project = Read(root, suggested);
+        Assert.Equal(name, project.Name); Assert.Equal(Target, project.Target); Assert.Equal(automatic, project.OutputRoot);
+        Assert.Single(project.ScenarioFiles); Assert.Single(project.SelectedIds);
+        Assert.False(Directory.Exists(automatic));
+        Delete(root);
+    }
+
+    // Closing an untitled project with changes and choosing Save asks for the file, writes it and closes.
+    [Fact]
+    public async Task ClosingAnUntitledProjectCanSaveIt()
+    {
+        string root = Temp(), home = Path.Combine(root, "home"), custom = Path.Combine(root, "elsewhere", "kept.tsw");
+        Directory.CreateDirectory(Path.GetDirectoryName(custom)!);
+        await Drive(140, 40, root, home, async (app, bridge) =>
+        {
+            var main = await Loaded(app, bridge);
+            await bridge.Invoke(() => { main.TestList.Toggle("sample/status/context"); Assert.True(main.Dirty); });
+            Send(WorkbenchApp.CloseProject); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
+            // Cancelling the file dialog cancels the close.
+            Press(Keys.kbAltS); await Wait(bridge, () => Modal(app, "Save project as"));
+            Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
+            await bridge.Invoke(() => { Assert.Same(main, app.Project); Assert.Null(main.ProjectPath); });
+            Send(WorkbenchApp.CloseProject); await Wait(bridge, () => Modal(app, WorkbenchDialog.UnsavedTitle));
+            Press(Keys.kbAltS); var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save project as"));
+            await bridge.Invoke(() => picker.fileName!.SetData(custom)); Press(Keys.kbEnter);
+            await Until(bridge, () => app.Project is null);
+            Assert.True(File.Exists(custom));
+        });
+        var project = Read(root, custom);
+        Assert.Equal(["sample/status/context"], project.SelectedIds); Assert.Equal(Path.Combine(root, "runs"), project.OutputRoot);
         Delete(root);
     }
 
@@ -551,13 +643,11 @@ public sealed class ProjectCreationTests
     private static void Press(char letter) { var ev = new TEvent { What = Events.evKeyDown }; ev.keyDown.keyCode = letter; ev.keyDown.charScan = new CharScanType(letter); TEventQueue.Enqueue(ev); }
     private static void Type(string text) { foreach (char c in text) Press(c); }
     private static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
-    private static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    private static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    private static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    private static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     private sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }

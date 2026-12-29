@@ -21,7 +21,7 @@ internal interface IScenarioEditorHost
     string? EditorSaveProblem(ScenarioDocument document) => null;
 }
 
-// The structured scenario editor, a modeless window (Scenarios > New scenario / Open in editor,
+// The structured scenario editor, a modeless window (Scenario Manager > New / Edit,
 // Scenarios window). Header summary on top, the ordered step list on the left, the selected step's fields on the right,
 // validation problems below, two rows of buttons (step operations; document operations). Steps and assertions are edited in
 // small modal dialogs (WorkbenchScenarioStepDialog.cs). Read-only documents are shown with their problems and never written.

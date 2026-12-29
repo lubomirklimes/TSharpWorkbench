@@ -746,7 +746,7 @@ internal sealed partial class WorkbenchDialog : TWindow
     private readonly WorkbenchPreferences preferences;
     internal TInputLine SearchBox => search;
     internal string CaptionText => caption.Current;
-    // The project summary the Workspace header showed before the redesign; Project > Information... shows it now.
+    // The project summary the Workspace header showed before the redesign; Project > Properties... (F3) shows it now.
     internal string HeaderText => string.Join("\n", summary.Target, summary.Output, summary.Setup, summary.Loaded, summary.Marked, summary.LastRun);
     internal string ColumnHeader => columns.Current;
     internal string DetailTitle => detailTitle.Current;
@@ -759,7 +759,7 @@ internal sealed partial class WorkbenchDialog : TWindow
     }
 
     // Layout (, simplified by the redesign): the Groups pane on the left, the Scenarios list and the
-    // Details pane on the right and one caption row. The project summary is in Project > Information...; Run...,
+    // Details pane on the right and one caption row. The project summary is in Project > Properties... (F3); Run...,
     // Results and Properties... are keys (F5, F6, F4; Alt+U, Alt+L, Alt+O) and menu items. Positions are functions of
     // the window size.
     // The first row of the right pane is its tool row - the Scenarios label and Search with a wide field
@@ -1051,11 +1051,11 @@ internal sealed partial class WorkbenchDialog : TWindow
     private void LoadCatalog()
     {
         string path;
-        if (string.IsNullOrWhiteSpace(target.Data)) { Error("No target executable is set. Set it in Project Properties (Alt+O), then press F2."); return; }
+        if (string.IsNullOrWhiteSpace(target.Data)) { Error("No target executable is set. Set it in Settings > Project... (F4), then press F2."); return; }
         try { path = Path.GetFullPath(target.Data); }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
-        { Error("The target executable path is not valid. Correct it in Project Properties (Alt+O), then press F2.", ex.ToString()); return; }
-        if (!File.Exists(path)) { Error($"Target executable not found: {Path.GetFileName(path)}. Correct it in Project Properties (Alt+O), then press F2.", "Missing target: " + path); return; }
+        { Error("The target executable path is not valid. Correct it in Settings > Project... (F4), then press F2.", ex.ToString()); return; }
+        if (!File.Exists(path)) { Error($"Target executable not found: {Path.GetFileName(path)}. Correct it in Settings > Project... (F4), then press F2.", "Missing target: " + path); return; }
         target.SetData(path);
         string? build = BuildIdentity(path);
         if (build is null) { InvalidateCatalog(); Error("The target build cannot be read. Rebuild the target, then refresh with F2.", "Unreadable target build: " + path); return; }
@@ -1235,7 +1235,7 @@ internal sealed partial class WorkbenchDialog : TWindow
             $"{RunDriver(p)}  |  Sizes {string.Join(", ",p.ScreenSizes)}",latestEvent,activeRunDirectory){Skipped=skipped});
     }
 
-    // Cancel run (Run Monitor, Test menu, Tests Are Running): one request; the run reaches Cancelled after target cleanup.
+    // Cancel run (Run Explorer, Runs menu, Tests Are Running): one request; the run reaches Cancelled after target cleanup.
     private void RequestCancel()
     {
         if(!busy||activeRequest is null){Error("No run is active.");return;}

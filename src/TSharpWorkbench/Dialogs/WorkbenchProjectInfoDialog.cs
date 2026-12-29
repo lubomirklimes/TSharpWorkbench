@@ -1,7 +1,7 @@
 using TSharpVision;
 using TSharpVision.Constants;
 
-// Project > Information...: a read-only summary of the open project that replaces the Workspace's
+// Project > Properties... (F3): a read-only summary of the open project that replaces the Workspace's
 // three header rows. Values come from the Workspace (already computed; nothing is diagnosed while drawing) and are
 // reloaded while the dialog is open, e.g. during a run. Long values wrap under their label (paths at a separator); the
 // list scrolls on small grids. Project > Properties... stays the only place that changes the configuration. Only Close

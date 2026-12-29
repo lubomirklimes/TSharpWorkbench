@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Reflection;
 using System.Text.Json;
 using TSharpVision.Constants;
@@ -474,13 +475,11 @@ public sealed class ProjectInformationUxTests
     internal static void Command(TView view, ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; view.HandleEvent(ref ev); }
     internal static void Press(ushort key) { var ev = new TEvent { What = Events.evKeyDown }; ev.keyDown.keyCode = key; ev.keyDown.charScan = new CharScanType(key); TEventQueue.Enqueue(ev); }
     internal static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
-    internal static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    internal static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    internal static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    internal static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    internal static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    internal static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     internal sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }

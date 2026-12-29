@@ -8,6 +8,85 @@ namespace TSharpWorkbench.Tests.Core;
 [Collection("NonParallel")]
 public sealed class ExplorerManagerUxTests
 {
+    // The list reads by title; IDs only identify. The focused test, the marks, the filter and the keys follow the test, not the row.
+    [Fact]
+    public async Task TestsAreListedByTitleAndKeepTheirIdentity()
+    {
+        string root = Temp();
+        string? previous = NativeProject.WorkspaceRoot;
+        NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        try
+        {
+            await Drive(140, 40, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                await Wait(bridge, () => app.Start);
+                await bridge.Invoke(() => Assert.True(app.CreateNativeProject(Path.Combine(root, "Order.tsw"))));
+                var project = await Wait(bridge, () => app.Project);
+                await Wait(bridge, () => app.Overview);
+                Press(Keys.kbEsc);
+                await Until(bridge, () => app.Overview is null && !project.Busy);
+                string environment = "";
+                void Put(string id, string title, string scenario = "a-scenario") => project.Native!.Session.PutTest(new(id, title, "", "", scenario, [environment]));
+                await bridge.Invoke(() =>
+                {
+                    var native = project.Native!;
+                    string a = native.CreateScenario(ScenarioDocument.New("a-scenario", "A", "First", "Zebra group").SerializeText());
+                    string b = native.CreateScenario(ScenarioDocument.New("b-scenario", "B", "Second", "Alpha group").SerializeText());
+                    project.SetScenarioFiles([a, b], "Scenarios added.", a);
+                    environment = Assert.Single(native.Session.Environments).Id;
+                    Put("9", "Open file"); Put("1", "Step 10"); Put("5", "Step 2"); Put("0", "zoom"); Put("7", "Save"); Put("3", "Save", "b-scenario"); Put("4", "Save", "b-scenario");
+                });
+                await Until(bridge, () => !project.Busy);
+                Send(WorkbenchTestExplorer.Command);
+                var explorer = await Wait(bridge, () => project.TestExplorer);
+                var list = Assert.Single(Descendants(explorer).OfType<TListBox>());
+                var query = Assert.Single(Descendants(explorer).OfType<TInputLine>());
+                string[] Titles() => Enumerable.Range(0, list.range).Select(i => list.GetText(i, 140)[5..30].Trim()).ToArray();
+                async Task Reload() { Send(WorkbenchTestExplorer.Command); await Settle(bridge); }
+                async Task Marks(params string[] ids) => await Until(bridge, () => project.MarkedTests.SetEquals(ids));
+                await bridge.Invoke(() => Assert.Equal(["Open file", "Save", "Save", "Save", "Step 2", "Step 10", "zoom"], Titles()));
+
+                // Tests of one title: by scenario group (Alpha before Zebra), then by ID. Keys walk the visible order.
+                Press(Keys.kbHome); Press(Keys.kbDown); Press(Keys.kbSpace); await Marks("3");
+                Press(Keys.kbDown); Press(Keys.kbSpace); await Marks("3", "4");
+                Press(Keys.kbDown); Press(Keys.kbSpace); await Marks("3", "4", "7");
+                Press(Keys.kbDown); Press(Keys.kbSpace); await Marks("3", "4", "5", "7");
+
+                // Renaming the focused test moves its row; focus and marks go with it. Reloading changes nothing.
+                await bridge.Invoke(() => Put("5", "Aardvark"));
+                await Reload();
+                await bridge.Invoke(() =>
+                {
+                    Assert.Equal(["Aardvark", "Open file", "Save", "Save", "Save", "Step 10", "zoom"], Titles());
+                    Assert.Equal(0, list.focused); Assert.True(project.MarkedTests.SetEquals(["3", "4", "5", "7"]));
+                });
+                Press(Keys.kbEnd);
+                await Until(bridge, () => list.focused == 6);
+                await Reload(); await Reload();
+                await bridge.Invoke(() => Assert.Equal(6, list.focused));
+
+                // The filter keeps the order and the marks; Edit opens the focused test, not another one of the same title.
+                await bridge.Invoke(() => query.SetData("save"));
+                Press(Keys.kbAltA); await Until(bridge, () => list.range == 3);
+                await bridge.Invoke(() => { list.Select(); list.FocusItemNum(2); });
+                Press(Keys.kbAltE);
+                var edit = await Wait(bridge, () => Modal(app, "Edit Test"));
+                await bridge.Invoke(() => { Assert.Contains("a-scenario", Descendants(edit).OfType<TComboBox>().Single().Text); Descendants(edit).OfType<TInputLine>().First().SetData("Save all"); });
+                Press(Keys.kbAltS); await Until(bridge, () => Modal(app, "Edit Test") is null);
+                await bridge.Invoke(() =>
+                {
+                    Assert.Equal(["3:Save", "4:Save", "7:Save all"], project.Native!.Session.Tests.Where(t => t.Title.StartsWith("Save")).Select(t => t.Id + ":" + t.Title).ToArray());
+                    Assert.Equal(["Save", "Save", "Save all"], Titles()); Assert.Equal(2, list.focused);
+                });
+            }, showStart: true);
+        }
+        finally
+        {
+            NativeProject.WorkspaceRoot = previous;
+            Delete(root);
+        }
+    }
+
     [Theory]
     [InlineData(120, 36)]
     [InlineData(140, 40)]

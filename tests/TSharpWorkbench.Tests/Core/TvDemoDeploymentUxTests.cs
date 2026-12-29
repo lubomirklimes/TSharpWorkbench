@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Diagnostics;
 using System.Text.Json;
 using TSharpVision.Constants;
@@ -108,12 +109,71 @@ public sealed class TvDemoDeploymentUxTests
             // Framework 2.x: the Proxy also needs TSharpVision.Graphics.dll, which the application ships and keeps.
             Assert.Contains(plan.Entries, e => e.Action == PlanAction.Keep && e.Path == "TSharpVision.Graphics.dll");
             var proxy = plan.Components.Single(c => c.Name == "Proxy and Testing");
-            Assert.Equal(("Partial", "2 to add, 0 to replace"), (proxy.State, proxy.Detail));
+            // A shared framework assembly is not half a Proxy.
+            Assert.Equal((PreparationVerdict.Fixable, "2 files to add"), (proxy.State, proxy.Detail));
             Assert.Contains(plan.Compatibility, l => l.StartsWith("Framework: TSharpVision " + payload.FrameworkVersion + ": identical build", StringComparison.Ordinal));
             // Planning is read-only: nothing was created.
             Assert.False(Directory.Exists(Path.Combine(root, "prepared")));
             Assert.StartsWith(Path.Combine(root, "prepared"), plan.Destination);
             Assert.Contains("PreparedTargets", PreparationStore.DefaultRoot());
+        }
+        finally { Delete(root); }
+    }
+
+    // The Proxy row through the life of one real deployment: untouched, installed, damaged in each way, outdated, refused.
+    [FixtureFact(Needs.Payload | Needs.TvDemoPackage)]
+    public async Task ProxyComponentStateTellsAnOrdinaryApplicationFromADamagedInstallation()
+    {
+        Fixtures.Use(Needs.Payload | Needs.TvDemoPackage);
+        string root = Temp();
+        try
+        {
+            string exe = CopyOriginal(root), folder = Path.GetDirectoryName(exe)!;
+            var service = Service(root);
+            (string, string) State(PreparationStrategy strategy = PreparationStrategy.InPlaceInstallation)
+            { var c = Plan(service, exe, strategy).Components.Single(c => c.Name == "Proxy and Testing"); return (c.State, c.Detail); }
+            string At(string name) => Path.Combine(folder, name);
+            string[] codes = [];
+            void Diagnose() { TargetDiagnostics.Forget(exe); codes = TargetDiagnostics.Evaluate(TargetDiagnostics.Inspect(exe), ProxyRun()).Findings.Where(f => f.Blocking).Select(f => f.Code).ToArray(); }
+
+            Assert.True(File.Exists(At("TSharpVision.Graphics.dll")));
+            foreach (var strategy in new[] { PreparationStrategy.PreparedCopy, PreparationStrategy.InPlaceInstallation })
+                Assert.Equal((PreparationVerdict.Fixable, "2 files to add"), State(strategy));
+            Diagnose(); Assert.Contains("PROXY001", codes);
+
+            var installed = await service.ExecuteAsync(Plan(service, exe, PreparationStrategy.InPlaceInstallation), null);
+            Assert.True(installed.Success, installed.Message + string.Join("\n", installed.Details));
+            Assert.Equal((PreparationVerdict.AlreadyValid, "already deployed (identical)"), State());
+            Diagnose(); Assert.DoesNotContain(codes, c => c.StartsWith("PROXY", StringComparison.Ordinal));
+
+            // Each missing file of an installed Proxy is an incomplete installation, and the target does not count as ready.
+            foreach (var (name, code) in new[] { ("TSharpWorkbench.Testing.dll", "PROXY002"), ("TSharpWorkbench.Proxy.dll", "PROXY001"), ("TSharpVision.Graphics.dll", "") })
+            {
+                File.Move(At(name), At(name) + ".away");
+                Assert.Equal(("Partial", "1 to add, 0 to replace"), State());
+                Diagnose(); if (code.Length > 0) Assert.Contains(code, codes);
+                File.Move(At(name) + ".away", At(name));
+            }
+            Assert.Equal(PreparationVerdict.AlreadyValid, State().Item1);
+
+            // Another Workbench build of the Proxy: outdated; with Testing missing as well: incomplete.
+            File.AppendAllText(At("TSharpWorkbench.Proxy.dll"), "x");
+            Assert.Equal(("Outdated", "0 to add, 1 to replace"), State());
+            File.Move(At("TSharpWorkbench.Testing.dll"), At("away"));
+            Assert.Equal(("Partial", "1 to add, 1 to replace"), State());
+            File.Move(At("away"), At("TSharpWorkbench.Testing.dll"));
+
+            // A file that only has the name of the Proxy is the user's: refused, and no byte of the target changes.
+            File.WriteAllText(At("TSharpWorkbench.Proxy.dll"), "not an assembly");
+            var before = Snapshot(folder);
+            foreach (var strategy in new[] { PreparationStrategy.PreparedCopy, PreparationStrategy.InPlaceInstallation })
+            {
+                var refused = Plan(service, exe, strategy);
+                Assert.Equal(PreparationVerdict.UserOwned, refused.Components.Single(c => c.Name == "Proxy and Testing").State);
+                Assert.False(refused.CanExecute);
+                Assert.False((await service.ExecuteAsync(refused, null)).Success);
+            }
+            Assert.Equal(before, Snapshot(folder));
         }
         finally { Delete(root); }
     }
@@ -949,13 +1009,11 @@ public sealed class TvDemoDeploymentUxTests
     private static void Nudge(TView view) { var ev = new TEvent { What = Events.evNothing }; view.HandleEvent(ref ev); }
     private static void Press(ushort key) { var ev = new TEvent { What = Events.evKeyDown }; ev.keyDown.keyCode = key; ev.keyDown.charScan = new CharScanType(key); TEventQueue.Enqueue(ev); }
     private static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
-    private static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    private static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    private static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    private static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     private sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }

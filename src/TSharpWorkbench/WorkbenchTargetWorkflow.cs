@@ -118,12 +118,12 @@ internal sealed partial class WorkbenchDialog
     // diagnosed problems, an explicit confirmation, the in-place copy of absent Workbench support files, the re-check and
     // optionally Verify target. Never while a test run is active (the dialog refuses then).
     internal const ushort FixIssuesCommand = 0x7d30;
-    // Every Fix entry point (Project > Fix issues, Properties, Target Diagnostics) opens the "Fix the original
+    // Every Fix entry point (Settings > Fix Original Target..., Properties, Target Diagnostics) opens the "Fix the original
     // target" mode; its chooser hands over to "Prepare a copy" (PrepareTarget), which can hand back. One engine underneath.
     internal void ShowFixIssues(string? exe = null)
     {
         string path = (exe ?? target.Data).Trim();
-        if (path.Length == 0) { Error("No target executable is set. Set it in Project Properties (Alt+O)."); return; }
+        if (path.Length == 0) { Error("No target executable is set. Set it in Settings > Project... (F4)."); return; }
         if (FixOriginal(path)) return;
         // Prepare a copy chosen: from Project Properties the accepted copy goes into the edited executable field (OK applies
         // it); from the Workspace the project uses it at once, as Settings > Prepare Target Copy... does.

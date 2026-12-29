@@ -42,6 +42,15 @@ internal static class WorkbenchTestExplorer
         public override void ShutDown() { base.ShutDown(); Closed?.Invoke(); }
     }
 
+    // The list order: by title, the first column, as a person reads it (case ignored, "Test 2" before "Test 10"). Tests with
+    // the same title follow by scenario group, mode and scenario, and the unique ID decides last, so the order never depends on
+    // how the project stores them. IDs stay what selection, marks, runs and results use.
+    private static readonly StringComparer Reading = StringComparer.Create(System.Globalization.CultureInfo.InvariantCulture,
+        System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.NumericOrdering);
+    internal static TestDefinition[] Sorted(IEnumerable<TestDefinition> tests, Func<TestDefinition, string> group, Func<TestDefinition, string> mode) =>
+        tests.OrderBy(t => t.Title, Reading).ThenBy(group, Reading).ThenBy(mode, Reading).ThenBy(t => t.ScenarioId, Reading)
+            .ThenBy(t => t.Id, StringComparer.Ordinal).ToArray();
+
     internal static void Show(TDeskTop desktop, WorkbenchDialog project)
     {
         if (project.TestExplorer is ExplorerDialog existing) { existing.Refresh?.Invoke(); existing.Select(); if (!ReferenceEquals(desktop.current, existing)) desktop.SetCurrent(existing, TGroup.selectMode.normalSelect); return; }
@@ -53,8 +62,9 @@ internal static class WorkbenchTestExplorer
             string Group(TestDefinition test) => scenarios.GetValueOrDefault(test.ScenarioId)?.Backend switch
             { "proxy-logical" => "Black-Box", "diagnostic-logical" => "White-Box", _ => "Unavailable" };
             string Organization(TestDefinition t) => project.ScenarioGroup(t.ScenarioId);
-            var tests = session.Tests.Where(t => (group == "All" || Group(t) == group) && (organization == "All" || Organization(t) == organization) &&
-                (t.Title.Contains(search, StringComparison.OrdinalIgnoreCase) || t.Description.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
+            TestDefinition[] Visible() => Sorted(session.Tests.Where(t => (group == "All" || Group(t) == group) && (organization == "All" || Organization(t) == organization) &&
+                (t.Title.Contains(search, StringComparison.OrdinalIgnoreCase) || t.Description.Contains(search, StringComparison.OrdinalIgnoreCase))), Organization, Group);
+            var tests = Visible();
             int w = desktop.size.x, h = desktop.size.y;
             int listBottom = h - 6;
             var dialog = new ExplorerDialog(new(0, 0, w, h));
@@ -184,8 +194,7 @@ internal static class WorkbenchTestExplorer
                 if (!organizations.Items.SequenceEqual(groups)) organizations.SetItems(groups);
                 string? selectedId = tests.ElementAtOrDefault(list.focused)?.Id;
                 int top = list.topItem;
-                tests = session.Tests.Where(t => (group == "All" || Group(t) == group) && (organization == "All" || Organization(t) == organization) &&
-                    (t.Title.Contains(search, StringComparison.OrdinalIgnoreCase) || t.Description.Contains(search, StringComparison.OrdinalIgnoreCase))).ToArray();
+                tests = Visible();
                 int index = Array.FindIndex(tests, t => t.Id == selectedId);
                 list.Reload(tests);
                 if (index >= 0)
@@ -237,12 +246,12 @@ internal static class WorkbenchTestExplorer
             string? name = descriptor?.Name;
             string label = !string.IsNullOrWhiteSpace(name) && name != reference.Id
                 ? $"{name} [{reference.Id}]"
-                : $"{reference.Id} — {(reference.Backend == "proxy-logical" ? "Black-Box scenario" : "White-Box scenario")}";
+                : $"{reference.Id} â€” {(reference.Backend == "proxy-logical" ? "Black-Box scenario" : "White-Box scenario")}";
             if (descriptor is null) label += reference.ArtifactPath is null ? " (name unavailable)" : " (unavailable)";
             return new ScenarioOption(reference.Id, label, true);
         }).ToList();
         if (assignedScenario.Length > 0 && options.All(option => option.Id != assignedScenario))
-            options.Add(new(assignedScenario, $"{assignedScenario} — Missing scenario", false));
+            options.Add(new(assignedScenario, $"{assignedScenario} â€” Missing scenario", false));
 
         int w = Math.Min(90, desktop.size.x - 2), h = Math.Min(29, desktop.size.y);
         using var dialog = new TestDialog(new(0, 0, w, h), test is null ? "New Test" : "Edit Test");

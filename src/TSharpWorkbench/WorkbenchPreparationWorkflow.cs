@@ -75,14 +75,14 @@ internal sealed partial class WorkbenchDialog
     }
     private PrepareOutcome Kept(string prepared, PreparationResult? result = null)
     {
-        Status($"The project keeps its executable. The prepared copy stays available at {Path.GetDirectoryName(prepared)}; select it in Project Properties (Alt+O) to use it.");
+        Status($"The project keeps its executable. The prepared copy stays available at {Path.GetDirectoryName(prepared)}; select it in Settings > Project... (F4) to use it.");
         return new(null, result, false);
     }
 
-    // Project > Prepare target (and the Workspace hint): prepare, then apply an accepted prepared copy.
+    // Settings > Prepare Target Copy... (and the Workspace hint): prepare, then apply an accepted prepared copy.
     private void PrepareProjectTarget()
     {
-        if (target.Data.Length == 0) { Error("No target executable is set. Set it in Project Properties (Alt+O)."); return; }
+        if (target.Data.Length == 0) { Error("No target executable is set. Set it in Settings > Project... (F4)."); return; }
         if (busy && activeRequest is not null) { Error("Tests are running. Prepare the target when the run has finished."); return; }
         var outcome = PrepareTarget();
         if (outcome.UseExecutable is { } exe) UsePreparedTarget(exe);

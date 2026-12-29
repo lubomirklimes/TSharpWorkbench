@@ -132,7 +132,7 @@ internal static class ProjectLocation
         return safe.Length == 0 ? DefaultName : safe;
     }
     internal static string SuggestedFolder(string name) => Path.Combine(Home, SafeName(name));
-    internal static string SuggestedFile(string name) => Path.Combine(SuggestedFolder(name), SafeName(name) + ".twproj");
+    internal static string SuggestedFile(string name) => Path.Combine(SuggestedFolder(name), SafeName(name) + ".tsw");
     // The project folder: the saved file's folder, otherwise the suggested one.
     internal static string Folder(string? projectPath, string name) =>
         projectPath is null ? SuggestedFolder(name) : Path.GetDirectoryName(Path.GetFullPath(projectPath))!;

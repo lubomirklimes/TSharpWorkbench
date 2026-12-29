@@ -262,6 +262,20 @@ internal static class PreparationVerdict
     internal const string OtherBuildNote = "The application's framework is another build of the same version: supported, never replaced. "
         + "Verify target (the real Proxy handshake) confirms that the Proxy loads it.";
 
+    // The state of one component without conflicts. The files a Workbench deployment brings (Proxy, Testing) say whether
+    // the Proxy is installed: none of them there is "Missing", however many shared assemblies of its closure (such as
+    // TSharpVision.Graphics.dll) the application ships itself; some of them there, or all of them with a dependency
+    // missing, is a deployment that was interrupted or damaged: "Partial". A display has no file of its own, so every
+    // file counts. The filter leaves out files the application's own deps.json lists: they are the application's, not remains.
+    internal static string StateOf(IReadOnlyCollection<PlanEntry> rows, Func<PlanEntry, bool> deployed)
+    {
+        int add = rows.Count(r => r.Action == PlanAction.Add), replace = rows.Count(r => r.Action == PlanAction.Replace);
+        if (add + replace == 0) return AlreadyValid;
+        var own = rows.Where(r => r.Path is TargetDiagnostics.ProxyFile or TargetDiagnostics.TestingFile && deployed(r)).ToArray();
+        if (own.Length == 0) own = [.. rows];
+        return own.All(r => r.Action == PlanAction.Add) ? Fixable : add == 0 ? "Outdated" : "Partial";
+    }
+
     internal static string KindOf(string note) =>
         new[] { DifferentBuild, VersionMismatch, UserOwned }.FirstOrDefault(k => note.StartsWith(k + ":", StringComparison.Ordinal)) ?? UserOwned;
     internal static string Detail(string note) => note.IndexOf(": ", StringComparison.Ordinal) is int i and > 0 && KindOf(note) == note[..i] ? note[(i + 2)..] : note;
@@ -985,11 +999,11 @@ internal sealed class TargetPreparationService
                 // A conflict is named by its kind (different build, version mismatch, user-owned file), never just "Conflict".
                 string? conflictNote = rows.FirstOrDefault(r => r.Action == PlanAction.Conflict)?.Note
                     ?? (component == "proxy" ? familyConflicts.FirstOrDefault()?.Note : null);
-                string state = conflictNote is not null ? PreparationVerdict.KindOf(conflictNote) : add + replace == 0 ? "Already valid" : add == rows.Length ? "Missing (fixable)" : replace > 0 && add == 0 ? "Outdated" : "Partial";
+                string state = conflictNote is not null ? PreparationVerdict.KindOf(conflictNote) : PreparationVerdict.StateOf(rows, r => r.Path == TargetDiagnostics.ProxyFile || !appAssets.ContainsKey(r.Path));
                 bool selected = capabilities.HasFlag(flag);
                 components.Add(new(label, state + (selected ? "" : " (not selected)"), conflictNote is not null && selected ? DiagnosticSeverity.Error : state == "Already valid" ? DiagnosticSeverity.Ok : DiagnosticSeverity.Warning,
                     conflictNote is not null ? PreparationVerdict.Detail(conflictNote)
-                    : state switch { "Already valid" => "already deployed (identical)", "Missing (fixable)" => $"{add} file{(add == 1 ? "" : "s")} to add", _ => $"{add} to add, {replace} to replace" }));
+                    : state switch { "Already valid" => "already deployed (identical)", "Missing (fixable)" when replace == 0 => $"{add} file{(add == 1 ? "" : "s")} to add", _ => $"{add} to add, {replace} to replace" }));
                 if (!selected) continue;
                 foreach (var row in rows)
                 {

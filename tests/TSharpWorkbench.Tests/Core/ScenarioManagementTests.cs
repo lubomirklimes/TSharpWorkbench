@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -331,6 +332,13 @@ public sealed class ScenarioManagementTests
             var again = await Wait(bridge, () => main.ScenariosWindow);
             await Settle(bridge);
             await bridge.Invoke(() => { Assert.Single(Children(app.DeskTop!).OfType<WorkbenchScenariosWindow>()); Assert.Equal(2, again.Items.Length); Assert.Equal(app.DeskTop!.GetExtent(), again.GetBounds()); again.Zoom(); Assert.Equal(moved, again.GetBounds()); });
+            // Closed while maximized: the settings still hold the normal place, and it opens and restores the same way again.
+            await bridge.Invoke(() => { again.Zoom(); Assert.Equal(app.DeskTop!.GetExtent(), again.GetBounds()); });
+            Press(Keys.kbEsc); await Until(bridge, () => main.ScenariosWindow is null);
+            await bridge.Invoke(() => Assert.Equal(moved, WorkbenchPreferences.Load(app.PreferencesPath).Window("scenarios")));
+            Send(WorkbenchDialog.ManageScenarios);
+            var third = await Wait(bridge, () => main.ScenariosWindow);
+            await bridge.Invoke(() => { Assert.Equal(app.DeskTop!.GetExtent(), third.GetBounds()); third.Zoom(); Assert.Equal(moved, third.GetBounds()); });
         });
         Assert.True(File.Exists(good) && File.Exists(bad) && File.Exists(other));
         Delete(root);
@@ -743,13 +751,11 @@ public sealed class ScenarioManagementTests
     private static void PressAlt(char digit) => Press((ushort)(Keys.kbAlt1 + (digit - '1') * 0x100));
     private static void Type(string text) { foreach (char c in text) Press(c); }
     private static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
-    private static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    private static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    private static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    private static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     private sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }

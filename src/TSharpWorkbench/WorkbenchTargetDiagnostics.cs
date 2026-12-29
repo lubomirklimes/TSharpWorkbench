@@ -366,13 +366,13 @@ internal static class TargetDiagnostics
 
         // Executable
         if (!i.Set) Add("EXE001", DiagnosticSeverity.Error, "Executable", "No target", "No target executable is set.",
-            "The project has no application executable, so nothing can be inspected or run.", "Set the executable in Project Properties (Alt+O).", null, true);
+            "The project has no application executable, so nothing can be inspected or run.", "Set the executable in Settings > Project... (F4).", null, true);
         else if (!i.Exists) Add("EXE002", DiagnosticSeverity.Error, "Executable", "Target missing", $"The target executable does not exist: {exeName}.",
-            "The file was moved, renamed or deleted, or the path is wrong.", "Correct the executable in Project Properties (Alt+O), or rebuild the target.", i.Target, true);
+            "The file was moved, renamed or deleted, or the path is wrong.", "Correct the executable in Settings > Project... (F4), or rebuild the target.", i.Target, true);
         else if (i.AccessProblem is { } access) Add("EXE003", DiagnosticSeverity.Error, "Executable", "Target unreadable", $"The target executable cannot be read: {exeName}.",
             access, "Check the file's permissions, or whether another program holds it.", i.Target, true);
         else if (!i.Portable) Add("EXE004", DiagnosticSeverity.Error, "Executable", "Not an executable", $"{exeName} is not an executable (Windows PE, Linux ELF or macOS Mach-O).",
-            "The file has no executable image header.", "Select the application's executable (.exe) in Project Properties (Alt+O).", i.Target, true);
+            "The file has no executable image header.", "Select the application's executable (.exe) in Settings > Project... (F4).", i.Target, true);
         else if (i.Main is null) Add("EXE005", DiagnosticSeverity.Warning, "Executable", "Not inspectable", $"{exeName} has no .NET application assembly beside it.",
             "Static inspection needs a framework-dependent .NET application (<name>.exe with <name>.dll). This may be a native program or a single-file bundle; "
             + "neither the framework nor the Proxy can be inspected.", "Use the framework-dependent build of the TSharpVision application.", i.Target);
@@ -516,7 +516,7 @@ internal static class TargetDiagnostics
                 default:
                     Add(prepared.State == PreparedState.Incomplete ? "PREP002" : "PREP003", DiagnosticSeverity.Error, "Preparation", "Prepared: " + prepared.State,
                         $"Prepared target: {prepared.State} - {prepared.Reasons.FirstOrDefault()}.", origin + reasons,
-                        "Re-prepare the target (Settings > Prepare Target Copy...), or select the original application in Project Properties (Alt+O).", i.Folder, any);
+                        "Re-prepare the target (Settings > Prepare Target Copy...), or select the original application in Settings > Project... (F4).", i.Folder, any);
                     break;
             }
         }
@@ -754,7 +754,7 @@ internal sealed record StartupFailure(StartupFailureKind Kind, string Title, str
         string technical = text;
         if (text.Contains("Target executable does not exist", StringComparison.Ordinal))
             return new(StartupFailureKind.MissingExecutable, "Target executable missing", "The target executable was not found.",
-                "Correct the executable in Project Properties (Alt+O), or rebuild the target.", technical);
+                "Correct the executable in Settings > Project... (F4), or rebuild the target.", technical);
         if (Assembly.Match(text) is { Success: true } m && text.Contains("FileNotFoundException", StringComparison.Ordinal))
         {
             string name = m.Groups[1].Value;

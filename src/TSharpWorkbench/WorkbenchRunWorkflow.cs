@@ -11,7 +11,7 @@ internal sealed partial class WorkbenchDialog
     internal void SelectComparison()
     {
         if(comparisonWindow?.owner is not null)comparisonWindow.Select();
-        else Error("No baseline comparison is open. Use Baselines > Compare with baseline on a Visual regression result.");
+        else Error("No baseline comparison is open. Use Baselines > Compare... on a Visual regression result.");
     }
     private WorkbenchRunRequest? activeRequest;
     private readonly Dictionary<string,WorkbenchRunRequest> requests=[];
@@ -113,11 +113,11 @@ internal sealed partial class WorkbenchDialog
         }
         else if (p.ProxyCapture != ProxyCaptureKinds.None) Add(RunArea.Evidence, "Native driver mode keeps the driver's own PNG; choose None.");
 
-        string store = p.BaselineStore is null ? "not configured (Project Properties, Alt+O)" : Relative(p.BaselineStore);
+        string store = p.BaselineStore is null ? "not configured (Settings > Project..., F4)" : Relative(p.BaselineStore);
         string storeState = "";
         int gated = 0;
         (int, int, int, int)? baselineCounts = null;
-        if (p.BaselineStore is null) { if (visual) Add(RunArea.Baselines, "Visual regression needs a baseline store. Set it in Project Properties (Alt+O)."); }
+        if (p.BaselineStore is null) { if (visual) Add(RunArea.Baselines, "Visual regression needs a baseline store. Set it in Settings > Project... (F4)."); }
         else
         {
             try

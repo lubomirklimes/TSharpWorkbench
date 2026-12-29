@@ -210,7 +210,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     private void UpdateDiagnostics()
     {
         if (diagnosticsTop is null || diagnosticsBody is null) return;
-        if (diagnose is null) { diagnosticsTop.Set("Target diagnostics: Settings > Target Diagnostics... in the Workspace."); diagnosticsBody.Set(""); return; }
+        if (diagnose is null) { diagnosticsTop.Set("Target diagnostics: Settings > Target Diagnostics... after closing this dialog."); diagnosticsBody.Set(""); return; }
         var report = diagnose(EditedExecutable());
         var (top, body) = TargetDiagnostics.Compact(report, diagnosticsTop.size.x, diagnosticsBody.size.x);
         diagnosticsTop.Set(top); diagnosticsBody.Set(body);

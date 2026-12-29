@@ -57,7 +57,7 @@ internal static class WorkbenchRecorder
         if (!context.Proxy) return "Recording is available for ordinary-application (proxy-logical) scenarios only. Diagnostic "
             + "(compiled Testing) targets run headless through their own host, so there is no window to type into.";
         if (context.ReadOnly) return "This document is read-only; recorded steps cannot be inserted into it.";
-        if (context.TargetPath is not { Length: > 0 } target) return "The project has no target executable; set it in Settings > Project Properties first.";
+        if (context.TargetPath is not { Length: > 0 } target) return "The project has no target executable; set it in Settings > Project... (F4) first.";
         if (!File.Exists(target)) return Path.GetFileName(target) + " does not exist; recording needs the target executable.";
         if (!OperatingSystem.IsWindows()) return "Physical recording is qualified on Windows only.";
         return null;

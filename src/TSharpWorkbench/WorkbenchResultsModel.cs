@@ -291,7 +291,7 @@ internal static class ResultText
         Add("Scenario", descriptor is null ? r.ScenarioId : $"{descriptor.Name} ({r.ScenarioId})");
         Add("Source", descriptor is null ? "not in the current catalog (removed, renamed or another target); this run's evidence is unchanged"
             : descriptor.External is not { Source.Length: > 0 } x ? "compiled diagnostic scenario (no external JSON document)"
-            : $"external JSON {Path.GetFileName(x.Source)}" + (x.FixtureId.Length > 0 ? $", bound to fixture {x.FixtureId}" : ", Black-Box Mode") + " (Results > Show in Scenarios)");
+            : $"external JSON {Path.GetFileName(x.Source)}" + (x.FixtureId.Length > 0 ? $", bound to fixture {x.FixtureId}" : ", Black-Box Mode") + " (Run Explorer: Show in Scenarios)");
         if (entries.Select(e => e.BaselineScenarioId).FirstOrDefault(b => b is not null) is { } baselineId)
             Add("Baselines", $"baseline identity {baselineId} (explicit executionScenario mapping); run identity stays {r.ScenarioId}");
         Add("Grid", r.Size + (setup is null ? "" : "   test mode " + setup.ModeName));

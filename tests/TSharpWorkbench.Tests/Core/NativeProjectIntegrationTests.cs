@@ -120,11 +120,10 @@ public sealed class NativeProjectIntegrationTests
                     await Until(bridge, () => Modal(app, "New Test") is null);
                     await Wait(bridge, () => project.TestExplorer);
                 }
-                // The explorer lists Tests by their generated id: find the second one by its title.
-                int second = -1;
+                // The explorer lists Tests by title, whatever their generated ids are.
+                const int second = 1;
                 await bridge.Invoke(() =>
                 {
-                    second = project.Native!.Session.Tests.ToList().FindIndex(t => t.Title == "Shared test 1");
                     Descendants(project.TestExplorer!).OfType<TListBox>().Single().FocusItemNum(second);
                 });
                 await Capture(bridge, "test-explorer-populated");

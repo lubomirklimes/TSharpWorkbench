@@ -49,8 +49,8 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         if (projectDefaults.ScenarioFiles.Length == 0)
             return "This project has no attached scenario files. Scenario Manager > New... creates one; Add files... or Add folder... attaches existing JSON files.";
         if (ReferenceEquals(desktop.current, this) && scenarios.Current is { External: null } compiled)
-            return $"{compiled.Id} is a compiled scenario of the target, not an attached JSON file; only attached files can be edited or removed. Choose one in Scenarios > Manage scenarios (Alt+2).";
-        return "Select an attached scenario file first: Scenarios > Manage scenarios (Alt+2), or an external scenario in the Workspace.";
+            return $"{compiled.Id} is a compiled scenario of the target, not an attached JSON file; only attached files can be edited or removed. Choose one in Tests > Scenario Manager... (Alt+2).";
+        return "Select an attached scenario file first: Tests > Scenario Manager... (Alt+2), or an external scenario in the Workspace.";
     }
 
     private void ScenarioCommand(ushort command)
@@ -194,7 +194,7 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         {
             var info = ScenarioFiles.Inspect(path);
             if (AttachProblem(info, files) is { } problem) { Status($"Saved {name}; it is not attached to this project ({problem})"); return; }
-            if (Confirm(desktop, "Attach Scenario?", $"Saved {name}.\n\nAttach it to this project so it is listed in the Workspace catalog?\n\n{path}", "~A~ttach") != Views.cmYes)
+            if (Confirm(desktop, "Attach Scenario?", $"Saved {name}.\n\nAttach it to this project so it is listed in its scenario catalog?\n\n{path}", "~A~ttach") != Views.cmYes)
             { Status($"Saved {name}; it is not attached to this project."); return; }
             scenarioFolder = Path.GetDirectoryName(path);
             SetScenarioFiles([.. files, path], $"Saved {name} and attached it; Ctrl+S saves the project.", path);
@@ -204,7 +204,7 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         RecheckScenarioFiles(path);
         if (busy && activeRequest is not null)
         { Error($"Saved {name}. A run is active: press F2 after it to refresh Scenario Manager; until then a run of this scenario is refused as stale."); return; }
-        if (target.Data.Length == 0 || !File.Exists(target.Data)) { Status($"Saved {name}. Set the executable in Project Properties (Alt+O) to load the scenarios."); return; }
+        if (target.Data.Length == 0 || !File.Exists(target.Data)) { Status($"Saved {name}. Set the executable in Settings > Project... (F4) to load the scenarios."); return; }
         Status($"Saved {name}; refreshing the catalog (no scenario runs).");
         if (busy) { afterRun = LoadCatalog; cancellation?.Cancel(); }
         else LoadCatalog();
@@ -216,7 +216,7 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         {
             scenariosWindow = new WorkbenchScenariosWindow(desktop, WorkbenchPreferences.Load(preferences.StoragePath).Window("scenarios"));
             var window = scenariosWindow;
-            window.Closed = () => { if (ReferenceEquals(scenariosWindow, window)) scenariosWindow = null; RememberWindow("scenarios", window); };
+            window.Closed = normal => { if (ReferenceEquals(scenariosWindow, window)) scenariosWindow = null; RememberWindow("scenarios", normal); };
             desktop.Insert(window);
             if (window.size.x != desktop.size.x || window.size.y != desktop.size.y) window.Zoom();
         }
@@ -280,7 +280,7 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
         RecheckScenarioFiles(focus);
         Status(message);
         if (target.Data.Length == 0 || !File.Exists(target.Data))
-        { Status(message + " Set the executable in Project Properties (Alt+O) to load the scenarios."); return; }
+        { Status(message + " Set the executable in Settings > Project... (F4) to load the scenarios."); return; }
         // The new list is loaded in the background; a loading already in progress is cancelled and restarted.
         if (busy) { afterRun = LoadCatalog; cancellation?.Cancel(); }
         else LoadCatalog();

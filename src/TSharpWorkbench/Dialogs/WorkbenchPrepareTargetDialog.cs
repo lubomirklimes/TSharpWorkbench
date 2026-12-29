@@ -344,7 +344,7 @@ internal sealed class WorkbenchPrepareTargetDialog : TDialog
         lines.AddRange(WorkbenchText.Wrap("Use it as this project's executable? The project is marked changed (not saved); scenario files, marks and the "
             + "session Run configuration are kept. The original stays available:", w - 6));
         lines.Add("  " + WorkbenchText.Path(original, w - 8));
-        lines.AddRange(WorkbenchText.Wrap("To switch back later, select the original executable in Project Properties (Alt+O).", w - 6));
+        lines.AddRange(WorkbenchText.Wrap("To switch back later, select the original executable in Settings > Project... (F4).", w - 6));
         int h = Math.Min(desktop.size.y, lines.Count + 6);
         using var dialog = new UseDialog(new(0, 0, w, h), destination) { helpCtx = WorkbenchApp.DialogContext };
         dialog.options |= Views.ofCentered;

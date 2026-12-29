@@ -30,7 +30,7 @@
     "Id": 2,
     "Title": "Start Page",
     "Paragraphs": [
-      "Open a recent project with Up/Down and Enter. Ctrl+O opens a project file; Ctrl+N creates an untitled project. Esc closes the Start Page without exiting Workbench.",
+      "Open a recent project with Up/Down and Enter. Ctrl+O opens a project file; Ctrl+N asks for the name of a new .tsw project. Esc closes the Start Page without exiting Workbench.",
       "A project stores target, scenario files, run settings and baseline location. Recent projects and local view preferences are kept in user settings.",
       "Create or open a .tsw archive. Recover resumes retained working changes. Discard quarantines them, and Cancel leaves them available for later."
     ],
@@ -44,9 +44,9 @@
     "Id": 3,
     "Title": "Project Overview and Test Explorer",
     "Paragraphs": [
-      "Ctrl+N, Ctrl+O and Ctrl+S create, open and save native .tsw archives. Save As switches the active project. Project close offers Save, Discard or Cancel; Cancel is the default.",
+      "Ctrl+N, Ctrl+O and Ctrl+S create, open and save native .tsw archives. A session started with tui --target is untitled: Save asks for its .tsw file. Save As switches the active project. Project close offers Save, Discard or Cancel; Cancel is the default.",
       "Project > Properties... (F3 or Alt+1) opens the read-only Project Information dialog. Ctrl+P shows complete paths and Esc closes the dialog. Settings > Project... (F4) edits configuration. Settings > Environments... manages profiles. Window opens Test Explorer, Scenario Manager, Run Explorer, Results, Baseline Explorer and Messages. Working windows remain open while you switch; closing one does not close the project. Child editing and confirmation dialogs are modal.",
-      "Test Explorer defines independent Tests with a title, description, documented preconditions, exactly one Scenario and one or more Environments. Space marks Tests; Tests menu marking commands use the same marks. F5 opens Configure Test Run, including from Test Explorer. Mode filters Black-Box and White-Box execution. Description and Preconditions use multiline editors: Enter inserts a newline, Tab and Shift+Tab change fields, Alt+S saves, Esc or Alt+C cancels. Scenario labels show their original IDs. Environments are marked inline with Space or a mouse click on the row, and the selected count updates. A double-click does not toggle the selection twice.",
+      "Test Explorer defines independent Tests with a title, description, documented preconditions, exactly one Scenario and one or more Environments. The list is ordered by title. Space marks Tests; Tests menu marking commands use the same marks. F5 opens Configure Test Run, including from Test Explorer. Mode filters Black-Box and White-Box execution. Description and Preconditions use multiline editors: Enter inserts a newline, Tab and Shift+Tab change fields, Alt+S saves, Esc or Alt+C cancels. Scenario labels show their original IDs. Environments are marked inline with Space or a mouse click on the row, and the selected count updates. A double-click does not toggle the selection twice.",
       "Run Explorer and Overview summarize Overall outcomes. Functional success with missing, mismatched or invalid visual baselines is not Overall Passed. Project Save commits run evidence and adopted baselines inside the archive."
     ],
     "Links": [
@@ -251,14 +251,14 @@
       "  Alt+N Append  Alt+L Insert at selection  Alt+E Replace selection  Alt+D Discard; keys pressed in Workbench are never recorded.",
       "  Invalid files open read-only and are never written; a file changed on disk is never overwritten (Reload or Save as).",
       "",
-      "Workspace",
+      "Workspace  (sessions opened with --target or from a .twproj file)",
       "  Tab, Shift+Tab   Groups, Search, Scenarios, Details",
       "  Space, Enter     Mark or unmark the focused scenario (double-click also marks)",
       "  Ins              Mark or unmark and move to the next scenario",
       "  Left, Right      Collapse or expand a group; Enter toggles a group with children",
       "  Alt+S Groups   Alt+C Scenarios   Alt+E Search   Alt+D Details",
       "  Every scenario is listed for every driver; a run records what the chosen driver cannot execute as Skipped",
-      "  F3 Overview  F4 Properties...  F5 Run...  F6 Results   (Alt+O, Alt+U and Alt+L also work)",
+      "  F3 Information  F4 Properties...  F5 Run...  F6 Results   (Alt+O, Alt+U and Alt+L also work)",
       "  Project Information (F3)  project data and recent runs   Ctrl+P Full paths   Esc Close",
       "  Esc              Nothing (never cancels a run; use Run Monitor or Runs > Cancel Run)",
       "",

@@ -29,7 +29,7 @@ internal static class WorkbenchTargetLauncher
     {
         if (Running) throw new InvalidOperationException("The application is already running.");
         Cleanup();
-        if (project.Target is not { Length: > 0 } target) throw new ArgumentException("The project has no target executable; set it in Settings > Project Properties first.");
+        if (project.Target is not { Length: > 0 } target) throw new ArgumentException("The project has no target executable; set it in Settings > Project... (F4) first.");
         target = Path.GetFullPath(target);
         if (!File.Exists(target)) throw new ArgumentException(Path.GetFileName(target) + " does not exist.");
         TargetLaunch.Validate(project.TargetArguments, project.TargetEnvironment);

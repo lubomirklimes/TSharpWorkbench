@@ -81,9 +81,10 @@ internal sealed partial class WorkbenchDialog : IResultsHost
         resultsWindow.Closed = () => { resultsWindow = null; RememberWindow("results", window); };
         desktop.Insert(resultsWindow); resultsWindow.Select();
     }
-    private void RememberWindow(string name, TView window)
+    private void RememberWindow(string name, TView window) => RememberWindow(name, window.GetBounds());
+    private void RememberWindow(string name, TRect bounds)
     {
-        try { WorkbenchPreferences.Update(preferences.StoragePath, p => p.WithWindow(name, window.GetBounds())); }
+        try { WorkbenchPreferences.Update(preferences.StoragePath, p => p.WithWindow(name, bounds)); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
     internal static string[] RunFolders(string folder)
@@ -449,7 +450,7 @@ internal sealed partial class WorkbenchDialog : IResultsHost
 
     private void BrowseBaselines()
     {
-        if (projectDefaults.BaselineStore is null) throw new ArgumentException("No baseline store is configured. Set one in Project Properties (Alt+O).");
+        if (projectDefaults.BaselineStore is null) throw new ArgumentException("No baseline store is configured. Set one in Settings > Project... (F4).");
         int? candidates = null;
         if (ViewedRun is { RunRoot.Length: > 0 } run && Directory.Exists(run.RunRoot))
             try { candidates = Directory.GetFiles(run.RunRoot, "*.candidate.json").Length; } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }

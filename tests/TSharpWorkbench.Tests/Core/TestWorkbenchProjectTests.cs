@@ -90,8 +90,7 @@ public sealed class TestWorkbenchProjectTests
                     main.Locate(new(2,1,104,31)); Capture("resized"); main.Zoom(); Capture("maximized"); main.Zoom(); main.Locate(app.DeskTop.GetExtent());
                     Command(app,WorkbenchDialog.MarkAll); Assert.DoesNotContain("selftest/failure/wrong-expectations",main.TestList.MarkedIds);
                     Command(app,WorkbenchDialog.ClearSelection); Assert.Empty(main.TestList.MarkedIds); main.TestList.Toggle("sample/status/context");
-                    // This session has no .tsw project: Save explains it and writes nothing. The file is the CLI document of the same setup.
-                    Assert.False(main.SaveProject(false,path)); Assert.False(File.Exists(path));
+                    // The CLI document of the same setup opens as such.
                     main.CaptureProject().Save(path); main.TestList.ClearMarks(); Assert.False(main.Dirty);   // a dirty session would ask first
                     app.ActivateProject(WorkbenchProject.Load(path),path);
                 });

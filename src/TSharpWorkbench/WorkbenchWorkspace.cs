@@ -65,15 +65,15 @@ internal sealed partial class WorkbenchDialog
         groups.Collapsed.Clear(); groups.Collapsed.UnionWith(view?.CollapsedGroups ?? project.CollapsedGroups);
         savedProject = CaptureProject(); UpdateProjectTitle(); UpdateHeader();
         if (project.Target.Length > 0 && !File.Exists(project.Target))
-            Error($"The project target is missing: {Path.GetFileName(project.Target)}. Correct it in Project Properties (Alt+O), then press F2.", "Missing project target: " + project.Target);
+            Error($"The project target is missing: {Path.GetFileName(project.Target)}. Correct it in Settings > Project... (F4), then press F2.", "Missing project target: " + project.Target);
     }
 
-    // TFileDialog navigates only when SetData receives a wildcard. A literal "<project>.twproj" left the dialog in the
+    // TFileDialog navigates only when SetData receives a wildcard. A literal "<project>.tsw" left the dialog in the
     // process directory (the Open Run defect pattern), so start from the project's (or most recent) folder.
     internal static string ProjectDialogStart(string? current) =>
         Path.Combine(current is null ? Environment.CurrentDirectory : InitialDirectory(current), "*.tsw");
     // An untitled project's Save as lists the nearest existing folder and proposes the suggested file
-    // (<Documents>\TSharpWorkbench\<name>\<name>.twproj); Enter accepts it, typing replaces it.
+    // (<Documents>\TSharpWorkbench\<name>\<name>.tsw); Enter accepts it, typing replaces it.
     // The framework file dialog opens 49 columns wide; wider, a long path stays readable (its controls grow with it).
     internal static void Widen(TFileDialog picker, TDeskTop desktop) => picker.GrowTo(Math.Max(picker.size.x, Math.Min(100, desktop.size.x - 4)), picker.size.y);
     internal static string? ChooseProjectPath(TDeskTop desktop, bool save, string? current, string? suggested = null)
@@ -91,26 +91,30 @@ internal sealed partial class WorkbenchDialog
     }
     // Saving needs only project configuration: no run, result, capture or baseline. Scenario loading may
     // still be in progress (it can take the whole discovery deadline for an ordinary application); only an active run waits.
-    internal bool SaveProject(bool saveAs, string? explicitPath = null)
+    // An untitled session (tui --target) has no file yet: Save and Save as both ask for one and make it a native project.
+    // A session opened from a .twproj keeps its CLI document and is never written. closing: the window goes away, so
+    // its scenarios are not loaded again.
+    internal bool SaveProject(bool saveAs, string? explicitPath = null, bool closing = false)
     {
-        if (busy && activeRequest is not null) { Error("Tests are running. Save the project when the run has finished, or cancel the run (Test > Cancel run)."); return false; }
-        if (Native is null) { Error("This session has no native project. Create or open a .tsw project first."); return false; }
-        string? copyPath = saveAs ? explicitPath ?? ChooseProjectPath(desktop, true, ProjectPath) : null;
-        if (saveAs && copyPath is null) return false;
-        if (saveAs && (busy || ScenarioEditors.Any(e => e.Document.Dirty)))
+        if (busy && activeRequest is not null) { Error("Tests are running. Save the project when the run has finished, or cancel the run (Runs > Cancel Run)."); return false; }
+        bool untitled = Native is null && ProjectPath is null;
+        if (Native is null && !untitled) { Error("This session has no native project. Create or open a .tsw project first."); return false; }
+        if ((saveAs || untitled) && (busy || ScenarioEditors.Any(e => e.Document.Dirty)))
         {
             Error("Finish scenario loading or running and save open scenario drafts before Save As.");
             return false;
         }
+        string? copyPath = saveAs || untitled ? explicitPath ?? ChooseProjectPath(desktop, true, ProjectPath, untitled ? ProjectLocation.SuggestedFile(projectDefaults.Name) : null) : null;
+        if ((saveAs || untitled) && copyPath is null) return false;
         try
         {
             foreach (var editor in ScenarioEditors)
                 if (!editor.SaveForProject()) { editor.Select(); return false; }
-            Native.Store(CaptureProject());
+            Native?.Store(CaptureProject());
             if (copyPath is not null)
             {
-                Native.Session.SaveCopy(copyPath);
-                var prepared = NativeProject.Open(copyPath);
+                Native?.Session.SaveCopy(copyPath);
+                var prepared = Native is null ? CreateFromSession(copyPath) : NativeProject.Open(copyPath);
                 WorkbenchProject settings;
                 try
                 {
@@ -121,7 +125,7 @@ internal sealed partial class WorkbenchDialog
                         settings = settings with { OutputRoot = ProjectLocation.DefaultRuns(copyPath, settings.Name) };
                         prepared.Store(settings); prepared.Session.Save();
                     }
-                    Native.Session.Close(CloseChoice.Discard);
+                    Native?.Session.Close(CloseChoice.Discard);
                 }
                 catch
                 {
@@ -133,14 +137,14 @@ internal sealed partial class WorkbenchDialog
                 history.Clear(); runInfo.Clear(); requests.Clear(); resultIndex = 0;
                 resultsWindow?.Reload(); ReloadRunExplorer(); baselineExplorer?.Reload();
                 ApplyProject(settings, copyPath);
-                InvalidateCatalog();
+                // The scenarios are the same, only their files moved: the marks stay while the catalog is read again.
                 RecheckScenarioFiles();
-                LoadCatalog();
+                if (!closing) LoadCatalog();
                 ProjectSaved?.Invoke(copyPath);
-                Status("Switched to " + copyPath);
+                Status((untitled ? "Saved native project: " : "Switched to ") + copyPath);
                 return true;
             }
-            Native.Session.Save();
+            Native!.Session.Save();
             savedProject = CaptureProject(); UpdateProjectTitle(); UpdateHeader();
             ProjectSaved?.Invoke(ProjectPath!); Status("Saved native project: " + ProjectPath); return true;
         }
@@ -149,6 +153,30 @@ internal sealed partial class WorkbenchDialog
             Fail("Cannot Save Project", SaveFailure(copyPath ?? ProjectPath, ex) + " Your changes remain recoverable; the project stays open.", ex.ToString());
             return false;
         }
+    }
+    // The native project of an untitled session: its settings and its own copies of the attached scenarios. Nothing is
+    // left behind when it cannot be written; the session stays untitled and Save can be tried again.
+    private NativeProject CreateFromSession(string path)
+    {
+        var project = CaptureProject();
+        string name = project.Name == ProjectLocation.DefaultName ? Path.GetFileNameWithoutExtension(path) : project.Name;
+        string folder = Path.GetDirectoryName(path)!;
+        // Only the suggested folder is created; any other folder has to exist, as for every project file.
+        if (string.Equals(Path.GetExtension(path), ".tsw", StringComparison.OrdinalIgnoreCase)
+            && WorkbenchPreferences.SamePath(folder, ProjectLocation.SuggestedFolder(project.Name))) Directory.CreateDirectory(folder);
+        var created = NativeProject.Create(path, name);
+        try
+        {
+            WorkbenchEnvironments.Provision(created.Session);
+            created.Store(project with
+            {
+                Name = name, ScenarioFiles = created.Import(project.ScenarioFiles),
+                OutputRoot = ProjectLocation.IsDefaultRuns(project.OutputRoot, null, project.Name) ? ProjectLocation.DefaultRuns(path, name) : project.OutputRoot
+            });
+            created.Session.Save();
+            return created;
+        }
+        catch { created.Session.Close(CloseChoice.Discard); created.Dispose(); throw; }
     }
     // Plain reason without the temporary file name the atomic save writes first.
     private static string SaveFailure(string? path, Exception ex)
@@ -179,7 +207,7 @@ internal sealed partial class WorkbenchDialog
         string[] changes = ChangedGroups();
         if (Native is not null && ScenarioEditors.Any(e => e.Document.Dirty)) changes = [.. changes, "open scenario editor changes"];
         ushort choice = UnsavedChanges(desktop, projectDefaults.Name, changes, ProjectPath);
-        if (choice == Views.cmYes) { if (!SaveProject(false)) return false; nativeCloseChoice = CloseChoice.Save; return true; }
+        if (choice == Views.cmYes) { if (!SaveProject(false, closing: true)) return false; nativeCloseChoice = CloseChoice.Save; return true; }
         if (choice == Views.cmNo) { nativeCloseChoice = CloseChoice.Discard; return true; }
         nativeCloseChoice = null; return false;
     }
@@ -396,7 +424,7 @@ internal sealed partial class WorkbenchDialog
         var rows = new List<(string, string)>
         {
             ("Project", projectDefaults.Name + (Dirty ? "  (unsaved changes, Ctrl+S saves)" : "")),
-            ("Project file", ProjectPath ?? "not saved yet (Project > Save as... chooses the file)"),
+            ("Project file", ProjectPath ?? "not saved yet (Project > Save As... chooses the file)"),
             ("Target", exe.Length == 0 ? "none (Settings > Project..., F4)" : exe + (File.Exists(exe) ? "" : "  (missing)")),
             ("Target state", summary.State),
             ("Scenarios", summary.Loaded["Scenarios  ".Length..]),

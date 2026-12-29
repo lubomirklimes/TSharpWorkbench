@@ -120,7 +120,7 @@ internal static class ScenarioFiles
                         note = $"Target deployment: not ready - {blocking.Message} {blocking.Action}";
                 }
                 result.Add(targetSet ? new(info, note is null ? "Ready" : "Valid", null, bound) { Note = note }
-                    : new(info, "No target", "Set the application executable in Project Properties (Alt+O); Proxy scenarios run against that ordinary application.", bound));
+                    : new(info, "No target", "Set the application executable in Settings > Project... (F4); Proxy scenarios run against that ordinary application.", bound));
                 continue;
             }
             string fixture = info.Document.Fixture;
@@ -132,7 +132,7 @@ internal static class ScenarioFiles
             if (compiled is null)
             {
                 result.Add(new(info, "Not bound", targetSet ? $"Fixture '{fixture}' is bound when the catalog is refreshed (F2 or Tests > Scenario Manager, then F2)."
-                    : $"Set the diagnostic target executable in Project Properties (Alt+O); fixture '{fixture}' is bound against it.")); continue;
+                    : $"Set the diagnostic target executable in Settings > Project... (F4); fixture '{fixture}' is bound against it.")); continue;
             }
             try { result.Add(new(info, "Bound", null, ExternalScenarios.Merge(compiled, [info.Document], legacyFixtures).Last())); }
             catch (ExternalScenarioException ex)

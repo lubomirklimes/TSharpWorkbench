@@ -202,7 +202,8 @@ internal sealed class LifecycleProcess : IDisposable
         Assert.True(Process.ExitCode == 0, $"exit code {Process.ExitCode}: {_stderr.Result}");
         foreach (int id in children)
         {
-            try { using var c = Process.GetProcessById(id); Assert.True(c.HasExited || !IsDescendantOf(c, Process.Id), $"child process {id} ({c.ProcessName}) survived"); }
+            // Whose process it is comes first: a stranger that got the PID may refuse to be asked (access denied).
+            try { using var c = Process.GetProcessById(id); if (IsDescendantOf(c, Process.Id)) Assert.True(c.HasExited, $"child process {id} survived"); }
             catch (ArgumentException) { } // already gone
         }
         Assert.False(Native.IsWindow(Hwnd), "SDL window still exists after exit");

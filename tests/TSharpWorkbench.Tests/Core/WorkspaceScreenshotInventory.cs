@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -265,7 +266,7 @@ public sealed class WorkspaceScreenshotInventory
             }
             catch (OperationCanceledException) when (optional) { return null!; }
         }
-        private async Task Settle(int milliseconds = 80) { await bridge.Invoke(() => { }); await Task.Delay(milliseconds); await bridge.Invoke(() => { }); }
+        private Task Settle(int milliseconds = 80, [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, milliseconds, line: line);
         private static void Press(ushort key)
         {
             var ev = new TEvent { What = Events.evKeyDown }; ev.keyDown.keyCode = key; ev.keyDown.charScan = new CharScanType(key);

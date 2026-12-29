@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -164,7 +165,7 @@ public sealed class RunUxTests
                 await bridge.Invoke(() => { dialog.Mode.value = 1; dialog.Mode.DrawView(); Nudge(dialog); });
                 await bridge.Invoke(() =>
                 {
-                    Assert.Contains(dialog.Problems, p => p.Area == RunArea.Baselines && p.Text.Contains("Project Properties"));
+                    Assert.Contains(dialog.Problems, p => p.Area == RunArea.Baselines && p.Text.Contains("Settings > Project..."));
                     Assert.False(dialog.VisualPolicy.GetState(Views.sfDisabled));
                     Assert.Contains("not configured", dialog.Inline);
                 });
@@ -793,13 +794,11 @@ public sealed class RunUxTests
         await Until(bridge, () => ReferenceEquals(app.DeskTop!.current, window));
     }
     private static void Send(ushort command) { var ev = new TEvent { What = Events.evCommand }; ev.message.command = command; TEventQueue.Enqueue(ev); }
-    private static async Task Settle(Bridge bridge) { await bridge.Invoke(() => { }); await Task.Delay(60); await bridge.Invoke(() => { }); }
-    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30) => Wait(bridge, () => predicate() ? "" : null, seconds);
-    private static async Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30) where T : class
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (true) { T? value = null; await bridge.Invoke(() => value = predicate()).WaitAsync(timeout.Token); if (value is not null) return value; await Task.Delay(20, timeout.Token); }
-    }
+    private static Task Settle(Bridge bridge, [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) => UiWait.Settle(bridge.Invoke, null, file, line);
+    private static Task Until(Bridge bridge, Func<bool> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) =>
+        UiWait.Until(bridge.Invoke, predicate, seconds, what, file, line);
+    private static Task<T> Wait<T>(Bridge bridge, Func<T?> predicate, int seconds = 30, [CallerArgumentExpression(nameof(predicate))] string what = "", [CallerFilePath] string file = "", [CallerLineNumber] int line = 0) where T : class =>
+        UiWait.For(bridge.Invoke, predicate, seconds, what, file, line);
     private sealed class Bridge : TView
     {
         private sealed class Work(Action action) : IInfo { internal Action Action { get; } = action; }
