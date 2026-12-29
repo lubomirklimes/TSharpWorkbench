@@ -1,14 +1,14 @@
 <Project>
   <ItemGroup>
-    <PackageVersion Include="TSharpVision" Version="1.5.0" />
-    <PackageVersion Include="TSharpVision.Drivers.Console" Version="1.5.0" />
-    <PackageVersion Include="TSharpVision.Drivers.Terminal" Version="1.5.0" />
-    <PackageVersion Include="TSharpVision.Drivers.SDL" Version="1.5.0" />
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.12" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="TSharpVision" Version="$(TSharpVisionVersion)" />
+    <PackageVersion Include="TSharpVision.Drivers.Console" Version="$(TSharpVisionVersion)" />
+    <PackageVersion Include="TSharpVision.Drivers.Terminal" Version="$(TSharpVisionVersion)" />
+    <PackageVersion Include="TSharpVision.Drivers.SDL" Version="$(TSharpVisionVersion)" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
-    <PackageVersion Include="Xunit.SkippableFact" Version="1.5.23" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />
-    <PackageVersion Include="coverlet.collector" Version="6.0.4" />
+    <PackageVersion Include="Xunit.SkippableFact" Version="1.5.85" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
+    <PackageVersion Include="coverlet.collector" Version="10.1.1" />
   </ItemGroup>
 </Project>

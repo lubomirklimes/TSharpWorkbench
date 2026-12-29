@@ -438,11 +438,10 @@ public sealed class SdlGpuPath : INativePath
         SDLGpuRenderer renderer = _driver!.RendererForTesting!;
         SDL3.SDL.GetWindowSizeInPixels(_driver.WindowForTesting, out int pw, out int ph);
         Task<GpuFrameCapture> pending = renderer.RequestCaptureForTesting((uint)pw, (uint)ph, GpuTimeout);
-        _driver.PumpMessages();
-        NativeSupport.DrainEvents();
-        if (!pending.Wait(GpuTimeout + TimeSpan.FromSeconds(10)))
-            throw new TimeoutException("the render thread did not serve the capture (no frame submitted?)");
-        GpuFrameCapture g = pending.Result;
+        // This thread owns the window and there is no application loop here: it pumps until the readback is complete.
+        PumpUntilCompleted(pending, () => { _driver.PumpMessages(); NativeSupport.DrainEvents(); },
+            GpuTimeout + TimeSpan.FromSeconds(10), () => renderer.CancelDiagnosticCapture(pending));
+        GpuFrameCapture g = pending.GetAwaiter().GetResult(); // completed: never waits
         var c = new NativeCapture
         {
             Image = new NativeImage(g.Width, g.Height, g.Rgba),
@@ -457,6 +456,24 @@ public sealed class SdlGpuPath : INativePath
         c.Details["swapchain.framesPresented"] = g.FramesPresented.ToString();
         c.Details["swapchain.framesSkipped"] = g.FramesSkipped.ToString();
         return c;
+    }
+
+    /// <summary>Runs <paramref name="pump"/> on this thread until <paramref name="pending"/> is completed in any way. After
+    /// <paramref name="limit"/> it abandons the request and throws.</summary>
+    internal static void PumpUntilCompleted(Task pending, Action pump, TimeSpan limit, Action abandon)
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            pump();
+            if (pending.IsCompleted) return;
+            if (clock.Elapsed > limit)
+            {
+                abandon();
+                throw new TimeoutException("the GPU capture was not completed while the driver was pumped (no frame submitted?)");
+            }
+            Thread.Sleep(1);
+        }
     }
 
     public List<string> Shutdown()

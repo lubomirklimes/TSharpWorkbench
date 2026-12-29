@@ -1,0 +1,95 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "semantic/outcomes",
+  "title": "Refused and unclear targets",
+  "description": "Each target or action that must not be carried out has its own outcome.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {
+      "kind": "perform",
+      "target": {
+        "name": "archive"
+      },
+      "action": "invoke",
+      "outcome": "disabled"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "Button",
+        "text": "Same"
+      },
+      "action": "invoke",
+      "outcome": "ambiguous"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "missing"
+      },
+      "action": "invoke",
+      "outcome": "notFound"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "status"
+      },
+      "action": "toggle",
+      "outcome": "unsupported"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Beta",
+        "within": {
+          "name": "orders"
+        }
+      },
+      "action": "select",
+      "outcome": "unverifiable"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Beta",
+        "within": {
+          "name": "orders"
+        }
+      },
+      "action": "select",
+      "identity": "position"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "role": "ListItem",
+        "text": "Beta",
+        "within": {
+          "name": "orders"
+        }
+      },
+      "states": [
+        "selected"
+      ]
+    },
+    {
+      "kind": "checkpoint",
+      "id": "unchanged",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Ready"
+        }
+      ]
+    }
+  ]
+}

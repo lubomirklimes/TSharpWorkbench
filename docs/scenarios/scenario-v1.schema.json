@@ -1238,6 +1238,235 @@
             "kind",
             "id"
           ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Backend proxy-logical, TSharpVision 2.0 or later. An action through automation, not keyboard or mouse input.",
+          "properties": {
+            "kind": {
+              "const": "perform"
+            },
+            "note": {
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/semanticSelector"
+            },
+            "action": {
+              "enum": [
+                "invoke",
+                "focus",
+                "select",
+                "toggle",
+                "setText",
+                "expand",
+                "collapse"
+              ]
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "outcome": {
+              "enum": [
+                "success",
+                "notFound",
+                "ambiguous",
+                "incomplete",
+                "unverifiable",
+                "stale",
+                "unsupported",
+                "disabled",
+                "hidden",
+                "blocked",
+                "refused",
+                "invalidArgument"
+              ],
+              "default": "success"
+            },
+            "identity": {
+              "enum": [
+                "exact",
+                "position"
+              ],
+              "default": "exact"
+            },
+            "completion": {
+              "enum": [
+                "settled",
+                "accepted"
+              ],
+              "default": "settled"
+            }
+          },
+          "required": [
+            "kind",
+            "target",
+            "action"
+          ],
+          "if": {
+            "properties": {
+              "action": {
+                "const": "setText"
+              }
+            },
+            "required": [
+              "action"
+            ]
+          },
+          "then": {
+            "required": [
+              "text"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "text"
+              ]
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Backend proxy-logical, TSharpVision 2.0 or later. Observes the settled application through automation.",
+          "properties": {
+            "kind": {
+              "const": "expect"
+            },
+            "note": {
+              "type": "string"
+            },
+            "target": {
+              "$ref": "#/$defs/semanticSelector"
+            },
+            "outcome": {
+              "enum": [
+                "found",
+                "notFound",
+                "ambiguous",
+                "incomplete"
+              ],
+              "default": "found"
+            },
+            "value": {
+              "type": "string",
+              "maxLength": 1024
+            },
+            "states": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 16,
+              "uniqueItems": true,
+              "items": {
+                "enum": [
+                  "visible",
+                  "enabled",
+                  "focused",
+                  "selected",
+                  "checked",
+                  "modal",
+                  "active",
+                  "default",
+                  "password",
+                  "hasSubmenu",
+                  "indeterminate",
+                  "truncated",
+                  "expanded",
+                  "collapsed",
+                  "current",
+                  "!visible",
+                  "!enabled",
+                  "!focused",
+                  "!selected",
+                  "!checked",
+                  "!modal",
+                  "!active",
+                  "!default",
+                  "!password",
+                  "!hasSubmenu",
+                  "!indeterminate",
+                  "!truncated",
+                  "!expanded",
+                  "!collapsed",
+                  "!current"
+                ]
+              }
+            },
+            "modal": {
+              "enum": [
+                "none",
+                "any"
+              ]
+            },
+            "timeoutMilliseconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 25000
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "anyOf": [
+            {
+              "required": [
+                "target"
+              ]
+            },
+            {
+              "required": [
+                "modal"
+              ]
+            }
+          ],
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "outcome": {
+                    "enum": [
+                      "notFound",
+                      "ambiguous",
+                      "incomplete"
+                    ]
+                  }
+                },
+                "required": [
+                  "outcome"
+                ]
+              },
+              "then": {
+                "not": {
+                  "anyOf": [
+                    {
+                      "required": [
+                        "value"
+                      ]
+                    },
+                    {
+                      "required": [
+                        "states"
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          ],
+          "dependentRequired": {
+            "value": [
+              "target"
+            ],
+            "states": [
+              "target"
+            ],
+            "outcome": [
+              "target"
+            ]
+          }
         }
       ]
     },
@@ -1308,6 +1537,111 @@
         "rule",
         "reason"
       ]
+    },
+    "semanticSelector": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Every given property must match exactly one node of the application's automation tree. Prefer name. At most 8 may be nested.",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "role": {
+          "enum": [
+            "Unknown",
+            "Application",
+            "Desktop",
+            "Window",
+            "Dialog",
+            "Group",
+            "MenuBar",
+            "Menu",
+            "MenuItem",
+            "StatusLine",
+            "StatusItem",
+            "Button",
+            "Label",
+            "Text",
+            "InputLine",
+            "CheckBoxGroup",
+            "CheckBox",
+            "RadioGroup",
+            "RadioButton",
+            "ListBox",
+            "ListItem",
+            "ScrollBar",
+            "ProgressBar",
+            "Editor",
+            "Table",
+            "TableColumn",
+            "TableRow",
+            "Custom",
+            "ComboBox",
+            "Tree",
+            "TreeItem"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "type": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_`]{0,127}$"
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "\\S"
+        },
+        "within": {
+          "$ref": "#/$defs/semanticSelector"
+        }
+      },
+      "anyOf": [
+        {
+          "required": [
+            "name"
+          ]
+        },
+        {
+          "required": [
+            "role"
+          ]
+        },
+        {
+          "required": [
+            "text"
+          ]
+        },
+        {
+          "required": [
+            "type"
+          ]
+        },
+        {
+          "required": [
+            "key"
+          ]
+        }
+      ],
+      "dependentRequired": {
+        "key": [
+          "within"
+        ]
+      },
+      "not": {
+        "required": [
+          "key",
+          "name"
+        ]
+      }
     }
   },
   "allOf": [

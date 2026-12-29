@@ -16,6 +16,7 @@ internal sealed partial class ProxySessionHost : IDisposable
     private readonly int operationMs;
     private volatile bool stop;
     private bool handshaken, started, completed, quitRequested;
+    private SemanticAdapter? semantic; // created on the UI thread by the handshake, used by the transport thread
     private long sequence;
     private InputSnapshot input = InputSnapshot.Empty;
     private readonly HashSet<string> checkpoints = new(StringComparer.Ordinal);
@@ -56,10 +57,12 @@ internal sealed partial class ProxySessionHost : IDisposable
         {
             await pipe.WaitForConnectionAsync(lifetime.Token);
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            Task<Request>? next = null;
             while (!lifetime.IsCancellationRequested)
             {
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                Request request = await Protocol.ReadAsync<Request>(pipe, lifetime.Token);
+                Request request = await (next ?? Protocol.ReadAsync<Request>(pipe, lifetime.Token));
+                next = null;
                 deadline.CancelAfter(operationMs);
                 // One authenticated connection, no reconnection; cap request identities and fail closed on replay.
                 if (!Protocol.Authenticate(request, instance, secret) || !seen.Add(request.Id) || seen.Count > 4096)
@@ -84,6 +87,19 @@ internal sealed partial class ProxySessionHost : IDisposable
                     write.CancelAfter(operationMs); // fresh bound: the UI wait may have consumed the request deadline
                     await Protocol.WriteAsync(pipe, inspected, write.Token);
                     if (fatal) break;
+                    continue;
+                }
+                // The automation API delivers its own work to the event loop, also into the loop of a dialog.
+                if (request.Operation == Protocol.Operations.Semantic)
+                {
+                    // Such a step may take long: a controller that goes away meanwhile ends it.
+                    next = Protocol.ReadAsync<Request>(pipe, lifetime.Token);
+                    _ = next.ContinueWith(static t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                    var (observed, over) = await SemanticAsync(request, next);
+                    using var write = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                    write.CancelAfter(operationMs);
+                    await Protocol.WriteAsync(pipe, observed, write.Token);
+                    if (over) break;
                     continue;
                 }
                 var completion = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -118,6 +134,33 @@ internal sealed partial class ProxySessionHost : IDisposable
             TEventQueue.WakeEventLoop();
             pipe.Dispose();
         }
+    }
+
+    // Transport thread. Over: the session cannot be used further, as an interrupted action may still be under way.
+    private async Task<(Reply Reply, bool Over)> SemanticAsync(Request request, Task<Request> next)
+    {
+        if (semantic is null || !started || completed || driver.Recorder.Active || request.Semantic is null)
+            return (Response(request, Protocol.States.Rejected, "Unsupported operation or invalid state: semantic steps need a started scenario without a recording."), false);
+        // Ends before the controller's own limit, so that the reason arrives.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        limit.CancelAfter(operationMs - Math.Min(500, operationMs / 4));
+        try
+        {
+            var work = semantic.ExecuteAsync(request.Semantic, limit.Token);
+            if (await Task.WhenAny(work, next) == next && !next.IsCompletedSuccessfully) limit.Cancel();
+            return (Response(request, Protocol.States.Observed) with { Semantic = await work }, false);
+        }
+        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+        {
+            return (Response(request, Protocol.States.Rejected, limit.IsCancellationRequested
+                ? Protocol.TimeoutPrefix + "The application did not settle within the operation limit."
+                : "The application ended, or cancelled the action, during a semantic step."), true);
+        }
+        catch (SemanticRequestException ex) // the proxy's own text; the application was not touched
+        { return (Response(request, Protocol.States.Rejected, "Unsupported operation or invalid state: " + ex.Message), false); }
+        // Application code failed in a handler or provider. Its message may hold application data: the type only.
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        { return (Response(request, Protocol.States.Rejected, "Semantic step failed in the application: " + ex.GetType().Name), true); }
     }
 
     /// <summary>RecordInspect UI-boundary bound. Never above the operation limit (the controller's per-operation
@@ -236,6 +279,7 @@ internal sealed partial class ProxySessionHost : IDisposable
         {
             if (handshaken) throw new InvalidOperationException("Duplicate handshake.");
             handshaken = true;
+            if (SemanticAdapter.Features.Length > 0) semantic = new(application);
             return Response(r, Protocol.States.Ready) with
             {
                 Target = TestTargetHost.Identity(driver.ActualBackend.Split('.').Last(), TScreen.ScreenWidth, TScreen.ScreenHeight) with { Console = driver.IsConsole ? ProxyConsole.Inspect() : null },
@@ -243,7 +287,7 @@ internal sealed partial class ProxySessionHost : IDisposable
                     InputSteps.Modifier, InputSteps.Mouse, InputSteps.Release], Protocol.EvidenceKinds.All,
                     driver.SupportsResize,
                     "accepted-queue", "empty-input UI boundary after Idle; native completion classified separately", driver.CaptureKinds.Length > 0)
-                    { CaptureKinds = driver.CaptureKinds, RecordKinds = record ? ProxyInputRecorder.Kinds : [],
+                    { Semantic = SemanticAdapter.Features, CaptureKinds = driver.CaptureKinds, RecordKinds = record ? ProxyInputRecorder.Kinds : [],
                       RecordFeatures = record ? [.. Protocol.RecordFeatures.All, .. Protocol.RecordFeatures.Optional] : [] }
             };
         }

@@ -13,11 +13,15 @@ using TSharpWorkbench.Diagnostics.NativePixels;
 //   font-fit-audit <out.json> [--fonts consolas20,...]                   (product masks per mode vs the oracle, no window)
 //   backends                                                             (internal: SDL render/GPU drivers as JSON)
 //   lifecycle <sdl-2d|sdl-gpu|sdl-gpu-fallback> <dir> [--modal] [--veto] [--busy]  (real app, exit from outside)
+//   capture-loop <driver mode> <dir>                                     (captures of a real app while its event loop runs)
 //   glyph-audit <out.json>                                               (product glyph masks vs the oracle, no window)
 // Exit codes: 0 pass, 1 mismatch, 2 harness error, 3 required path unavailable, 64 usage.
 
 if (args.Length >= 3 && args[0] == "lifecycle")
     return LifecycleChild.Run(args[1], args[2], args.Skip(3).ToHashSet());
+
+if (args.Length == 3 && args[0] == "capture-loop")
+    return CaptureLoopChild.Run(args[1], args[2]);
 
 if (args.Length == 2 && args[0] == "glyph-audit")
     return GlyphAudit.Execute(args[1]);

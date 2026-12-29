@@ -7,13 +7,14 @@ using TSharpWorkbench.Testing;
 
 namespace TSharpWorkbench.Diagnostics.NativePixels;
 
-// Attaches only to the actual application's driver. All GPU work stays on its existing worker.
+// Attaches only to the actual application's driver. GPU work stays with the driver.
 internal sealed class GpuApplicationExecution : INativeExecution
 {
     private readonly SDLGpuDriver driver = new();
     private readonly Dictionary<string,string> identity = new();
     private readonly int cellWidth, cellHeight;
     private long lastFrame, lastPresented;
+    private int capturing;
     public IDriver Driver => driver;
     public string Routing => "SDL_PushEvent(verified target window ID) -> SDLGpuDriver.PumpMessages/SDL_PollEvent -> production translation -> TScreen.GetEvent -> Commander";
     internal GpuApplicationExecution(int width, int height, string mode)
@@ -62,7 +63,7 @@ internal sealed class GpuApplicationExecution : INativeExecution
             identity["font"] = FontSpec.Default.Path; identity["fontSize"] = FontSpec.Default.PointSize.ToString();
             identity["cellWidth"] = cellWidth.ToString(); identity["cellHeight"] = cellHeight.ToString();
             NativeSupport.FontFit(FontSpec.Default, driver.FontFit.ToString(), renderer.GlyphsForTesting, identity);
-            identity["captureBoundary"] = "Render-worker rerender of actual submitted Commander application snapshot into readable GPU texture of swapchain format; production shader or CPU fallback; DownloadFromGPUTexture + bounded fence. Not swapchain, compositor or monitor readback.";
+            identity["captureBoundary"] = "Renderer's rerender of actual submitted Commander application snapshot into readable GPU texture of swapchain format; production shader or CPU fallback; DownloadFromGPUTexture + bounded fence. Not swapchain, compositor or monitor readback.";
             identity["inputProof"] = "Programmatic target-window SDL events and production GPU driver translation; not physical input";
         }
         catch { driver.Shutdown(); throw; }
@@ -76,26 +77,50 @@ internal sealed class GpuApplicationExecution : INativeExecution
     }
     public void Inject(string key) => ApplicationExecution.InjectKey(Window(), key);
     public void InjectMouse(TEvent ev) => ApplicationExecution.InjectPointer(Window(), cellWidth, cellHeight, ev);
-    public NativeCheckpoint Capture()
+    internal static readonly TimeSpan CaptureDeadline = TimeSpan.FromSeconds(6);
+    public Task<NativeCheckpoint> BeginCapture(CancellationToken token)
     {
+        token.ThrowIfCancellationRequested();
         var window = Window();
         var renderer = driver.RendererForTesting ?? throw new InvalidOperationException("GPU renderer detached.");
         SDL.GetWindowSizeInPixels(window, out int width, out int height);
         if (width != TScreen.ScreenWidth * cellWidth || height != TScreen.ScreenHeight * cellHeight)
             throw new InvalidOperationException("GPU window/grid geometry changed.");
-        var pending = renderer.RequestCaptureForTesting((uint)width, (uint)height, TimeSpan.FromSeconds(3));
-        // The installed callback submits the driver's own live application buffer. No logical replay.
-        driver.MessageLoop!(renderer);
-        if (!pending.Wait(TimeSpan.FromSeconds(6))) throw new TimeoutException("GPU worker capture timed out.");
-        var frame = pending.GetAwaiter().GetResult();
+        int columns = TScreen.ScreenWidth, rows = TScreen.ScreenHeight;
+        // Everything that belongs to the window is read now, on its thread, in the pass that submits the frame.
+        var details = new Dictionary<string,string>(identity);
+        NativeSupport.WindowMetrics(window, details);
+        if (Interlocked.Exchange(ref capturing, 1) != 0) throw new InvalidOperationException("The previous GPU capture has not ended.");
+        Task<GpuFrameCapture>? pending = null;
+        try
+        {
+            pending = renderer.RequestCaptureForTesting((uint)width, (uint)height, TimeSpan.FromSeconds(3), token);
+            // The installed callback submits the driver's own live application buffer. No logical replay.
+            driver.MessageLoop!(renderer);
+            if (!renderer.CaptureFramePinned(pending)) throw new InvalidOperationException("GPU application callback did not submit a frame.");
+        }
+        catch { if (pending is not null) renderer.CancelDiagnosticCapture(pending); Volatile.Write(ref capturing, 0); throw; }
+        return CompleteCapture(renderer, pending, details, columns, rows, width, height, token);
+    }
+
+    // Finishes without the window's thread, which has to go on running for the readback to complete.
+    private async Task<NativeCheckpoint> CompleteCapture(SDLGpuRenderer renderer, Task<GpuFrameCapture> pending,
+        Dictionary<string,string> details, int columns, int rows, int width, int height, CancellationToken token)
+    {
+        try
+        {
+        GpuFrameCapture frame;
+        try { frame = await pending.WaitAsync(CaptureDeadline, token).ConfigureAwait(false); }
+        catch (TimeoutException) when (!pending.IsCompleted) { throw new TimeoutException("GPU capture was not completed by the event loop in time."); }
+        catch (OperationCanceledException) when (!token.IsCancellationRequested) { throw new InvalidOperationException("The GPU renderer was closed before the capture was completed."); }
+        finally { renderer.CancelDiagnosticCapture(pending); }
         if (frame.Backend != identity["backend"] || frame.Mode != identity["renderingPath"]
-            || frame.Frame <= lastFrame || frame.FramesPresented <= lastPresented
-            || frame.Columns != TScreen.ScreenWidth || frame.Rows != TScreen.ScreenHeight
+            || frame.Frame <= lastFrame || frame.FramesPresented < lastPresented // a frame that is not presented, as of a minimized window, is captured too
+           
+            || frame.Columns != columns || frame.Rows != rows
             || frame.Width != width || frame.Height != height)
             throw new InvalidOperationException("GPU capture submission/backend/path/grid provenance mismatch.");
         lastFrame = frame.Frame; lastPresented = frame.FramesPresented;
-        var details = new Dictionary<string,string>(identity);
-        NativeSupport.WindowMetrics(window, details);
         details["screenGrid"] = $"{frame.Columns}x{frame.Rows}";
         details["gpu.frame"] = frame.Frame.ToString(); details["gpu.nativeFormat"] = frame.NativeFormat;
         details["gpu.fenceWaitMs"] = frame.GpuWait.TotalMilliseconds.ToString("F2", CultureInfo.InvariantCulture);
@@ -103,11 +128,13 @@ internal sealed class GpuApplicationExecution : INativeExecution
         details["swapchain.framesSkipped"] = frame.FramesSkipped.ToString();
         var image = new NativeImage(width, height, frame.Rgba);
         return new(Convert.ToBase64String(image.EncodePng()), ScreenSnapshot.Hash(frame.Rgba), "renderer-target", width, height, details);
+        }
+        finally { Volatile.Write(ref capturing, 0); }
     }
     public void Dispose()
     {
         var renderer = driver.RendererForTesting;
-        driver.Shutdown(); // bounded worker join precedes texture/device/window release
+        driver.Shutdown(); // bounded shutdown precedes texture/device/window release
         if (driver.RendererForTesting is not null || driver.WindowForTesting != IntPtr.Zero
             || renderer?.DeviceForTesting is not (null or 0) || SDL.WasInit(0) != 0 || TTF.WasInit() != 0)
             throw new InvalidOperationException("GPU renderer/device/window/SDL cleanup incomplete.");

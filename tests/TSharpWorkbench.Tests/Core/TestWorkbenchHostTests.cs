@@ -506,10 +506,15 @@ public sealed class TestWorkbenchHostTests
             Assert.Equal((100, 30), (at.Capture!.Width, at.Capture.Height));
             Assert.Equal(new CellRect(0, 0, 100, 30), at.Capture.Inspection!.ViewTree!.Root.Screen);
             await target.SendAsync(Protocol.Operations.Input, input: new("key", "kbF3"));
-            // TGroup.ExecView hands cmScreenResized to the modal dialog, which drops it: reported, never assumed.
             var swallowed = await target.SendAsync(Protocol.Operations.Input, input: new("resize", "80x25"));
+#if TSV_AUTOMATION
+            // TSharpVision 2.0 also resizes the application behind an open modal dialog.
+            Assert.Equal(Protocol.States.Routed, swallowed.State);
+#else
+            // TGroup.ExecView hands cmScreenResized to the modal dialog, which drops it: reported, never assumed.
             Assert.Equal(Protocol.States.Rejected, swallowed.State);
             Assert.Contains("did not apply cmScreenResized", swallowed.Reason);
+#endif
         }
         await using (var target = await RawTarget.StartAsync(BlockedId, operationMs: 500))
         {

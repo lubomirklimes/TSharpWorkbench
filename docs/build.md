@@ -1,6 +1,6 @@
 # Building from source
 
-The projects target .NET 10. Framework package versions are centrally defined in `Directory.Packages.props`; `NuGet.Config` resolves packages from nuget.org. A separate TSharpVision source checkout is not required.
+The projects target .NET 10. Package versions are centrally defined in `Directory.Packages.props`, that of TSharpVision in `Directory.Build.props`; `NuGet.Config` resolves packages from nuget.org. A separate TSharpVision source checkout is not required.
 
 ```sh
 dotnet restore src/TSharpWorkbench/TSharpWorkbench.csproj
@@ -13,6 +13,17 @@ For an isolated output tree, pass `--artifacts-path <directory>` to restore/buil
 
 See [installation](installation.md) for first launch, [repository structure](structure.md) for project responsibilities, and [packaging and automation](release.md) for publishing and CI guidance.
 
+## Unpublished TSharpVision
+
+The normal build uses the published version in `Directory.Build.props`. To build against packages that are not published yet, name them explicitly:
+
+```powershell
+./scripts/use-local-tsharpvision.ps1 -Feed <folder with .nupkg files> -Version <exact version> -HashFile <SHA-256 list>
+dotnet build TSharpWorkbench.slnx -c Release --artifacts-path artifacts/<fresh-name> -p:UseLocalTSharpVision=true
+```
+
+The override lives in ignored `artifacts/local-tsharpvision` with a checked copy of the packages and its own package folder, so nothing reaches the global NuGet cache or the checked-in locks. Run the script again after every change of the packages. Such a build cannot be published. `-Remove` deletes it. The help of the script describes the final update to a published version. Semantic steps are compiled in when the version is 2.0 or later.
+
 ## Targeted test inputs
 
 Set only the inputs needed by the tests you select. Evidence and capture variables name output directories; target variables name prepared executables. Tests requiring an external application need a compatible deployment built separately.
@@ -20,6 +31,7 @@ Set only the inputs needed by the tests you select. Evidence and capture variabl
 | Variables | Purpose |
 | --- | --- |
 | `TSWB_PROXY_TARGET`, `TSWB_PROXY_SCENARIO`, `TSWB_PROXY_RESULTS`, `TSWB_PROXY_CONTROLLER` | Ordinary Proxy deployment, scenario JSON, result directory, and optional ConsoleController executable. See the [Proxy fixture workflow](../diagnostics/ProxyOrdinary/README.md). |
+| `TSWB_SEMANTIC_TARGET` | Prepared [SemanticTarget](../diagnostics/SemanticTarget/README.md) built with TSharpVision 2.0; without it the semantic session tests are skipped. |
 | `TSWB_PRODUCT_TARGET`, `TSWB_PROXY_PAYLOAD` | Prepared ordinary recording target and Proxy payload directory. |
 | `TSWB_DIAGNOSTIC_TEST_TARGET`, `TSWB_DIAGNOSTIC_TEST_OUTPUT` | Explicit diagnostic Commander TUI smoke target and output directory. |
 | `TSWB_FIXTURE_RESULTS`, `TSWB_FIXTURE_COMMANDER_SCENARIOS` | Fixture qualification output directory and external Commander scenario directory. |
@@ -40,6 +52,7 @@ The checked-in `global.json` permits stable .NET 10 feature-band roll-forward. G
 ./scripts/ci-workbench.ps1 -Phase Restore
 ./scripts/ci-workbench.ps1 -Phase Build
 ./scripts/ci-workbench.ps1 -Phase Test
+./scripts/ci-workbench.ps1 -Phase Semantic
 ./scripts/ci-workbench.ps1 -Phase Package
 ```
 

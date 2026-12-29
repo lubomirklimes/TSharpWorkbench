@@ -67,6 +67,17 @@ public sealed class ScenarioRunner
     public async Task<ScenarioDescriptor[]> DiscoverRawAsync(string target, CancellationToken token = default)
     {
         await using var session = new TargetSession(target, null, "80x25", token);
+        try { return await DiscoverAsync(session); }
+        catch (IOException ex)
+        {
+            await session.CollectDiagnosticsAsync();
+            if (session.Diagnostics is not { Length: > 0 } stderr || ex.Message.Contains(stderr, StringComparison.Ordinal)) throw;
+            throw new IOException(ex.Message + " Target stderr: " + stderr, ex);
+        }
+    }
+
+    internal static async Task<ScenarioDescriptor[]> DiscoverAsync(TargetSession session)
+    {
         Reply hello = await session.ConnectAsync();
         var catalog = hello.Scenarios ?? throw new IOException("Target did not advertise scenarios.");
         ValidateCatalog(catalog);
@@ -175,6 +186,7 @@ public sealed class ScenarioRunner
                 ScenarioStep.Key => TestKeys.TryResolve(step.Name, out _),
                 ScenarioStep.Action => Protocol.IsValidName(step.Name),
                 ScenarioStep.Resize => grid.Supports(step.Name),
+                SemanticSteps.Perform or SemanticSteps.Expect => step.Semantic?.Kind == step.Kind && SemanticSteps.Problem(step.Semantic) is null,
                 ScenarioStep.KeyDown or ScenarioStep.KeyUp or ScenarioStep.Text or ScenarioStep.Modifier or ScenarioStep.Mouse or ScenarioStep.Release
                     => InputSteps.IsValid(step.Kind, step.Name),
                 ScenarioStep.Checkpoint => Protocol.IsValidName(step.Name) && checkpoints.Add(step.Name)
@@ -186,6 +198,7 @@ public sealed class ScenarioRunner
                 _ => false
             };
             if (step.Retry is { } retry && (step.Kind != ScenarioStep.Checkpoint || retry.Attempts is < 1 or > 20 || retry.IntervalMilliseconds is < 0 or > 30000)) return false;
+            if (step.Semantic is not null && !SemanticSteps.Kinds.Contains(step.Kind)) return false;
             if (!valid || (step.Kind != ScenarioStep.Checkpoint && (step.Evidence is not null || step.Assertions is not null))) return false;
         }
         return checkpoints.Count > 0;
@@ -217,6 +230,10 @@ public sealed class ScenarioRunner
         if ((options.Allow ?? []).Any(a => !RunOptions.Capabilities.Contains(a))) throw new ArgumentException("Allowed capabilities: " + string.Join(", ", RunOptions.Capabilities) + ".");
         if (options.OperationMilliseconds is < 100 or > 30000) throw new ArgumentException("Operation timeout must be 100..30000 ms.");
         if (options.ScenarioSeconds is < 5 or > 600) throw new ArgumentException("Scenario timeout must be 5..600 s.");
+        if (selected.Any(s => s.Backend != "proxy-logical" && s.Steps.Any(x => x.Semantic is not null))) throw new ArgumentException("Semantic steps require the backend proxy-logical.");
+        int longest = Math.Max(0, (options.OperationMilliseconds ?? 10000) - 1000);
+        if (selected.SelectMany(s => s.Steps).Any(x => x.Semantic?.TimeoutMilliseconds > longest))
+            throw new ArgumentException($"An expect step waits longer than this run allows for one operation (at most {longest} ms); raise the operation timeout.");
         if (selected.Select(s => s.Id).Distinct().Count() != selected.Length) throw new ArgumentException("Duplicate scenario ID.");
         foreach (var s in selected)
             foreach (var grid in options.Sizes ?? s.Grid.Defaults) ExternalScenarios.ValidateExecution(s, grid);
@@ -266,7 +283,7 @@ public sealed class ScenarioRunner
             unavailable = options.ProxyCapture != ProxyCaptureKinds.None ? new[] { "swapchain/compositor/physical display capture", "physical input hardware", "native approved baselines" } : options.Driver != "NullDriver" ? new[] { "resize and unaudited mouse scenarios", "monitor/compositor presentation", "physical input hardware", "native approved baselines" } : new[] { "Layer B driver output", "Layer C native pixels", "cursor position",
                 "native input devices (keyboard and mouse are simulated logical TEvents; driver input parity is a later qualification)" },
             orphanSweep = sweep, began, ended = DateTimeOffset.UtcNow,
-            scenarios = selected.Select(s => s with { Steps = s.Steps.Select(x => x.Kind == InputSteps.Text ? x with { Name = "[redacted]" } : x).ToArray() }), results, nativeLifecycle,
+            scenarios = selected.Select(s => s with { Steps = s.Steps.Select(x => x.Kind == InputSteps.Text ? x with { Name = "[redacted]" } : SemanticSteps.Redact(x)).ToArray() }), results, nativeLifecycle,
             passed = results.Count(r => r.Outcome == ScenarioOutcomes.Passed), failed = results.Count(r => r.Outcome is not (ScenarioOutcomes.Passed or ScenarioOutcomes.Skipped)),
             skipped = results.Count(r => r.Outcome == ScenarioOutcomes.Skipped),
             checkpoints = results.Sum(r => r.Checkpoints.Length),
@@ -331,6 +348,7 @@ public sealed class ScenarioRunner
         string grid = size, step = "launch";
         InteractionRecord? lastInput = null;
         string? released = null;
+        var semantic = new List<SemanticRecord>();
         try
         {
             string[] refused = (scenario.Safety ?? ScenarioSafety.None).RequiredCapabilities().Where(c => !(options.Allow ?? []).Contains(c)).ToArray();
@@ -368,6 +386,8 @@ public sealed class ScenarioRunner
                         : new IOException("Fixture capabilities/catalog changed since external scenario validation; refresh catalog.");
                 if (!proxy && scenario.External is not null && advertised.IsFixtureOnly && ExternalScenarios.UnboundCheckpoint(scenario, advertised) is { } unbound)
                     throw new FixtureBindingException(unbound);
+                if (scenario.Steps.Any(x => x.Semantic is not null) && hello.Capabilities?.Semantic.Contains(SemanticSteps.Feature) != true)
+                    throw new IOException("Target does not advertise semantic steps (they need TSharpVision 2.0 automation and a matching proxy); no input was substituted.");
                 baseline = FixtureState(session.Fixture);
                 step = "start";
                 await session.SendAsync(Protocol.Operations.Start, Protocol.States.Started);
@@ -399,13 +419,25 @@ public sealed class ScenarioRunner
                             var evaluated = AssertionEvaluator.Evaluate(s.Assertions ?? [], ScreenSnapshot.Deserialize(cells), capture.Inspection, scenario.Id, s.Name);
                             attempts.Add(new(attempt, clock.ElapsedMilliseconds, ScreenSnapshot.Hash(cells), evaluated));
                             if (attempt >= retry.Attempts || !evaluated.Any(a => a.Outcome == AssertionOutcomes.Fail)) break;
-                            await session.DelayAsync(retry.IntervalMilliseconds);
+                            try { await session.DelayAsync(retry.IntervalMilliseconds); }
+                            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                            {
+                                if (session.HasExited) throw new IOException("Target exited between two attempts of a checkpoint.");
+                                throw new TimeoutException("Target session deadline expired between two attempts of a checkpoint.");
+                            }
                         }
                         checkpoints.Add(await WriteCheckpointAsync(runRoot, scenario, size, grid, hello.Target!, reply.Capture, s, evidence, interactions,
                             gate, session.Fixture, options.Driver, attempts.ToArray()));
                         interactions.Clear();
                         if (scenario.External is not null && checkpoints[^1].Assertions.FirstOrDefault(a => a.Severity == AssertionSeverity.Error && a.Outcome != AssertionOutcomes.Pass) is { } failure)
                             throw new ExternalAssertionFailure($"Checkpoint '{s.Name}' assertion '{failure.Id}' {failure.Outcome}: expected {failure.Expected}; actual {failure.Actual}. {failure.Explanation}");
+                    }
+                    else if (s.Semantic is { } wanted)
+                    {
+                        var seen = SemanticSteps.Checked(wanted, (await session.SendAsync(Protocol.Operations.Semantic, Protocol.States.Observed, semantic: wanted)).Semantic);
+                        semantic.Add(new(index, s.Kind, s.Name, wanted.Outcome, seen));
+                        if (!seen.Met) throw new ExternalAssertionFailure($"{s.Kind} {s.Name}: expected {wanted.Outcome}{(s.Kind == SemanticSteps.Perform ? "/" + wanted.Completion : "")}; "
+                            + $"actual {seen.Outcome}{(s.Kind == SemanticSteps.Perform ? "/" + seen.Completion : "")}.{(seen.Detail is null ? "" : " " + seen.Detail.TrimEnd('.') + ".")}");
                     }
                     else
                     {
@@ -417,6 +449,14 @@ public sealed class ScenarioRunner
                     }
                 }
                 step = "completion";
+                if (semantic.Any(x => x.Result.Completion == SemanticSteps.Accepted))
+                {
+                    // Accepted is not completed: the scenario passes only when every such action has ended successfully.
+                    var drain = new SemanticStep(SemanticSteps.Drain);
+                    var ended = SemanticSteps.Checked(drain, (await session.SendAsync(Protocol.Operations.Semantic, Protocol.States.Observed, semantic: drain)).Semantic);
+                    semantic.Add(new(index + 1, SemanticSteps.Drain, "accepted actions", SemanticSteps.Success, ended));
+                    if (!ended.Met) throw new ExternalAssertionFailure("Accepted action: " + ended.Detail + ".");
+                }
                 released = (await session.SendAsync(Protocol.Operations.Complete, Protocol.States.Completed)).Interaction?.Detail;
                 await session.SendAsync(Protocol.Operations.Shutdown, Protocol.States.ShutdownAccepted, input: proxy && options.ProxyShutdownKey is { } key ? new InputStep(ScenarioStep.Key, key) : null);
                 await session.WaitForExitAsync();
@@ -459,6 +499,13 @@ public sealed class ScenarioRunner
         }
         finally
         {
+            // Evidence of its own: what the application's automation answered, apart from cells and native captures.
+            if (semantic.Count > 0)
+                await WriteNewAsync(Path.Combine(runRoot, ArtifactNames.Stem(scenario.Id, "semantic", size) + ".semantic.json"), JsonSerializer.SerializeToUtf8Bytes(new
+                {
+                    schema = "tsharpworkbench.semantic", version = 1, scenarioId = scenario.Id, size, source = "TSharpVision automation inside the target; not keyboard or mouse input",
+                    bounds = "logical screen cells, not pixels", tsharpVisionVersion = identity?.FrameworkVersion, steps = semantic
+                }, Json));
             if (session is not null)
             {
                 try { await session.StopAsync(); }
@@ -667,7 +714,13 @@ internal sealed class TargetSession : IAsyncDisposable
     private readonly string driver;
     private readonly bool proxy;
     private readonly CancellationTokenSource deadline;
+    // Launch, connect and retry gaps: cancelled as soon as the target exits.
     private readonly CancellationTokenSource pending;
+    // One request/reply exchange. The process-exit notification and the reply travel separately and may be observed in either
+    // order: a target may answer (Shutdown always does) and exit before the reply is read. The transport orders the
+    // reply before its own EOF, so an exit only bounds the remaining read; it never cancels it outright.
+    private readonly CancellationTokenSource exchange;
+    internal TimeSpan ExitDrain { get; init; } = TimeSpan.FromSeconds(2);
     private readonly CancellationToken external;
     private NamedPipeClientStream? pipe;
     private Process? child;
@@ -703,6 +756,8 @@ internal sealed class TargetSession : IAsyncDisposable
     /// <summary>The controller-owned state directory (recording journal) until the session is disposed.</summary>
     internal string StateDirectory => state;
     internal bool HasExited => child is { HasExited: true };
+    /// <summary>Test seam: runs after a request was written and before its reply is read (operation name).</summary>
+    internal Func<string, Task>? BeforeReply { get; init; }
     internal int? ProcessId => child?.Id;
     private readonly Dictionary<string, string> launchEnvironment;
     public TargetSession(string target, string? scenario, string size, CancellationToken token, int? operationMs = null, int? lifetimeSeconds = null, string driver = "NullDriver", bool proxy = false, string[]? arguments = null, IReadOnlyDictionary<string, string>? environment = null, bool record = false)
@@ -717,6 +772,7 @@ internal sealed class TargetSession : IAsyncDisposable
         if (!File.Exists(this.target)) throw new ArgumentException("Target executable does not exist.");
         deadline = new(lifetimeSeconds is { } s ? TimeSpan.FromSeconds(s + 5) : Deadline);
         pending = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, token);
+        exchange = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, token);
         root = Path.Combine(Path.GetTempPath(), TempRoots.Prefix + Guid.NewGuid().ToString("N"));
         Fixture = Path.Combine(root, "fixture");
         state = Path.Combine(root, "state");
@@ -770,13 +826,15 @@ internal sealed class TargetSession : IAsyncDisposable
             child = consoleOwner.Process;
         }
         else child = Process.Start(start) ?? throw new IOException("Target launch failed.");
-        child.EnableRaisingEvents = true; child.Exited += (_, _) => { try { pending.Cancel(); } catch (ObjectDisposedException) { } };
+        child.EnableRaisingEvents = true; child.Exited += (_, _) => OnTargetExit();
         if (!ownedConsole) drains = [child.StandardOutput.ReadToEndAsync(), child.StandardError.ReadToEndAsync()];
-        if (child.HasExited) pending.Cancel();
+        if (child.HasExited) OnTargetExit();
         pipe = new NamedPipeClientStream(".", "tsharp-diagnostics-" + instance, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(pending.Token); }
         catch (OperationCanceledException) when (child.HasExited && !external.IsCancellationRequested)
         { throw new IOException($"Target exited ({child.ExitCode}) before connecting; {StartupDiagnostics() ?? "verify the explicitly selected automation mode and matching deployment."}"); }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !external.IsCancellationRequested)
+        { throw new TimeoutException("Target session deadline expired before the target connected."); }
         Reply hello = await SendAsync(Protocol.Operations.Handshake, Protocol.States.Ready);
         var (width, height) = ScenarioSelection.ParseSize(size);
         if (hello.Target is null) throw new IOException("Target identity missing.");
@@ -790,20 +848,50 @@ internal sealed class TargetSession : IAsyncDisposable
         return hello;
     }
 
-    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null)
+    // Internal for tests: the notification alone, without an exit.
+    internal void OnTargetExit()
     {
-        using var operationDeadline = CancellationTokenSource.CreateLinkedTokenSource(pending.Token);
+        try { exchange.CancelAfter(ExitDrain); pending.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null, SemanticStep? semantic = null)
+    {
+        using var operationDeadline = CancellationTokenSource.CreateLinkedTokenSource(exchange.Token);
         operationDeadline.CancelAfter(operationMs ?? 10000);
         var operationToken = operationDeadline.Token;
         string id = Guid.NewGuid().ToString("N");
+        Reply reply;
         try
         {
             await Protocol.WriteAsync(pipe!, new Request(Protocol.Version, Protocol.Schema, instance, id, secret, operation, scenario, checkpoint, input,
-                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null), operationToken);
-            return Validate(await Protocol.ReadAsync<Reply>(pipe!, operationToken), id, instance, expected);
+                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null, semantic), operationToken);
+            if (BeforeReply is { } hook) await hook(operation);
+            reply = await Protocol.ReadAsync<Reply>(pipe!, operationToken);
         }
-        catch (OperationCanceledException) when (!pending.IsCancellationRequested)
-        { throw new TimeoutException("Target operation deadline expired."); }
+        // Each terminal state of an exchange is named; only the caller's own cancellation stays an OperationCanceledException.
+        catch (OperationCanceledException) when (!external.IsCancellationRequested)
+        {
+            if (deadline.IsCancellationRequested) throw new TimeoutException($"Target session deadline expired during {operation}.");
+            if (exchange.IsCancellationRequested) throw new IOException($"Target exited{(child is { HasExited: true } ? $" ({child.ExitCode})" : "")} during {operation} without a reply.");
+            throw new TimeoutException("Target operation deadline expired.");
+        }
+        // EOF, or on Unix a reset or broken pipe when the target died with the request unread.
+        catch (IOException ex)
+        {
+            string note = await ExitNoteAsync();
+            // Ctrl+C also reaches the target, whose end may be seen before the caller's own cancellation.
+            external.ThrowIfCancellationRequested();
+            throw new IOException($"Target closed the connection during {operation} without a reply{note}.", ex);
+        }
+        return Validate(reply, id, instance, expected);
+    }
+
+    // EOF usually precedes the exit notification; a short bounded wait lets the failure name the exit code.
+    private async Task<string> ExitNoteAsync()
+    {
+        if (child is null) return "";
+        try { await child.WaitForExitAsync(exchange.Token).WaitAsync(TimeSpan.FromSeconds(1)); return $" (exit code {child.ExitCode})"; }
+        catch (Exception ex) when (ex is TimeoutException or OperationCanceledException or InvalidOperationException) { return ""; }
     }
 
     internal static Reply Validate(Reply reply, string id, string instance, string expected)
@@ -825,8 +913,13 @@ internal sealed class TargetSession : IAsyncDisposable
     public async Task WaitForExitAsync()
     {
         using var wait = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, external);
-        await child!.WaitForExitAsync(wait.Token);
-        await Task.WhenAll(drains);
+        try
+        {
+            await child!.WaitForExitAsync(wait.Token);
+            await Task.WhenAll(drains).WaitAsync(wait.Token); // a process the target started may keep its output open
+        }
+        catch (OperationCanceledException) when (!external.IsCancellationRequested)
+        { throw new TimeoutException("Target session deadline expired while waiting for the target " + (child!.HasExited ? $"output to close (exit code {child.ExitCode})." : "to exit.")); }
         if (child.ExitCode != 0) throw new IOException("Target shutdown failed (exit code " + child.ExitCode + ").");
     }
 
@@ -876,7 +969,7 @@ internal sealed class TargetSession : IAsyncDisposable
             if (HasNoLinks(root)) { Directory.Delete(root, true); Cleanup = true; }
         }
         catch (Exception ex) { Cleanup = false; CleanupFailure = ex.ToString(); }
-        consoleOwner?.Dispose(); child?.Dispose(); pending.Dispose(); deadline.Dispose();
+        consoleOwner?.Dispose(); child?.Dispose(); pending.Dispose(); exchange.Dispose(); deadline.Dispose();
     }
 
     private static string? Tail(string text)

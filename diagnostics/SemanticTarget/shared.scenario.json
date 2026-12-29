@@ -1,0 +1,189 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "semantic/shared-provider",
+  "title": "Provider shared by the application",
+  "description": "A control of the application's own, described by a provider the application shares; another whose provider it keeps to itself.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {
+      "kind": "expect",
+      "target": {
+        "name": "gauge",
+        "role": "Custom"
+      },
+      "value": "0"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "key": "high",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "gauge"
+      },
+      "value": "20"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "high",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Level 20"
+        }
+      ]
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark low",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "gauge"
+      },
+      "value": "10"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "gauge"
+      },
+      "action": "invoke",
+      "outcome": "unsupported"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark low",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "toggle",
+      "outcome": "unsupported"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark loose",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke",
+      "outcome": "unverifiable"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark drifting",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke",
+      "outcome": "stale"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark missing",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke",
+      "outcome": "notFound"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "gauge"
+      },
+      "value": "10"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "ListItem",
+        "text": "Mark loose",
+        "within": {
+          "name": "gauge"
+        }
+      },
+      "action": "invoke",
+      "identity": "position"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "gauge"
+      },
+      "value": "30"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "private-gauge",
+        "role": "Unknown"
+      }
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "key": "high",
+        "within": {
+          "name": "private-gauge"
+        }
+      },
+      "outcome": "notFound"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "private-gauge"
+      },
+      "action": "invoke",
+      "outcome": "unsupported"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "end",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Level 30"
+        }
+      ]
+    }
+  ]
+}

@@ -14,25 +14,64 @@ function Select-StableFrameworkTag([string[]]$Lines, [int]$Major) {
     if (!$latest.Count) { throw "No stable v$Major.x.y tag found at the authoritative repository." }
     return $latest[0]
 }
-function Assert-FixtureSelection($Selection, [string]$AppVersion) {
-    if ($Selection.repository -cne 'https://github.com/lubomirklimes/TSharpVision.git' -or
-        $Selection.commit -notmatch '^[0-9a-f]{40}$' -or $Selection.tag -notmatch '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$' -or
-        ([version]$Selection.tag.Substring(1)).Major -ne [int]$AppVersion.Split('.')[0] -or
-        $Selection.appVersion -cne $AppVersion -or !$Selection.discoveredUtc -or
-        $Selection.policy -cne 'latest-stable-matching-major') { throw 'Invalid or mismatched pinned TVDemo selection.' }
+# The exact tag v<FrameworkVersion> (any SemVer, including a prerelease); its peeled commit when annotated. $null when absent.
+function Find-ExactFrameworkTag([string[]]$Lines, [string]$FrameworkVersion) {
+    $name = "v$FrameworkVersion"; $found = $null
+    foreach ($line in $Lines) {
+        if ($line -cmatch '^([0-9a-f]{40})\s+refs/tags/(\S+?)(\^\{\})?$' -and $Matches[2] -ceq $name) {
+            if (!$found -or $Matches[3]) { $found = @{ tag = $name; commit = $Matches[1]; annotated = [bool]$Matches[3] } }
+            elseif (!$found.annotated) { throw "Tag $name is listed twice at the authoritative repository." }
+        }
+    }
+    return $found
 }
-function Resolve-TvDemoSelection([string]$AppVersion, [string]$Path) {
+$script:FixturePolicies = @('latest-stable-matching-major', 'exact-prerelease-dependency')
+# One immutable TSharpVision source for the TVDemo gate. The supported major is that of the framework dependency (the Proxy's
+# framework), read separately from the product version. A prerelease product whose dependency is a prerelease first takes the
+# exact public tag of that dependency, else the latest stable tag of the major; a stable product only ever takes a stable tag.
+function Select-FrameworkFixtureTag([string[]]$Lines, [string]$AppVersion, [string]$FrameworkVersion) {
+    Assert-AppVersion $AppVersion; Assert-AppVersion $FrameworkVersion
+    $major = [int]$FrameworkVersion.Split('.')[0]
+    if ($AppVersion.Contains('-') -and $FrameworkVersion.Contains('-')) {
+        $exact = Find-ExactFrameworkTag $Lines $FrameworkVersion
+        if ($exact) { return @{ tag = $exact.tag; commit = $exact.commit; policy = 'exact-prerelease-dependency' } }
+    }
+    try { $stable = Select-StableFrameworkTag $Lines $major }
+    catch { throw "No TVDemo fixture source: neither tag v$FrameworkVersion (for prerelease products) nor a stable v$major.x.y tag exists at the authoritative repository." }
+    return @{ tag = $stable.tag; commit = $stable.commit; policy = 'latest-stable-matching-major' }
+}
+function Assert-FixtureSelection($Selection, [string]$AppVersion, [string]$FrameworkVersion) {
+    $stableTag = '^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$'
+    $fields = @($Selection.PSObject.Properties.Name)
+    foreach ($field in 'repository','tag','commit','discoveredUtc','appVersion','frameworkVersion','policy') {
+        if ($fields -notcontains $field) { throw "Invalid pinned TVDemo selection: '$field' is missing." }
+    }
+    if ($Selection.repository -cne 'https://github.com/lubomirklimes/TSharpVision.git' -or
+        $Selection.commit -cnotmatch '^[0-9a-f]{40}$' -or !$Selection.discoveredUtc -or
+        $Selection.appVersion -cne $AppVersion -or $Selection.frameworkVersion -cne $FrameworkVersion -or
+        $script:FixturePolicies -cnotcontains $Selection.policy) { throw 'Invalid or mismatched pinned TVDemo selection.' }
+    $major = [int]$FrameworkVersion.Split('.')[0]
+    if ($Selection.policy -ceq 'exact-prerelease-dependency') {
+        if (!$AppVersion.Contains('-') -or !$FrameworkVersion.Contains('-') -or $Selection.tag -cne "v$FrameworkVersion") {
+            throw 'An exact prerelease fixture is allowed only for a prerelease product and must be the tag of its prerelease dependency.'
+        }
+    } elseif ($Selection.tag -cnotmatch $stableTag -or ([version]$Selection.tag.Substring(1)).Major -ne $major) {
+        throw "A stable fixture must be a stable v$major.x.y tag."
+    }
+}
+function Resolve-TvDemoSelection([string]$AppVersion, [string]$FrameworkVersion, [string]$Path) {
     if (Test-Path -LiteralPath $Path) {
         $selection = Get-Content -LiteralPath $Path -Raw | ConvertFrom-Json
-        Assert-FixtureSelection $selection $AppVersion
+        Assert-FixtureSelection $selection $AppVersion $FrameworkVersion
         return $selection
     }
     $repository = 'https://github.com/lubomirklimes/TSharpVision.git'
     $lines = @(& git ls-remote --tags $repository)
     if ($LASTEXITCODE -ne 0) { throw 'Cannot discover public TSharpVision tags; no substitute fixture is permitted.' }
-    $latest = Select-StableFrameworkTag $lines ([int]$AppVersion.Split('.')[0])
-    $selection = [ordered]@{ repository = $repository; tag = $latest.tag; commit = $latest.commit;
-        discoveredUtc = [DateTime]::UtcNow.ToString('o'); appVersion = $AppVersion; policy = 'latest-stable-matching-major' }
+    $chosen = Select-FrameworkFixtureTag $lines $AppVersion $FrameworkVersion
+    $selection = [ordered]@{ repository = $repository; tag = $chosen.tag; commit = $chosen.commit;
+        discoveredUtc = [DateTime]::UtcNow.ToString('o'); appVersion = $AppVersion; frameworkVersion = $FrameworkVersion; policy = $chosen.policy }
+    Assert-FixtureSelection ([pscustomobject]$selection) $AppVersion $FrameworkVersion
     $selection | ConvertTo-Json | Set-Content -LiteralPath $Path
     return [pscustomobject]$selection
 }

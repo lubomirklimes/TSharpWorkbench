@@ -29,12 +29,13 @@ $testRoot = Join-Path (Split-Path $PSScriptRoot -Parent) 'artifacts/ci-review/sc
 New-Item -ItemType Directory -Force $testRoot | Out-Null
 $trx = Join-Path $testRoot 'gate.trx'
 '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary><Counters total="2" executed="2" passed="2" /></ResultSummary></TestRun>' | Set-Content $trx
-Assert-NoSkippedTests $trx; $checks++
+Assert-NoSkippedTests $trx 2 | Out-Null; $checks++
+Check-Throws { Assert-NoSkippedTests $trx 3 }
 '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary><Counters total="2" executed="1" passed="1" /></ResultSummary></TestRun>' | Set-Content $trx
 Check-Throws { Assert-NoSkippedTests $trx }
 Check-Throws { Assert-PackageFiles $testRoot (Get-NativeRid) }
-Assert-AppVersion '1.2.0-preview.1' 'v1.2.0-preview.1'; $checks++
-if ((Get-PrereleaseFlag '1.2.0-preview.1') -cne 'true' -or (Get-PrereleaseFlag '1.2.0') -cne 'false') { throw 'Preview/stable release flag mismatch.' }; $checks++
+Assert-AppVersion '2.0.0-preview.1' 'v2.0.0-preview.1'; $checks++
+if ((Get-PrereleaseFlag '2.0.0-preview.1') -cne 'true' -or (Get-PrereleaseFlag '2.0.0') -cne 'false') { throw 'Preview/stable release flag mismatch.' }; $checks++
 $sha = 'a' * 40; $peeled = 'b' * 40
 $tags = @("$sha`trefs/tags/v1.9.0", "$sha`trefs/tags/v1.10.0", "$peeled`trefs/tags/v1.10.0^{}",
     "$sha`trefs/tags/v1.11.0-preview.1", "$sha`trefs/tags/v2.0.0", "$sha`trefs/tags/v1.010.0")
@@ -42,9 +43,36 @@ $latest = Select-StableFrameworkTag $tags 1
 if ($latest.tag -cne 'v1.10.0' -or $latest.commit -cne $peeled) { throw 'Numeric stable-tag/peeled-commit selection failed.' }; $checks++
 Check-Throws { Select-StableFrameworkTag @("$sha`trefs/tags/v2.0.0", "$sha`trefs/tags/v1.2.0-rc.1") 1 }
 $selection = [pscustomobject]@{ repository = 'https://github.com/lubomirklimes/TSharpVision.git'; tag = 'v1.2.0'; commit = $sha;
-    discoveredUtc = '2026-01-01T00:00:00Z'; appVersion = '1.2.0-preview.1'; policy = 'latest-stable-matching-major' }
-Assert-FixtureSelection $selection '1.2.0-preview.1'; $checks++
-Check-Throws { Assert-FixtureSelection $selection '2.0.0' }
+    discoveredUtc = '2026-01-01T00:00:00Z'; appVersion = '1.2.0-preview.1'; frameworkVersion = '1.5.0'; policy = 'latest-stable-matching-major' }
+Assert-FixtureSelection $selection '1.2.0-preview.1' '1.5.0'; $checks++
+Check-Throws { Assert-FixtureSelection $selection '2.0.0' '1.5.0' }
+Check-Throws { Assert-FixtureSelection $selection '1.2.0-preview.1' '2.0.0' }
+# Preview-aware fixture selection (pure; no network). Product and dependency versions are separate inputs.
+$preview = 'c' * 40; $previewPeeled = 'd' * 40; $stable2 = 'e' * 40
+$published = @("$sha`trefs/tags/v1.5.0", "$preview`trefs/tags/v2.0.0-preview.1", "$previewPeeled`trefs/tags/v2.0.0-preview.1^{}")
+$pick = Select-FrameworkFixtureTag $published '2.0.0-preview.1' '2.0.0-preview.1'
+if ($pick.tag -cne 'v2.0.0-preview.1' -or $pick.commit -cne $previewPeeled -or $pick.policy -cne 'exact-prerelease-dependency') { throw 'Exact annotated prerelease dependency tag was not selected.' }; $checks++
+$pick = Select-FrameworkFixtureTag @("$preview`trefs/tags/v2.0.0-preview.1") '2.0.0-preview.2' '2.0.0-preview.1'
+if ($pick.commit -cne $preview -or $pick.policy -cne 'exact-prerelease-dependency') { throw 'Lightweight prerelease tag was not selected.' }; $checks++
+$pick = Select-FrameworkFixtureTag @($published + "$stable2`trefs/tags/v2.1.0") '2.0.0-preview.1' '2.0.0-preview.2'
+if ($pick.tag -cne 'v2.1.0' -or $pick.policy -cne 'latest-stable-matching-major') { throw 'Missing prerelease tag did not fall back to the latest stable tag.' }; $checks++
+Check-Throws { Select-FrameworkFixtureTag $published '2.0.0-preview.1' '2.0.0-preview.2' }
+Check-Throws { Select-FrameworkFixtureTag $published '2.0.0' '2.0.0-preview.1' }
+$pick = Select-FrameworkFixtureTag @($published + "$stable2`trefs/tags/v2.10.0" + "$sha`trefs/tags/v2.9.0" + "$sha`trefs/tags/v3.0.0") '2.0.0' '2.0.0'
+if ($pick.tag -cne 'v2.10.0' -or $pick.commit -cne $stable2) { throw 'Stable candidate did not take the numerically latest stable tag of its major.' }; $checks++
+$pick = Select-FrameworkFixtureTag @("$sha`trefs/tags/v2.0.0-preview.1", "$stable2`trefs/tags/v2.0.0") '2.0.0' '2.0.0-preview.1'
+if ($pick.tag -cne 'v2.0.0') { throw 'A stable product must never take a prerelease fixture.' }; $checks++
+Check-Throws { Select-FrameworkFixtureTag @("$sha`trefs/tags/v3.0.0", "$sha`trefs/tags/v1.5.0") '2.0.0' '2.0.0' }
+$exact = [pscustomobject]@{ repository = 'https://github.com/lubomirklimes/TSharpVision.git'; tag = 'v2.0.0-preview.1'; commit = $previewPeeled;
+    discoveredUtc = '2026-12-29T00:00:00Z'; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'exact-prerelease-dependency' }
+Assert-FixtureSelection $exact '2.0.0-preview.1' '2.0.0-preview.1'; $checks++
+Check-Throws { Assert-FixtureSelection $exact '2.0.0' '2.0.0-preview.1' }
+Check-Throws { Assert-FixtureSelection ([pscustomobject]@{ repository = $exact.repository; tag = 'v2.0.0-preview.9'; commit = $previewPeeled;
+    discoveredUtc = $exact.discoveredUtc; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'exact-prerelease-dependency' }) '2.0.0-preview.1' '2.0.0-preview.1' }
+Check-Throws { Assert-FixtureSelection ([pscustomobject]@{ repository = $exact.repository; tag = 'v2.0.0-preview.1'; commit = $previewPeeled;
+    discoveredUtc = $exact.discoveredUtc; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'latest-stable-matching-major' }) '2.0.0-preview.1' '2.0.0-preview.1' }
+Check-Throws { Assert-FixtureSelection ([pscustomobject]@{ repository = $exact.repository; tag = 'v2.0.0-preview.1'; commit = 'main';
+    discoveredUtc = $exact.discoveredUtc; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'exact-prerelease-dependency' }) '2.0.0-preview.1' '2.0.0-preview.1' }
 $batchFile = Join-Path $testRoot 'tvdemo-batch.json'
 @{ results = @() } | ConvertTo-Json | Set-Content $batchFile
 Check-Throws { Assert-TvDemoExecution $batchFile }
@@ -111,4 +139,21 @@ Check-Throws { Assert-SampleScenarioSmoke $batchFile }
     ConvertTo-Json -Depth 8 | Set-Content $batchFile
 $sampleEvidence = Assert-SampleScenarioSmoke $batchFile
 if ($sampleEvidence.checkpoints -ne 1 -or $sampleEvidence.assertions -ne 1) { throw 'Scenario evidence counts were not checked.' }; $checks++
+# Semantic scenario evidence is fail-closed: missing scenarios, a duplicate, an unpassed one and missing evidence are rejected.
+$semanticRun = Join-Path $testRoot 'semantic-run'; New-Item -ItemType Directory -Force $semanticRun | Out-Null
+$semanticResults = @(foreach ($id in 'semantic/workflow','semantic/nested-modal','semantic/outcomes','semantic/mixed-input','semantic/shared-provider') {
+    @{ steps = @(@{ step = 1; result = @{ met = $true } }) } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $semanticRun "$($id.Replace('/','-'))--semantic--80x25.semantic.json")
+    @{ scenarioId = $id; outcome = 'Passed'; reason = 'executed'; checkpoints = @(@{ assertions = @(@{ outcome = 'PASS' }) }) } })
+@{ runRoot = $semanticRun; results = $semanticResults } | ConvertTo-Json -Depth 8 | Set-Content $batchFile
+if (@((Assert-SemanticScenarios $batchFile).scenarios).Count -ne 5) { throw 'Semantic scenario evidence was not counted.' }; $checks++
+@{ runRoot = $semanticRun; results = @($semanticResults | Select-Object -First 4) } | ConvertTo-Json -Depth 8 | Set-Content $batchFile
+Check-Throws { Assert-SemanticScenarios $batchFile }
+@{ runRoot = $semanticRun; results = @($semanticResults | Select-Object -First 4) + $semanticResults[0] } | ConvertTo-Json -Depth 8 | Set-Content $batchFile
+Check-Throws { Assert-SemanticScenarios $batchFile }
+$semanticResults[2].outcome = 'Failed'
+@{ runRoot = $semanticRun; results = $semanticResults } | ConvertTo-Json -Depth 8 | Set-Content $batchFile
+Check-Throws { Assert-SemanticScenarios $batchFile }
+$semanticResults[2].outcome = 'Passed'; Remove-Item (Join-Path $semanticRun 'semantic-outcomes--semantic--80x25.semantic.json')
+@{ runRoot = $semanticRun; results = $semanticResults } | ConvertTo-Json -Depth 8 | Set-Content $batchFile
+Check-Throws { Assert-SemanticScenarios $batchFile }
 Write-Output "$checks script checks passed."

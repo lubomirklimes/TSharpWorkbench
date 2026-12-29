@@ -528,7 +528,8 @@ public static class TestTargetHost
                     else await Reject(request, "Discovery session accepts only Handshake and Shutdown.");
                 }
             }
-            catch (Exception) { return 1; }
+            // Type only: never a request, credential or path. The controller appends the target's stderr to its failure.
+            catch (Exception ex) { Console.Error.WriteLine("Discovery session failed: " + ex.GetType().Name); return 1; }
         }
 
         private bool Accept(Request request) => Protocol.Authenticate(request, instance, secret) && ids.Add(request.Id) && ids.Count <= 4096;
@@ -849,7 +850,14 @@ public static class TestTargetHost
                     Dictionary<string, string>? nativeEvidence = null;
                     if (s.Native is { } native)
                     {
-                        var frame = await OnUi(() => native.Capture());
+                        // Started on the UI thread, awaited here: the UI loop keeps running until the readback is complete.
+                        // Ends before the controller's limit for the whole operation, so that the reason arrives.
+                        using var bound = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+                        bound.CancelAfter(TimeSpan.FromMilliseconds(Math.Max(100, (OperationLimit * 0.9 - clock.Elapsed).TotalMilliseconds)));
+                        NativeCheckpoint frame;
+                        try { frame = await await OnUi(() => native.BeginCapture(bound.Token)); }
+                        catch (OperationCanceledException) when (!lifetime.IsCancellationRequested)
+                        { throw new TimeoutException("The native capture was not completed within the operation limit."); }
                         nativeEvidence = new(frame.Provenance) { ["schema"] = "tsharpvision.testing/native.1", ["png"] = frame.Png,
                             ["pixelsSha256"] = frame.PixelsHash, ["captureLayer"] = frame.Layer,
                             ["pixelWidth"] = frame.PixelWidth.ToString(), ["pixelHeight"] = frame.PixelHeight.ToString() };

@@ -1,0 +1,25 @@
+{
+  "schema": "TSharpVision.TestWorkbench",
+  "version": 1,
+  "name": "Semantic automation",
+  "target": "bin/Release/net10.0/SemanticTarget.exe",
+  "outputRoot": "../../artifacts/semantic-target",
+  "scenarioFiles": [
+    "workflow.scenario.json",
+    "nested.scenario.json",
+    "outcomes.scenario.json",
+    "mixed.scenario.json",
+    "shared.scenario.json"
+  ],
+  "selectedIds": [
+    "semantic/workflow",
+    "semantic/nested-modal",
+    "semantic/outcomes",
+    "semantic/mixed-input",
+    "semantic/shared-provider"
+  ],
+  "screenSizes": [
+    "80x25"
+  ],
+  "proxyBackend": "NullDriver"
+}

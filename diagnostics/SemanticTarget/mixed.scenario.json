@@ -1,0 +1,56 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "semantic/mixed-input",
+  "title": "Semantic and physical input",
+  "description": "Automation finds and observes; the keyboard types.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {
+      "kind": "perform",
+      "target": {
+        "name": "customer"
+      },
+      "action": "focus"
+    },
+    {
+      "kind": "text",
+      "text": "Bob"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "customer"
+      },
+      "value": "Bob"
+    },
+    {
+      "kind": "key",
+      "key": "kbTab"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "note"
+      },
+      "states": [
+        "focused"
+      ]
+    },
+    {
+      "kind": "checkpoint",
+      "id": "typed",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Bob"
+        }
+      ]
+    }
+  ]
+}

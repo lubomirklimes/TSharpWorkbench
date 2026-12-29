@@ -118,7 +118,12 @@ internal sealed class ApplicationExecution : INativeExecution
         if (!SDL.PushEvent(ref ev)) throw new InvalidOperationException("SDL_PushEvent failed: " + SDL.GetError());
     }
 
-    public NativeCheckpoint Capture()
+    public Task<NativeCheckpoint> BeginCapture(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(Capture());
+    }
+    private NativeCheckpoint Capture()
     {
         var renderer = driver.RendererForTesting ?? throw new InvalidOperationException("Native renderer detached.");
         NativeCapture? capture = null;

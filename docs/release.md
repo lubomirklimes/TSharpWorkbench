@@ -4,7 +4,7 @@
 
 `main` is the canonical branch. [CI](../.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. CI has read-only repository permissions and never publishes a GitHub Release.
 
-[Application release](../.github/workflows/release.yml) runs on `v*` tags and manual dispatch. A manual candidate must be dispatched from `main` and never publishes. A tag candidate must match the effective application MSBuild `Version` exactly (`vX.Y.Z` or `vX.Y.Z-prerelease`). The central application version is `1.2.0-preview.1` in `Directory.Build.props`. Its matching tag is `v1.2.0-preview.1`, and the GitHub Release is marked prerelease. Change that one `Version` value to `1.2.0-preview.2` for the next preview or `1.2.0` for stable; tag/version validation and the prerelease flag follow automatically. There is no auto-bump. Assembly identity stays `1.0.0.0` within Workbench 1.x, file version is `1.2.0.0`, and informational version includes the product preview plus source revision. TSharpVision NuGet dependencies remain independently pinned to stable `1.2.0` in `Directory.Packages.props`.
+[Application release](../.github/workflows/release.yml) runs on `v*` tags and manual dispatch. A manual candidate must be dispatched from `main` and never publishes. A tag candidate must match the effective application MSBuild `Version` exactly (`vX.Y.Z` or `vX.Y.Z-prerelease`). The central application version is `2.0.0-preview.1` in `Directory.Build.props`. Its matching tag is `v2.0.0-preview.1`, and the GitHub Release is marked prerelease. Change that one `Version` value to `2.0.0-preview.2` for the next preview or `2.0.0` for stable; tag/version validation and the prerelease flag follow automatically. There is no auto-bump. Assembly identity stays `2.0.0.0` within Workbench 2.x, file version is `2.0.0.0`, and informational version includes the product preview plus source revision. The TSharpVision NuGet dependencies are pinned separately by `TSharpVisionVersion` in `Directory.Build.props` (currently `2.0.0-preview.1`), which `Directory.Packages.props` uses for all four packages.
 
 A release commit must be an ancestor of the fetched `origin/main` tip; it need not equal the current tip. Validation requires the checked-out commit to equal the triggering SHA and, for tags, the tag's peeled commit. Non-main manual refs, unrelated tags, missing history and mismatched versions fail. A tag build keeps the tagged commit; it does not switch to main.
 
@@ -19,9 +19,9 @@ A release commit must be an ancestor of the fetched `origin/main` tip; it need n
 
 Runner labels are explicit OS versions from the [GitHub runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners). Linux ARM64 is not a release target yet. Both workflows use PowerShell 7, setup-dotnet for stable .NET 10, and `global.json` (10.0.100 minimum with latest-feature roll-forward).
 
-Each job performs a locked portable restore, Release compilation, bounded headless and payload-integrity selections, packaging, extraction and CLI smoke. A selected test may not silently skip: the TRX must be nonempty and contain only passing executed cases. Hung test hosts have a two-minute bound. The selections cover recording consumption, checkpoint detection/planning, inspection, preferences/artifact names, framework lifecycle, major-version compatibility and payload manifest/tamper validation. Required payload tests fail if their input is missing rather than returning early. It does not claim full-suite coverage or native/visible-window qualification.
+Each job performs a locked portable restore, Release compilation, bounded headless and payload-integrity selections, packaging, extraction and CLI smoke. A selected test may not silently skip: the TRX must be nonempty and contain only passing executed cases. Hung test hosts have a two-minute bound. The selections cover recording consumption, checkpoint detection/planning, inspection, preferences/artifact names, framework lifecycle, major-version compatibility and payload manifest/tamper validation. Required payload tests fail if their input is missing rather than returning early. CI jobs also run the semantic integration (`-Phase Semantic`): the real `diagnostics/SemanticTarget`, built against the same TSharpVision packages and prepared with the built Proxy, runs the `Category=Semantic` session tests (at least 15, all executed and passing) and then exactly the five SemanticTarget scenarios on NullDriver, each Passed with checkpoints, passing assertions and its `.semantic.json`; evidence is under `artifacts/github/semantic/`. It does not claim full-suite coverage or native/visible-window qualification.
 
-The declared test stack is Microsoft.NET.Test.Sdk 17.14.1, xUnit 2.9.3 and the Visual Studio adapter 3.1.4. Jobs use that VSTest adapter with .NET 10; the first hosted run must confirm Linux/macOS test-host compatibility. Headless selection does not load SDL/conhost providers and installs no graphical system packages. SDL/GPU diagnostics remain explicit opt-in checks on a suitably provisioned interactive host, with platform display/windowing and graphics dependencies installed there.
+The declared test stack is Microsoft.NET.Test.Sdk 18.13.0, xUnit 2.9.3 and the Visual Studio adapter 4.0.2. Jobs use that VSTest adapter with .NET 10; the first hosted run must confirm Linux/macOS test-host compatibility. Headless selection does not load SDL/conhost providers and installs no graphical system packages. SDL/GPU diagnostics remain explicit opt-in checks on a suitably provisioned interactive host, with platform display/windowing and graphics dependencies installed there.
 
 Checked-in portable NuGet locks are used in locked mode. RID expansion is isolated in ignored per-project locks under `artifacts/github/rid-locks/<rid>`; the portable dependency graph must stay identical, then the RID graph is restored again in locked mode. SDK/apphost RID assets are resolved from the declared package sources. No checked-in lock is rewritten. Expanded locks are uploaded as evidence; these native graphs still need first hosted qualification on non-Windows runners.
 
@@ -34,7 +34,7 @@ Keep the entire extracted directory: apphost, managed dependencies, runtime conf
 Windows:
 
 ```powershell
-Expand-Archive TSharpWorkbench-1.2.0-preview.1-win-x64.zip -DestinationPath workbench
+Expand-Archive TSharpWorkbench-2.0.0-preview.1-win-x64.zip -DestinationPath workbench
 ./workbench/TSharpWorkbench.exe help
 ./workbench/workbench.cmd tui
 ```
@@ -43,7 +43,7 @@ Linux/macOS (use the archive matching the OS and CPU):
 
 ```sh
 mkdir workbench
-tar -xzf TSharpWorkbench-1.2.0-preview.1-linux-x64.tar.gz -C workbench
+tar -xzf TSharpWorkbench-2.0.0-preview.1-linux-x64.tar.gz -C workbench
 ./workbench/TSharpWorkbench help
 ./workbench/workbench.sh tui
 ```
@@ -58,11 +58,11 @@ macOS binaries are **not developer-signed or notarized**. Download quarantine/Ga
 
 ## Compatibility policy and one mandatory TVDemo integration
 
-Workbench 1.x targets TSharpVision 1.x. Minor, patch, prerelease/build labels and exact assembly bytes are diagnostic information, not blanket rejection criteria. The application's framework is kept. Real assembly/API loading, IPC protocol negotiation, required capabilities and scenario outcomes still determine whether an operation works. A matching major is eligibility for verification, not a guarantee of every API or backend combination. Other majors, inconsistent major identities, unreadable assemblies, payload tampering and unrelated native/third-party conflicts remain errors.
+Workbench 2.x targets TSharpVision 2.x (the major of the framework its Proxy is built against). Minor, patch, prerelease/build labels and exact assembly bytes are diagnostic information, not blanket rejection criteria. The application's framework is kept. Real assembly/API loading, IPC protocol negotiation, required capabilities and scenario outcomes still determine whether an operation works. A matching major is eligibility for verification, not a guarantee of every API or backend combination. Other majors, inconsistent major identities, unreadable assemblies, payload tampering and unrelated native/third-party conflicts remain errors.
 
-The required Windows release integration is exactly one **real TVDemo** built from the latest stable `v1.x.y` framework tag and one representative About-dialog scenario. It does not require another same-version/different-build fixture, an obsolete-framework fixture, or a Proxy repair matrix. Independent repair/diagnostic tests remain available outside that mandatory fixture gate.
+The required Windows release integration is exactly one **real TVDemo** built from one immutable framework tag of the supported major (see below) and one representative About-dialog scenario. It does not require another same-version/different-build fixture, an obsolete-framework fixture, or a Proxy repair matrix. Independent repair/diagnostic tests remain available outside that mandatory fixture gate.
 
-The validation job queries only `https://github.com/lubomirklimes/TSharpVision.git`, filters out every prerelease and nonmatching major, compares stable versions numerically (so 1.10 exceeds 1.9), and resolves an annotated tag to its peeled immutable commit. It records tag, SHA, discovery UTC, product version and selection policy once per candidate in `fixture-selection.json`. Each native job downloads that same selection; none rediscovers a branch or tag later. Current public selection is `v1.2.0` at `e9e38d5a661a26557823179fba654609ef150be9`; a genuinely newer stable 1.x tag will be selected on a future candidate.
+The validation job queries only `https://github.com/lubomirklimes/TSharpVision.git` and reads the product `Version` and the dependency `TSharpVisionVersion` separately; the supported major is that of the dependency. A **prerelease** product whose dependency is itself a prerelease takes the exact public tag `v<TSharpVisionVersion>` (policy `exact-prerelease-dependency`). Without that tag, and for every **stable** product, it takes the latest stable tag of the major (policy `latest-stable-matching-major`): other majors and all prereleases are ignored and versions compare numerically (so 1.10 exceeds 1.9). A stable product never takes a prerelease tag. An annotated tag resolves to its peeled immutable commit. If neither exists the job fails with a readable error. It records repository, tag, commit, discovery UTC, product version, dependency version and policy once per candidate in `fixture-selection.json`. Each native job downloads that same selection and every manifest repeats it; none rediscovers a branch or tag later. Workbench `2.0.0-preview.1` with TSharpVision `2.0.0-preview.1` currently selects `v2.0.0-preview.1` at `830eec17ce6e7936b2e16468ba079fdec9d57192`.
 
 Windows `Fixture` downloads the authoritative source archive by **commit SHA**, records its SHA256, locates the actual unique `TSharpVision.Samples.TVDemo.csproj` in that source, and builds its real project references and dependencies with .NET 10. Source/build outputs stay under ignored candidate artifacts. No developer checkout, fake executable, alternate TVDemo variant or manually installed old framework is required. Source revision is explicitly set to the pinned framework commit rather than inherited from the Workbench parent repository.
 
@@ -80,6 +80,7 @@ From the repository root using PowerShell 7 and the .NET 10 SDK:
 ./scripts/ci-workbench.ps1 -Phase Restore
 ./scripts/ci-workbench.ps1 -Phase Build
 ./scripts/ci-workbench.ps1 -Phase Test
+./scripts/ci-workbench.ps1 -Phase Semantic
 # Real TVDemo release integration on Windows:
 ./scripts/ci-workbench.ps1 -Phase FixtureResolve
 ./scripts/ci-workbench.ps1 -Phase Fixture

@@ -90,6 +90,9 @@ public sealed record ScenarioSafety(bool FixtureFiles = false, bool Network = fa
 public sealed record ScenarioStep(string Kind, string Name, string? Note = null, string[]? Evidence = null, AssertionSpec[]? Assertions = null)
 {
     public CheckpointRetry? Retry { get; init; }
+    /// <summary>Present only on <c>perform</c> and <c>expect</c> steps. Never written when null.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public SemanticStep? Semantic { get; init; }
     public const string Key = Protocol.InputKinds.Key, Action = Protocol.InputKinds.Action, Resize = Protocol.InputKinds.Resize, Checkpoint = "checkpoint";
     public const string KeyDown = InputSteps.KeyDown, KeyUp = InputSteps.KeyUp, Text = InputSteps.Text, Modifier = InputSteps.Modifier,
         Mouse = InputSteps.Mouse, Release = InputSteps.Release;

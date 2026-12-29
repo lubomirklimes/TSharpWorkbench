@@ -33,14 +33,43 @@ function Assert-ReleasePolicy([string]$Event, [string]$Ref, [string]$Head, [stri
         if ($Ref -notmatch '^refs/tags/v') { throw 'Publishing requires a version tag.' }
     } else { throw "Unsupported release event: $Event" }
 }
-function Assert-NoSkippedTests([string]$Path) {
+function Assert-NoSkippedTests([string]$Path, [int]$Minimum = 1) {
     [xml]$trx = Get-Content -LiteralPath $Path -Raw
     $ns = [System.Xml.XmlNamespaceManager]::new($trx.NameTable)
     $ns.AddNamespace('t', 'http://microsoft.com/schemas/VisualStudio/TeamTest/2010')
     $c = $trx.SelectSingleNode('//t:Counters', $ns)
-    if (!$c -or [int]$c.total -eq 0 -or [int]$c.executed -ne [int]$c.total -or [int]$c.passed -ne [int]$c.total) {
-        throw "Gate requires nonempty, all-executed, all-passing TRX: $Path"
+    if (!$c -or [int]$c.total -lt [Math]::Max(1, $Minimum) -or [int]$c.executed -ne [int]$c.total -or [int]$c.passed -ne [int]$c.total) {
+        throw "Gate requires at least $([Math]::Max(1, $Minimum)) tests in a nonempty, all-executed, all-passing TRX: $Path"
     }
+    return @{ total = [int]$c.total; executed = [int]$c.executed; passed = [int]$c.passed }
+}
+$script:SemanticScenarioIds = @('semantic/workflow', 'semantic/nested-modal', 'semantic/outcomes', 'semantic/mixed-input', 'semantic/shared-provider')
+# The five SemanticTarget scenarios: each exactly once, Passed, with real checkpoints, passing assertions and its semantic evidence.
+function Assert-SemanticScenarios([string]$ResultsPath) {
+    $batch = Get-Content -LiteralPath $ResultsPath -Raw | ConvertFrom-Json
+    $results = @($batch.results)
+    $ids = @($results | ForEach-Object { $_.scenarioId })
+    if ($results.Count -ne $script:SemanticScenarioIds.Count -or @($ids | Sort-Object -Unique).Count -ne $ids.Count -or
+        @($script:SemanticScenarioIds | Where-Object { $ids -cnotcontains $_ }).Count) {
+        throw "Expected exactly the five semantic scenarios once each; got: $($ids -join ', ')"
+    }
+    if (!$batch.runRoot -or !(Test-Path -LiteralPath $batch.runRoot -PathType Container)) { throw 'Semantic run directory is missing.' }
+    $summary = foreach ($result in $results) {
+        $id = $result.scenarioId
+        if ($result.outcome -cne 'Passed') { throw "$id did not pass: $($result.outcome) $($result.reason)" }
+        $checkpoints = @($result.checkpoints)
+        $assertions = @($checkpoints | ForEach-Object { $_.assertions })
+        if (!$checkpoints.Count -or !$assertions.Count -or @($assertions | Where-Object { $_.outcome -cne 'PASS' }).Count) {
+            throw "$id must execute real checkpoints with passing assertions."
+        }
+        $evidence = @(Get-ChildItem -LiteralPath $batch.runRoot -Recurse -File -Filter "$($id.Replace('/', '-'))--*.semantic.json")
+        if ($evidence.Count -ne 1) { throw "$id must leave exactly one .semantic.json; found $($evidence.Count)." }
+        $steps = @((Get-Content -LiteralPath $evidence[0].FullName -Raw | ConvertFrom-Json).steps)
+        if (!$steps.Count -or @($steps | Where-Object { $_.result.met -ne $true }).Count) { throw "$id semantic evidence has no steps or an unmet step." }
+        [ordered]@{ scenario = $id; outcome = 'Passed'; checkpoints = $checkpoints.Count; assertions = $assertions.Count; semanticSteps = $steps.Count;
+            evidence = [IO.Path]::GetRelativePath($batch.runRoot, $evidence[0].FullName) }
+    }
+    return [ordered]@{ runRoot = $batch.runRoot; scenarios = @($summary) }
 }
 function Assert-PackageFiles([string]$Directory, [string]$Rid) {
     $exe = if ($Rid.StartsWith('win-')) { 'TSharpWorkbench.exe' } else { 'TSharpWorkbench' }

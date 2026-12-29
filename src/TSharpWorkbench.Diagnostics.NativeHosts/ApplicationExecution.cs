@@ -105,7 +105,12 @@ internal sealed class ApplicationExecution : INativeExecution
 
     public void InjectMouse(TEvent ev) => throw new InvalidOperationException("Console mouse application scenarios are unsupported.");
 
-    public NativeCheckpoint Capture()
+    public Task<NativeCheckpoint> BeginCapture(CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return Task.FromResult(Capture());
+    }
+    private NativeCheckpoint Capture()
     {
         VerifyOwnership(); ConsoleSide.Describe(probe);
         // Real driver output buffer evidence is separate from PrintWindow host pixels.

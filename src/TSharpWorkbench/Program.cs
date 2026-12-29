@@ -134,7 +134,7 @@ internal static class Cli
         }
         catch (ExternalScenarioException ex) { error.WriteLine(ex.Message); return 5; }
         catch (ArgumentException ex) { error.WriteLine(ex.Message); return 2; }
-        catch (Exception ex) { error.WriteLine("Workbench failed: " + ex.GetType().Name + (ex is IOException ? ": " + ex.Message : "")); return 1; }
+        catch (Exception ex) { error.WriteLine("Workbench failed: " + ex.GetType().Name + (ex is IOException or TimeoutException ? ": " + ex.Message : "")); return 1; }
     }
 
     // Static target diagnostics for scripts (the same service as the Workbench). Reads files and metadata only;

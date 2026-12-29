@@ -11,7 +11,9 @@ internal interface INativeExecution : IDisposable
     string Routing { get; }
     void Inject(string key);
     void InjectMouse(TEvent ev);
-    NativeCheckpoint Capture();
+    /// <summary>Called on the thread that owns the window. It takes or starts the capture of the current frame there and returns;
+    /// a GPU readback is finished by the later rounds of that thread's event loop, so nothing may wait for the task on it.</summary>
+    Task<NativeCheckpoint> BeginCapture(CancellationToken token);
 }
 
 internal sealed record NativeCheckpoint(string Png, string PixelsHash, string Layer,

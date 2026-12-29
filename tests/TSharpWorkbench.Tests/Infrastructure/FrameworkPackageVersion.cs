@@ -1,9 +1,8 @@
-using System.Xml.Linq;
+using System.Reflection;
 
 namespace TSharpWorkbench.Tests.Infrastructure;
 
 internal static class FrameworkPackageVersion
 {
-    internal static string Expected => XDocument.Load(Path.Combine(Core.TargetDiagnosticsUxTests.RepositoryRoot(), "Directory.Packages.props"))
-        .Descendants("PackageVersion").Single(e => (string?)e.Attribute("Include") == "TSharpVision").Attribute("Version")!.Value;
+    internal static string Expected => typeof(FrameworkPackageVersion).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().Single(a => a.Key == "TSharpVisionVersion").Value!;
 }

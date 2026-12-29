@@ -43,7 +43,7 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
         run: ./scripts/ci-workbench.ps1 -Phase Version -Tag $env:RELEASE_TAG
-      - name: Resolve latest stable matching-major framework tag once
+      - name: Resolve the framework fixture tag once (exact prerelease dependency, else latest stable of its major)
         run: ./scripts/ci-workbench.ps1 -Phase FixtureResolve
       - name: Pin fixture selection for all native candidate jobs
         uses: actions/upload-artifact@v4
@@ -182,7 +182,9 @@ jobs:
               assert m['commit'] == os.environ['EXPECTED_COMMIT'] and m['selfContained'] is False
               current = m['fixtureSelection']
               assert current['appVersion'] == os.environ['APP_VERSION']
-              assert current['policy'] == 'latest-stable-matching-major'
+              assert current['policy'] in ('latest-stable-matching-major', 'exact-prerelease-dependency')
+              if current['policy'] == 'exact-prerelease-dependency':
+                  assert '-' in os.environ['APP_VERSION'] and current['tag'] == 'v' + current['frameworkVersion']
               assert current['repository'] == 'https://github.com/lubomirklimes/TSharpVision.git'
               if selection is None:
                   selection = current

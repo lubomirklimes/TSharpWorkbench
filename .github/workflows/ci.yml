@@ -55,6 +55,9 @@ jobs:
       - name: Cross-platform headless tests (no skipped cases)
         timeout-minutes: 8
         run: ./scripts/ci-workbench.ps1 -Phase Test -Rid ${{ matrix.rid }}
+      - name: Semantic integration (real SemanticTarget, NullDriver, session suite and five scenarios)
+        timeout-minutes: 10
+        run: ./scripts/ci-workbench.ps1 -Phase Semantic -Rid ${{ matrix.rid }}
       - name: Package and extracted CLI smoke
         timeout-minutes: 10
         run: ./scripts/ci-workbench.ps1 -Phase Package -Rid ${{ matrix.rid }}
@@ -69,6 +72,10 @@ jobs:
             artifacts/github/archive-smoke.*.txt
             artifacts/github/rid-locks/**
             artifacts/github/scenario-smoke/**
+            artifacts/github/semantic/summary.json
+            artifacts/github/semantic/scenarios.json
+            artifacts/github/semantic/prepare.log
+            artifacts/github/semantic/runs/**
             artifacts/github/*.log
           if-no-files-found: warn
           retention-days: 14

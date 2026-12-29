@@ -62,14 +62,17 @@ internal static class ScenarioSchemaV1
     {
         "key" or "keyDown" or "keyUp" => ["key"], "text" => ["text"], "modifiers" => ["modifier", "state"],
         "mouse" => ["input"], "release" => [], "resize" => ["width", "height"], "action" => ["adapter"],
-        "checkpoint" => ["id", "evidence", "assertions", "retry"], _ => []
+        "checkpoint" => ["id", "evidence", "assertions", "retry"],
+        SemanticSteps.Perform => ["target", "action", "text", "outcome", "identity", "completion"],
+        SemanticSteps.Expect => ["target", "outcome", "value", "states", "modal", "timeoutMilliseconds"], _ => []
     };
-    internal static bool IsStepKind(string? kind) => kind is not null && StepKinds.Contains(kind);
+    internal static bool IsStepKind(string? kind) => kind is not null && (StepKinds.Contains(kind) || SemanticSteps.Kinds.Contains(kind)); // semantic kinds: kept, shown and run, but not offered for new steps
     internal static string StepTitle(string kind) => kind switch
     {
         "key" => "Key press", "keyDown" => "Key down (hold)", "keyUp" => "Key up (release held key)", "text" => "Type text",
         "modifiers" => "Modifier down/up", "mouse" => "Mouse input", "release" => "Release all held input", "resize" => "Resize grid",
-        "action" => "Fixture action (diagnostic callback)", "checkpoint" => "Checkpoint (capture + assertions)", _ => kind
+        "action" => "Fixture action (diagnostic callback)", "checkpoint" => "Checkpoint (capture + assertions)",
+        SemanticSteps.Perform => "Semantic action (automation)", SemanticSteps.Expect => "Semantic expectation (automation)", _ => kind
     };
 
     internal static readonly string[] AssertionKinds = ["screen-contains", "text-at", "attribute-at", "view-exists", "view-absent", "view-visible", "view-focused",
@@ -126,8 +129,16 @@ internal sealed class ScenarioDocumentStep
     {
         "key" or "keyDown" or "keyUp" => String("key") ?? "", "text" => String("text") ?? "", "modifiers" => (String("modifier") ?? "") + "-" + (String("state") ?? ""),
         "mouse" => String("input") ?? "", "release" => "all", "resize" => (String("width") ?? "?") + "x" + (String("height") ?? "?"), "action" => String("adapter") ?? "",
+        SemanticSteps.Perform or SemanticSteps.Expect => Semantic(out _)?.Name ?? "?",
         _ => String("id") ?? ""
     };
+    /// <summary>A perform or expect step as the runtime reads it; null with the problem when it would not be accepted.</summary>
+    internal ScenarioStep? Semantic(out string? problem)
+    {
+        problem = null;
+        try { return ExternalScenarios.ParseSemantic(JsonSerializer.SerializeToElement(json), Kind); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException) { problem = ex.Message; return null; }
+    }
     public int AssertionCount => json.TryGetPropertyValue("assertions", out var a) && a is JsonArray array ? array.Count : 0;
     /// <summary>One-line parameter summary for lists.</summary>
     public string Parameters => Kind switch
@@ -674,6 +685,10 @@ internal sealed class ScenarioDocument
                         if (Proxy) Error(at + ".adapter", i, "Proxy documents cannot use fixture actions.");
                         else if (fixture?.Adapters is { } adapters && !adapters.Actions.Contains(adapter)) problems.Add(new(ScenarioProblemSeverity.Warning, at + ".adapter", i, $"Action '{adapter}' is not advertised by fixture '{fixture.Id}'."));
                     }
+                    break;
+                case SemanticSteps.Perform or SemanticSteps.Expect:
+                    if (!Proxy) Error(at + ".kind", i, "Semantic steps need the backend proxy-logical.");
+                    if (s.Semantic(out string? wrong) is null) Error(at, i, wrong!);
                     break;
                 case "checkpoint":
                     if (Required("id") is { Length: > 0 } id && !checkpointIds.Add(id)) Error(at + ".id", i, $"Duplicate checkpoint ID '{id}'.");

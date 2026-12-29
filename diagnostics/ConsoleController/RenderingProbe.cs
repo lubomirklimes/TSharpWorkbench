@@ -37,9 +37,15 @@ internal static class RenderingProbe
         Capture("fragments");
         Write(4,4,2,1,[new('╔',0x2f),new('═',0x3e)]);
         Capture("overlap");
+        // Scan lines 6-7 are a line at the bottom of the cell; the console driver drew a block for them before 2.0.
+#if TSV_AUTOMATION
+        const uint size=25;
+#else
+        const uint size=100;
+#endif
         proxy.SetCursorType(0x0607);proxy.SetCaretPosition(7,6);
         var cursor=ProxyConsole.Inspect();
-        Check(cursor.CursorVisible && cursor.CursorX==7 && cursor.CursorY==6 && cursor.CursorSize==100,"cursor position/shape");
+        Check(cursor.CursorVisible && cursor.CursorX==7 && cursor.CursorY==6 && cursor.CursorSize==size,"cursor position/shape");
         proxy.SetCursorType(0);
         Check(!ProxyConsole.Inspect().CursorVisible,"hidden cursor");
         proxy.ClearScreen(80,25);

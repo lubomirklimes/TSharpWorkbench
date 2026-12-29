@@ -1,0 +1,174 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "semantic/workflow",
+  "title": "Orders workflow",
+  "description": "Dialog with confirm and cancel, edited fields and a value loaded in the background.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {
+      "kind": "expect",
+      "target": {
+        "name": "status"
+      },
+      "states": [
+        "visible"
+      ]
+    },
+    {
+      "kind": "checkpoint",
+      "id": "initial",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Ready"
+        }
+      ]
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "customer"
+      },
+      "action": "setText",
+      "text": "Ada"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "customer"
+      },
+      "value": "Ada"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "details"
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "details-dialog"
+      },
+      "states": [
+        "modal"
+      ],
+      "modal": "any"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "quantity",
+        "within": {
+          "name": "details-dialog"
+        }
+      },
+      "action": "setText",
+      "text": "12"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "dialog",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Order details"
+        }
+      ]
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "role": "Button",
+        "text": "OK",
+        "within": {
+          "name": "details-dialog"
+        }
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "modal": "none"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "saved",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Saved 12"
+        }
+      ]
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "details"
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "cancel",
+        "within": {
+          "name": "details-dialog"
+        }
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "details-dialog"
+      },
+      "outcome": "notFound",
+      "modal": "none"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "cancelled",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Cancelled"
+        }
+      ]
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "load"
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "status",
+        "text": "Loaded 3 orders"
+      },
+      "timeoutMilliseconds": 4000
+    }
+  ]
+}

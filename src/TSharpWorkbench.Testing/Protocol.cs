@@ -8,12 +8,13 @@ namespace TSharpWorkbench.Testing;
 // default, so a peer built against an earlier contract deserializes it as null or a different identity and is refused.
 public sealed record Request(int Version, string Schema, string Instance, string Id, string Secret, string Operation,
     string? Scenario = null, string? Checkpoint = null, InputStep? Input = null, string[]? Evidence = null, string? CaptureKind = null,
-    long? After = null, long? MarksAfter = null, string[]? RecordOptions = null);
+    long? After = null, long? MarksAfter = null, string[]? RecordOptions = null, SemanticStep? Semantic = null);
 
 public sealed record Reply(string Id, string State, string Schema, string? Instance = null, string? Reason = null,
     int ProtocolVersion = Protocol.Version, TargetIdentity? Target = null, ScenarioDescriptor[]? Scenarios = null,
     CheckpointCapture? Capture = null, InteractionRecord? Interaction = null, AutomationCapabilities? Capabilities = null,
-    RecordingBatch? Recording = null, RecordInspection? Inspect = null, SnapshotBatch? Snapshots = null);
+    RecordingBatch? Recording = null, RecordInspection? Inspect = null, SnapshotBatch? Snapshots = null,
+    SemanticResult? Semantic = null);
 
 /// <summary>One input event the target's real backend delivered to the application while a
 /// recording was active. <see cref="Origin"/> names where the Proxy observed it: <c>backend-key</c> (returned by the real
@@ -251,6 +252,8 @@ public sealed record AutomationCapabilities(string Mode, string[] InputKinds, st
     public string[] RecordKinds { get; init; } = [];
     /// <summary>Smart Recorder capture features (<see cref="Protocol.RecordFeatures"/>); empty = legacy recording only.</summary>
     public string[] RecordFeatures { get; init; } = [];
+    /// <summary>Semantic step support (<see cref="SemanticSteps.Feature"/>); empty = the target has no automation, or an older proxy.</summary>
+    public string[] Semantic { get; init; } = [];
 }
 
 public static class Protocol
@@ -276,6 +279,8 @@ public static class Protocol
         public const string RecordInspect = "RecordInspect", RecordSnapshots = "RecordSnapshots";
         /// <summary>(additive, transport thread): arm/cancel the one-shot Pick Mode; reply carries a RecordingBatch.</summary>
         public const string RecordPickArm = "RecordPickArm", RecordPickCancel = "RecordPickCancel";
+        /// <summary>One semantic step (additive; only a target that advertises <see cref="AutomationCapabilities.Semantic"/>).</summary>
+        public const string Semantic = "Semantic";
     }
 
     public static class States
@@ -285,6 +290,8 @@ public static class Protocol
         public const string Recording = "Recording";
         /// <summary>A RecordInspect reply.</summary>
         public const string Inspected = "Inspected";
+        /// <summary>A Semantic reply: the step was carried out or refused by the application; see <see cref="SemanticResult"/>.</summary>
+        public const string Observed = "Observed";
     }
 
     /// <summary>Prefix of a nonfatal rejection (the UI did not reach a boundary in time); the session continues.</summary>
@@ -407,6 +414,7 @@ public static class Protocol
         && (request.Checkpoint is null || IsValidName(request.Checkpoint))
         && (request.Input is null || (request.Input.Kind is not null && InputKinds.IsValid(request.Input)))
         && (request.Evidence is null || (request.Evidence.Length <= EvidenceKinds.All.Length && request.Evidence.All(EvidenceKinds.All.Contains)))
+        && (request.Semantic is null || SemanticSteps.Problem(request.Semantic) is null)
         && (request.CaptureKind is null || ProxyCaptureKinds.All.Contains(request.CaptureKind))
         && request.Secret is not null && request.Secret.Length == secret.Length
         && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(

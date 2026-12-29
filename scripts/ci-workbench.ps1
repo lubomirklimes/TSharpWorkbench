@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Version','Source','Restore','Build','Test','FixtureResolve','Fixture','ReleaseGate','Package','Smoke')][string]$Phase,
+    [Parameter(Mandatory)][ValidateSet('Version','Source','Restore','Build','Test','Semantic','FixtureResolve','Fixture','ReleaseGate','Package','Smoke')][string]$Phase,
     [ValidateSet('win-x64','linux-x64','osx-x64','osx-arm64')][string]$Rid,
     [string]$OutputRoot = 'artifacts/github',
     [string]$Tag = '',
@@ -28,11 +28,17 @@ $common = @('--artifacts-path', $build, '-m:1', '-p:NuGetAudit=false')
 $version = (& dotnet msbuild $appProject -nologo -getProperty:Version).Trim()
 if ($LASTEXITCODE -ne 0) { throw 'Cannot determine application version.' }
 Assert-AppVersion $version $Tag
-function Test-Selection([string]$Filter, [string]$Name) {
+# The framework dependency is pinned on its own (TSharpVisionVersion); it is never assumed to equal the product version.
+$frameworkVersion = (& dotnet msbuild $appProject -nologo -getProperty:TSharpVisionVersion).Trim()
+if ($LASTEXITCODE -ne 0 -or !$frameworkVersion) { throw 'Cannot determine the TSharpVision dependency version.' }
+Assert-AppVersion $frameworkVersion
+$proxyTestProject = 'tests/TSharpWorkbench.Proxy.Tests/TSharpWorkbench.Proxy.Tests.csproj'
+$semanticProject = 'diagnostics/SemanticTarget/SemanticTarget.csproj'
+function Test-Selection([string]$Filter, [string]$Name, [string]$Project = $testProject, [int]$Minimum = 1) {
     $results = Join-Path $out 'test-results'
-    Invoke-Checked dotnet (@('test', $testProject, '-c', 'Release', '--no-build', '--no-restore', '--filter', $Filter,
-        '--logger', "trx;LogFileName=$Name.trx", '--results-directory', $results, '--blame-hang-timeout', '2m') + $common)
-    Assert-NoSkippedTests (Join-Path $results "$Name.trx")
+    Invoke-Checked dotnet (@('test', $Project, '-c', 'Release', '--no-build', '--no-restore', '--filter', $Filter,
+        '--logger', "trx;LogFileName=$Name.trx", '--results-directory', $results, '--blame-hang-timeout', '2m') + $common) | Out-Host
+    return Assert-NoSkippedTests (Join-Path $results "$Name.trx") $Minimum
 }
 function Complete-PackageSmoke {
     $extracted = Join-Path $out "extracted/$Rid"
@@ -83,27 +89,62 @@ switch ($Phase) {
         @{ commit = $head; main = (& git rev-parse refs/remotes/origin/main).Trim(); policy = 'main ancestor allowed; tagged commit preserved' } |
             ConvertTo-Json | Set-Content (Join-Path $out 'release-source.json')
     }
-    Restore { Invoke-Checked dotnet (@('restore', $testProject, '--locked-mode') + $common) }
-    Build { Invoke-Checked dotnet (@('build', $testProject, '-c', 'Release', '--no-restore') + $common) }
+    Restore { foreach ($project in $testProject, $proxyTestProject, $semanticProject) { Invoke-Checked dotnet (@('restore', $project, '--locked-mode') + $common) } }
+    Build { foreach ($project in $testProject, $proxyTestProject, $semanticProject) { Invoke-Checked dotnet (@('build', $project, '-c', 'Release', '--no-restore') + $common) } }
     Test {
         $env:TSWB_PROXY_PAYLOAD = Join-Path $build 'bin/TSharpWorkbench/release/proxy-payload'
-        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate' 'headless'
+        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests' 'headless'
         Test-Selection 'FullyQualifiedName~PublishTests.BuildPayloadManifestListsEveryFileWithItsHashAndNuGetOrgProvenance|FullyQualifiedName~PublishTests.LeanPublishedLayoutLoadsForItsRidAndOffersNoNativeAssetsForOthers|FullyQualifiedName~PublishTests.PayloadWithoutManifestIsRefused|FullyQualifiedName~PublishTests.IncompletePayloadIsRefusedNamingTheMissingFile|FullyQualifiedName~PublishTests.TamperedPayloadIsRefusedNamingTheModifiedFile|FullyQualifiedName~PublishTests.ManifestThatOmitsAStagedFileIsRefused' 'payload-integrity'
     }
+    Semantic {
+        # The real SemanticTarget, prepared with the built Proxy, on NullDriver: the session suite, then the five scenarios, in sequence.
+        $root = Join-Path $out 'semantic'
+        if (Test-Path -LiteralPath $root) { throw 'Semantic output already exists; use a fresh OutputRoot.' }
+        New-Item -ItemType Directory -Force -Path $root | Out-Null
+        $suffix = if ($IsWindows) { '.exe' } else { '' }
+        $cli = Join-Path $build "bin/TSharpWorkbench/release/TSharpWorkbench$suffix"
+        $target = Join-Path $build "bin/SemanticTarget/release/SemanticTarget$suffix"
+        foreach ($required in $cli, $target) { if (!(Test-Path -LiteralPath $required -PathType Leaf)) { throw "Semantic integration may not be skipped: $required is missing (run the Build phase)." } }
+        $record = [ordered]@{ status = 'FAILED'; frameworkVersion = $frameworkVersion; backend = 'NullDriver'; reason = 'Semantic integration did not complete.' }
+        try {
+            $prepareOutput = @(& $cli prepare $target --root (Join-Path $root 'prepared') --execute 2>&1)
+            $prepareExit = $LASTEXITCODE
+            $prepareOutput | Set-Content (Join-Path $root 'prepare.log')
+            if ($prepareExit -ne 0) { throw 'SemanticTarget preparation failed; see semantic/prepare.log.' }
+            $preparedLine = @($prepareOutput | Where-Object { "$_" -match '^Prepared executable: ' })
+            if ($preparedLine.Count -ne 1) { throw 'Preparation did not report exactly one prepared SemanticTarget.' }
+            $prepared = "$($preparedLine[0])".Substring('Prepared executable: '.Length)
+            if (!(Test-Path -LiteralPath $prepared -PathType Leaf)) { throw 'Prepared SemanticTarget missing.' }
+            $record.target = $prepared
+            $env:TSWB_SEMANTIC_TARGET = $prepared
+            $env:TSWB_PROXY_RESULTS = Join-Path $root 'sessions'
+            # Category=Semantic is the trait of SemanticSessionTests. Its one test for builds without automation is skipped by design here.
+            $record.sessions = Test-Selection 'Category=Semantic&FullyQualifiedName!~SemanticSessionTests.TargetWithoutAutomationIsRefusedByNameBeforeAnyInput' 'semantic-sessions' $proxyTestProject 15
+            $results = Join-Path $root 'scenarios.json'
+            Invoke-Checked $cli @('run', 'diagnostics/SemanticTarget/semantic.twproj', '--target', $prepared, '--proxy-backend', 'NullDriver',
+                '--size', '80x25', '--output', (Join-Path $root 'runs'), '--results', $results)
+            $record.scenarios = Assert-SemanticScenarios $results
+            $record.status = 'PASSED'; $record.reason = ''
+        } catch { $record.reason = $_.Exception.Message; throw }
+        finally {
+            Remove-Item Env:TSWB_SEMANTIC_TARGET, Env:TSWB_PROXY_RESULTS -ErrorAction SilentlyContinue
+            $record | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $root 'summary.json')
+        }
+    }
     FixtureResolve {
-        $selection = Resolve-TvDemoSelection $version (Join-Path $out 'fixture-selection.json')
-        Write-Output "Selected $($selection.tag) at $($selection.commit) ($($selection.discoveredUtc))"
+        $selection = Resolve-TvDemoSelection $version $frameworkVersion (Join-Path $out 'fixture-selection.json')
+        Write-Output "Selected $($selection.tag) at $($selection.commit) by $($selection.policy) for TSharpVision $frameworkVersion ($($selection.discoveredUtc))"
     }
     Fixture {
         if (!$IsWindows) { throw 'The mandatory TVDemo integration is qualified on Windows only.' }
         $selectionPath = Join-Path $out 'fixture-selection.json'
         if ($FixtureSelectionFile) {
             $selection = Get-Content -LiteralPath $FixtureSelectionFile -Raw | ConvertFrom-Json
-            Assert-FixtureSelection $selection $version
+            Assert-FixtureSelection $selection $version $frameworkVersion
             if ([IO.Path]::GetFullPath($FixtureSelectionFile) -ne $selectionPath) { Copy-Item -LiteralPath $FixtureSelectionFile -Destination $selectionPath }
         } else {
             if ($env:GITHUB_ACTIONS -eq 'true') { throw 'Hosted Fixture requires the selection resolved by the validate job.' }
-            $selection = Resolve-TvDemoSelection $version $selectionPath
+            $selection = Resolve-TvDemoSelection $version $frameworkVersion $selectionPath
         }
         $record = [ordered]@{ status = 'FAILED'; selection = $selection; reason = 'Fixture provisioning did not complete.' }
         try {
@@ -119,7 +160,7 @@ switch ($Phase) {
         $record = [ordered]@{ status = 'FAILED'; reason = 'Gate did not complete.' }
         try {
             $fixture = Get-Content (Join-Path $out 'fixture.json') -Raw | ConvertFrom-Json
-            Assert-FixtureSelection $fixture.selection $version
+            Assert-FixtureSelection $fixture.selection $version $frameworkVersion
             $record.selection = $fixture.selection
             $record.sourceArchiveSha256 = $fixture.sourceArchiveSha256
             if ($fixture.status -cne 'PROVISIONED' -or !(Test-Path -LiteralPath $fixture.target -PathType Leaf)) { throw 'The pinned real TVDemo fixture is not provisioned.' }

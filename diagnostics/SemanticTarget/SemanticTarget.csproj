@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- An ordinary application that gives its views automation names. Needs TSharpVision 2.0 (docs/build.md). -->
+  <PropertyGroup><OutputType>Exe</OutputType><IsPackable>false</IsPackable><NoWarn>$(NoWarn);TSVAUTO001</NoWarn></PropertyGroup>
+  <ItemGroup><PackageReference Include="TSharpVision" /></ItemGroup>
+  <Target Name="RequireAutomation" BeforeTargets="Restore;CollectPackageReferences;CoreCompile" Condition="'$(TSharpVisionAutomation)' != 'true'">
+    <Error Text="SemanticTarget needs TSharpVision 2.0 or later; see TSharpVisionVersion in Directory.Build.props." />
+  </Target>
+</Project>

@@ -1,4 +1,4 @@
-// Workbench 1.x accepts TSharpVision 1.x for preparation. Version and file identity are
+// Workbench accepts the TSharpVision major its Proxy is built against (2.x) for preparation. Version and file identity are
 // diagnostics; protocol negotiation, API loading and actual scenarios establish runtime support.
 internal enum FrameworkMatch { Identical, SameVersion, DifferentVersion, Unknown, SameMajor }
 
@@ -22,7 +22,7 @@ internal sealed record FrameworkComparison(FrameworkMatch Match, string Declared
 
 internal static class FrameworkCompatibility
 {
-    internal const string Policy = "Workbench 1.x targets TSharpVision 1.x. Minor, patch, assembly build and SHA-256 differences are not rejection criteria. "
+    internal const string Policy = "Workbench 2.x targets TSharpVision 2.x. Minor, patch, assembly build and SHA-256 differences are not rejection criteria. "
         + "The application's framework is never replaced. A matching major does not guarantee functionality: "
         + "the real Proxy handshake, negotiated capabilities and scenarios decide runtime compatibility.";
     internal const string RuntimeLimits = "Verify target proves that the application starts, loads the Proxy and completes the handshake. Behaviour differences "

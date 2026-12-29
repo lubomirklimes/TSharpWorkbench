@@ -91,6 +91,7 @@ public static class ExternalScenarios
                 Metadata: metadata.Count == 0 ? null : metadata, ExpectedResult: outcome) { Backend = backend };
             if (backend == "proxy-logical" && plan.Any(x => x.Kind == ScenarioStep.Action || (x.Kind == ScenarioStep.Mouse && InputSteps.TryParseMouse(x.Name, out var mouse) && mouse.At.Name is not null)))
                 throw new ArgumentException("Proxy scenarios do not support compiled actions or named points.");
+            if (backend != "proxy-logical" && plan.Any(x => x.Semantic is not null)) throw new ArgumentException("Steps perform and expect require the backend proxy-logical.");
             var checkpointIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var step in scenario.Steps)
             {
@@ -255,6 +256,7 @@ public static class ExternalScenarios
     private static ScenarioStep ParseStep(JsonElement s)
     {
         string kind = Text(s, "kind");
+        if (SemanticSteps.Kinds.Contains(kind)) return ParseSemantic(s, kind);
         string[] specific = kind switch
         {
             "key" or "keyDown" or "keyUp" => ["key"], "text" => ["text"], "modifiers" => ["modifier", "state"],
@@ -278,6 +280,28 @@ public static class ExternalScenarios
             retry = new(Number(r, "attempts"), Number(r, "intervalMilliseconds"));
         }
         return new(mapped, name, Optional(s, "note"), s.TryGetProperty("evidence", out var e) ? Strings(e) : null, assertions) { Retry = retry };
+    }
+
+    /// <summary>Also the editor's check of such a step, so both accept the same.</summary>
+    internal static ScenarioStep ParseSemantic(JsonElement s, string kind)
+    {
+        bool perform = kind == SemanticSteps.Perform;
+        Fields(s, "step", ["kind", "note", "target", "outcome", .. perform ? new[] { "action", "text", "identity", "completion" } : ["value", "states", "modal", "timeoutMilliseconds"]]);
+        // An empty text or value is meaningful: it clears a field, or expects an empty one.
+        static string? Value(JsonElement e, string key) => e.TryGetProperty(key, out var v) ? v.GetString() ?? throw new ArgumentException("Null '" + key + "'.") : null;
+        var step = new SemanticStep(kind, s.TryGetProperty("target", out var target) ? Selector(target, "target") : null, Value(s, "action"), Value(s, "text"),
+            Value(s, "outcome") ?? (perform ? SemanticSteps.Success : SemanticSteps.Found), Value(s, "identity") ?? SemanticSteps.Exact,
+            Value(s, "completion") ?? SemanticSteps.Settled, Value(s, "value"), s.TryGetProperty("states", out var states) ? Strings(states) : null,
+            Value(s, "modal"), s.TryGetProperty("timeoutMilliseconds", out _) ? Number(s, "timeoutMilliseconds") : 0);
+        if (SemanticSteps.Problem(step) is { } problem) throw new ArgumentException(problem);
+        return new(kind, step.Describe(), Optional(s, "note")) { Semantic = step };
+
+        static SemanticSelector Selector(JsonElement e, string at)
+        {
+            Fields(e, at, "name", "role", "text", "type", "key", "within");
+            return new(Value(e, "name"), Value(e, "role"), Value(e, "text"), Value(e, "type"), Value(e, "key"),
+                e.TryGetProperty("within", out var scope) ? Selector(scope, at + ".within") : null);
+        }
     }
 
     // Explicit finite assertion contract. The JSON format never deserializes a ScenarioStep or CLR type name.

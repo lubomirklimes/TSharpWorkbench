@@ -81,6 +81,8 @@
             if (restore?.Element("sources") is XElement s) sources.AddRange(s.Elements().Select(key));
             if (restore?.Element("configFilePaths") is XElement c) configs.AddRange(c.Elements().Select(e => (string)e));
         }
+        if (RequirePackageMode && !AllowAnySource && configs.Any(c => c.IndexOf("local-tsharpvision", StringComparison.OrdinalIgnoreCase) >= 0))
+        { Log.LogError("Proxy payload: the restore used an unpublished TSharpVision (scripts/use-local-tsharpvision.ps1). Restore again without UseLocalTSharpVision, or set WorkbenchPayloadAllowAnySource=true."); return false; }
         var remote = sources.Where(s => s.StartsWith("http", StringComparison.OrdinalIgnoreCase)).ToList();
         var foreign = remote.Where(s => !string.Equals(s.TrimEnd('/'), "https://api.nuget.org/v3/index.json", StringComparison.OrdinalIgnoreCase)).ToList();
         if (RequirePackageMode && !AllowAnySource && foreign.Count > 0)
@@ -159,6 +161,8 @@
   </Target>
 
   <Target Name="PublishWorkbenchProxyPayload" AfterTargets="Publish" DependsOnTargets="_LocateWorkbenchProxyOutput">
+    <Error Condition="'$(UseLocalTSharpVision)' == 'true' And '$(WorkbenchPayloadAllowAnySource)' != 'true'"
+      Text="Proxy payload: a published Workbench must carry the TSharpVision package from nuget.org, but UseLocalTSharpVision is set. Remove it, or set WorkbenchPayloadAllowAnySource=true." />
     <WriteWorkbenchProxyPayload SourceDirectory="$(_WorkbenchProxyDirectory)" DestinationDirectory="$([MSBuild]::NormalizeDirectory($(MSBuildProjectDirectory), $(PublishDir), proxy-payload))" RuntimeIdentifiers="$(WorkbenchPayloadRuntimeIdentifiers)"
       Kind="publish" Configuration="$(Configuration)" AssetsFile="$(ProjectAssetsFile)" WorkbenchTesting="$([MSBuild]::NormalizePath($(MSBuildProjectDirectory), $(PublishDir), TSharpWorkbench.Testing.dll))" RequirePackageMode="true" AllowAnySource="$(WorkbenchPayloadAllowAnySource)" />
   </Target>

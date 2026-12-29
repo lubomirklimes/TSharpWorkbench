@@ -1,0 +1,97 @@
+{
+  "schema": "tsharpworkbench.scenario",
+  "version": 1,
+  "id": "semantic/nested-modal",
+  "title": "Nested modal dialogs",
+  "description": "A button that runs its dialog itself, with a second dialog over it.",
+  "backend": "proxy-logical",
+  "expectedOutcome": "passed",
+  "steps": [
+    {
+      "kind": "perform",
+      "target": {
+        "name": "direct"
+      },
+      "action": "invoke",
+      "completion": "accepted"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "details-dialog"
+      },
+      "modal": "any"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "more",
+        "within": {
+          "name": "details-dialog"
+        }
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "confirm-dialog"
+      },
+      "modal": "any"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "direct"
+      },
+      "action": "invoke",
+      "outcome": "blocked"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "yes"
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "confirm-dialog"
+      },
+      "outcome": "notFound"
+    },
+    {
+      "kind": "expect",
+      "target": {
+        "name": "quantity"
+      },
+      "value": "99"
+    },
+    {
+      "kind": "perform",
+      "target": {
+        "name": "ok"
+      },
+      "action": "invoke"
+    },
+    {
+      "kind": "expect",
+      "modal": "none"
+    },
+    {
+      "kind": "checkpoint",
+      "id": "saved",
+      "evidence": [
+        "view-tree"
+      ],
+      "assertions": [
+        {
+          "id": "text",
+          "kind": "screen-contains",
+          "text": "Saved 99"
+        }
+      ]
+    }
+  ]
+}

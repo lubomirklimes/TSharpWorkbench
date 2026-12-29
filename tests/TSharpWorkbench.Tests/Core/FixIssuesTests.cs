@@ -368,7 +368,7 @@ public sealed class FixIssuesTests
             // 2. A conflicting declared major is refused; the application's framework is never touched.
             string deps = Path.ChangeExtension(exe, ".deps.json");
             // Mutate the current package identity to a conflicting major and prove the mutation occurred.
-            string declared = File.ReadAllText(deps), other = declared.Replace("TSharpVision/" + Infrastructure.FrameworkPackageVersion.Expected, "TSharpVision/2.0.0");
+            string declared = File.ReadAllText(deps), other = declared.Replace("TSharpVision/" + Infrastructure.FrameworkPackageVersion.Expected, "TSharpVision/99.0.0");
             Assert.NotEqual(declared, other);
             File.WriteAllText(deps, other);
             before = Snapshot(folder);

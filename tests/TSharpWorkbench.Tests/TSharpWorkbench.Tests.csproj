@@ -20,6 +20,8 @@
   </ItemGroup>
 
   <ItemGroup><PackageReference Include="TSharpVision" /></ItemGroup>
+  <!-- The version this build asked for (Directory.Build.props or the explicit local override). -->
+  <ItemGroup><AssemblyMetadata Include="TSharpVisionVersion" Value="$(TSharpVisionVersion)" /></ItemGroup>
 
 
 <ItemGroup><ProjectReference Include="$(WorkbenchProjectsRoot)TSharpWorkbench.Testing/TSharpWorkbench.Testing.csproj" /></ItemGroup>
