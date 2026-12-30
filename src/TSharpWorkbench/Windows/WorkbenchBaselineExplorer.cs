@@ -110,6 +110,7 @@ internal sealed partial class WorkbenchDialog
     private bool AdoptBaselinePath(string path)
     {
         if (Native is not { } native) return false;
+        if (AdoptionProblem(path) is { } problem) { Error("Cannot adopt baseline store: " + problem); return false; }
         try
         {
             native.Session.AdoptBaselineStore(path, ValidateAdoptedStore);
@@ -122,6 +123,17 @@ internal sealed partial class WorkbenchDialog
             return true;
         }
         catch (Exception ex) { Error("Cannot adopt baseline store: " + ex.Message); return false; }
+    }
+
+    // Why this manifest cannot become the project's store, or null. Reads only; Project Properties asks before it closes.
+    private string? AdoptionProblem(string path)
+    {
+        if (!File.Exists(path)) return "no file exists at " + path + ". To start without one, leave the field empty: approving the first captured candidate creates the project's own store.";
+        if (Native?.OwnedBaselineArtifact(projectDefaults.BaselineStore) is not null) return "this project already owns a baseline store. Its approved baselines are not replaced.";
+        if (busy) return "wait for the current operation to finish.";
+        try { ValidateAdoptedStore(path); return null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidDataException or ArgumentException)
+        { return ex.Message.ReplaceLineEndings(" "); }
     }
 
     internal static void ValidateAdoptedStore(string path)
@@ -179,7 +191,8 @@ internal sealed partial class WorkbenchDialog
             }
             catch (Exception ex) { rows.Add(new("Invalid baseline store", ex.Message)); }
         }
-        else rows.Add(new("No baseline store. Adopt a manifest to enable logical comparisons.", "Adoption copies the source manifest and approved reference files."));
+        else rows.Add(new("No approved baseline yet. Review a candidate below, or adopt a manifest.",
+            "Approving the first candidate creates the project's own baseline store. Adoption copies an existing manifest and its approved files."));
 
         foreach (var run in ReadMatrixHistory())
         foreach (var result in run.Results)
@@ -200,6 +213,7 @@ internal sealed partial class WorkbenchDialog
                 catch (Exception ex) { rows.Add(new("Invalid candidate | " + Path.GetFileName(candidate), ex.Message)); }
             }
         }
+        rows.AddRange(UncoveredRows());
         return rows;
     }
 
@@ -211,7 +225,7 @@ internal sealed partial class WorkbenchDialog
         {
             var loaded = WorkbenchRunHistory.Load(native.Session.ResolveArtifact(row.Report));
             var execution = loaded.Batch.Results.Single();
-            var checkpoint = execution.Checkpoints.Single(c => c.Visual?.Baseline == row.Key);
+            var checkpoint = execution.Checkpoints.Single(c => (c.Visual?.Baseline ?? CaptureKey(execution, c)) == row.Key);
             ReviewCandidate(loaded.Batch, execution, checkpoint);
         }
         catch (Exception ex) { Error("Cannot review this candidate: " + ex.Message); }

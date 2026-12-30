@@ -150,7 +150,9 @@ The meaning of the **Executable name** field, the list, and the Open/Cancel butt
 
 <p align="center"><img src="file-pickers/WorkbenchPropertiesDialog-Baselinemanifestjson.png" alt="Baseline manifest (.json) — selecting the manifest in project properties" width="1000"></p>
 
-In **Manifest file**, select the store manifest, usually `visual-baselines.json`, and confirm with **OK**. The `.json` extension alone is not enough: the file must contain a visual baseline manifest. When you confirm changed settings in the project, an offer to adopt the store may follow; the procedure is described in section 11.1. **Cancel** in the file dialog keeps the original field value.
+A new project needs no manifest: leave the field empty, and approving the first candidate creates the store inside the project (section 11.3). Use this field only to take over existing references.
+
+In **Manifest file**, select the store manifest, usually `visual-baselines.json`, and confirm with **OK**. The `.json` extension alone is not enough: the file must exist and contain a visual baseline manifest. Otherwise Project Properties states the reason and stays open with your other changes. After **OK**, the project offers to adopt the store; the procedure is described in section 11.1. **Cancel** of the adoption returns to Project Properties. **Cancel** in the file dialog keeps the original field value.
 
 <a id="diagnostika"></a>
 
@@ -957,7 +959,7 @@ In the **Manifest** field, select an existing reference manifest and choose **Op
 
 <p align="center"><img src="shared-dialogs/WorkbenchDialog-BaselineDetails.png" alt="Baseline Details — explanation of a missing reference" width="1000"></p>
 
-The details help distinguish a missing, invalid, or otherwise unusable reference. If the reference is missing, run with candidates preserved, review the captured state, and go through its approval.
+The details help distinguish a missing, invalid, or otherwise unusable reference. If the reference is missing, review the captured state of the last run (the row **Missing, candidate**) and go through its approval.
 
 ### 11.2 Baseline Comparison — reviewing differences
 
@@ -980,6 +982,8 @@ With **MISSING** there is nothing to compare against. An empty list of differenc
 #### Approve Baseline Candidate — first approval
 
 Use **Review candidate…** or select a candidate in Baseline Explorer to open the details.
+
+A new project has no store yet. Its runs report that no baseline is approved, and nothing is compared. Choose the checkpoint in Results and **Review candidate…**, or open the row **Missing, candidate** in Baseline Explorer. The first approval creates the store inside the project and turns visual comparison on. From then on, a checkpoint without an approved baseline is **Missing** and its run does not pass, so approve each checkpoint, size, and environment you want to compare. Save the project to keep the approval.
 
 <p align="center"><img src="runs-windows/approve-baseline-candidate.png" alt="Approve Baseline Candidate — identity check and confirmation option" width="1000"></p>
 
@@ -1028,7 +1032,7 @@ The final confirmation states the slot and manifest once more. Approval writes t
 
 **Save / Ctrl+S in Scenario Editor** saves the working scenario document. **Project → Save / Ctrl+S in the project context** saves the project archive, including managed documents, stored results, and adopted references. Therefore, after finishing edits, save the project too. **Project → Save As…** saves the project under a new path and switches to it.
 
-When closing a project with unsaved changes, choose **Save**, **Discard**, or **Cancel**. Cancel lets you continue working. If recoverable working changes remained when opening, the recovery dialog offers to restore them; first check whether you want to keep them.
+When closing a project with unsaved changes, choose **Save**, **Discard**, or **Cancel**. Cancel lets you continue working. If recoverable working changes remained when opening, the recovery dialog offers to restore them; first check whether you want to keep them. **Cancel** there changes nothing and returns to the Start Page if you came from it.
 
 When using **External editor**, work with the opened external copy, save and close the changes in the external editor, and then explicitly import them back. An invalid source may open as read-only. When the file is changed concurrently, use the offered reload or Save As.
 
@@ -1143,7 +1147,7 @@ Work from the specific message to the cause. After a fix, repeat the respective 
 #### No approved baseline exists
 
 1. Open **Baseline Explorer** and **Baseline Details**. Verify the manifest, scenario, checkpoint, actual OS, driver, logical capture, and grid, including the initial grid for resize scenarios. A reference for a different slot may not be usable.
-2. If you have a matching store, adopt it via **Adopt store…**. Otherwise create a run with candidates preserved, review the captured state, and approve the correct candidate via **Review candidate…**. If the application result is wrong, fix the application or scenario first.
+2. If you have a matching store, adopt it via **Adopt store…**. Otherwise run the test, review the captured state, and approve the correct candidate via **Review candidate…**; the first approval creates the store of the project. If the application result is wrong, fix the application or scenario first.
 3. Save the project and run the test again. Expect a new visual comparison; the original MISSING state and its Overall do not change retroactively upon approval.
 
 #### Recording is not available or the recording plays back differently

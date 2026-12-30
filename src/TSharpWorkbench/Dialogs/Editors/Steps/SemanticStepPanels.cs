@@ -72,12 +72,15 @@ internal abstract class SemanticStepPanel : StepPanel
         if (removed) { target = null; hasTarget = false; }
         else if (edited is not null) { target = edited; hasTarget = true; }
         else return;
-        Notify("");
         Refresh();
     }
 
-    internal override void Refresh() => targetView.Set(Lines(hasTarget ? SemanticText.Target(target)
+    internal override void Refresh()
+    {
+        Recheck();
+        targetView.Set(Lines(hasTarget ? SemanticText.Target(target)
         : optionalTarget ? "(none: only the modal view is checked)" : "(none yet: choose Selector...)"));
+    }
     // Two rows; the selector dialog shows the rest.
     private static string Lines(string text)
     {
@@ -96,11 +99,28 @@ internal abstract class SemanticStepPanel : StepPanel
         if (SemanticStepRules.Problems(o, step.Kind) is [var (path, message), ..])
         {
             string field = path.Split('.')[0];
+            refused = (field, o.ToJsonString(), o[field]?.ToJsonString());
             var control = field == "target" ? selector : Control(field);
             if (control is not null && !control.GetState(Views.sfDisabled)) { Select(); control.Select(); }
-            return path.Length == 0 ? message : path + ": " + message;
+            return Describe(path, message);
         }
+        refused = null;
         return null;
+    }
+    private static string Describe(string path, string message) => path.Length == 0 ? message : path + ": " + message;
+
+    // The refused field with the step and the value OK saw. The message goes, or follows the value, as soon as that field is
+    // edited; any other problem of the step waits for the next OK.
+    private (string Field, string Step, string? Value)? refused;
+    private void Recheck()
+    {
+        if (refused is not var (field, seen, value)) return;
+        var now = Draft();
+        if (now.ToJsonString() == seen) return;
+        var problems = SemanticStepRules.Problems(now, step.Kind);
+        if (problems.FirstOrDefault(p => p.Path.Split('.')[0] == field) is { Message: { } message } same)
+        { refused = (field, now.ToJsonString(), value); Notify(Describe(same.Path, message)); }
+        else if (problems.Count == 0 || now[field]?.ToJsonString() != value) { refused = null; Notify(""); }
     }
     private void WriteAll(JsonObject o)
     {

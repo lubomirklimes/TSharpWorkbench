@@ -16,7 +16,7 @@ Smart Recorder records delivered input in an ordinary TSharpVision application a
 
 Smart Capture is enabled by default unless explicitly disabled in preferences or by configuration. A stale Proxy must be updated before Smart Capture can supply evidence. Missing evidence and unsupported proposals remain visible.
 
-Use Ctrl+Shift+click/drag to pick controls or regions where supported. If a terminal host intercepts these gestures, use Pick Mode. A suggestion reflects captured state; it does not establish that the intended behavior is correct or approve a baseline.
+Use Ctrl+Shift+click/drag to pick controls or regions. This is verified with a real mouse in SDL and SDL GPU windows on Windows. Windows Terminal keeps these gestures for its own selection, so use Pick Mode there. A suggestion reflects captured state; it does not establish that the intended behavior is correct or approve a baseline.
 
 Input recorded during a pause is omitted, and pauses between actions are not converted to waits. Add checkpoint retry when replay must wait for a condition. Additional checks can be written manually with Smart Capture on or off.
 

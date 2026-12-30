@@ -33,6 +33,6 @@ Use IDs actually advertised by your target. Ordinary applications use attached [
 
 A run writes a separate run directory containing structured results, a readable report, and checkpoint evidence. Inspect individual assertions in Results. Logical screen comparisons and native evidence have different capture boundaries; see [capture types](capture.md).
 
-Baseline candidates require review and explicit approval. A passing functional assertion does not approve a visual reference. The [manual](manual/Manual.md#reference) describes baseline comparison and approval.
+Baseline candidates require review and explicit approval. A new project needs no baseline manifest: approving its first candidate creates the store inside the project. A passing functional assertion does not approve a visual reference. The [manual](manual/Manual.md#reference) describes baseline comparison and approval.
 
 See [recording](recorder.md), [layout audits](layout.md), and [CI execution](release.md#automation) for focused workflows.

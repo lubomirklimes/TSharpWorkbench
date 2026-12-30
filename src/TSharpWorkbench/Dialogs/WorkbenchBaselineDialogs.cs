@@ -71,7 +71,7 @@ internal sealed class WorkbenchCandidateDialog : TDialog
 
     internal static TRect Bounds(TDeskTop desktop) => new(0, 0, Math.Min(108, desktop.size.x - 2), Math.Min(26, desktop.size.y));
 
-    internal WorkbenchCandidateDialog(TDeskTop desktop, CandidateReview review, string store, Action<string> open, bool projectOwned = false)
+    internal WorkbenchCandidateDialog(TDeskTop desktop, CandidateReview review, string store, Action<string> open, bool projectOwned = false, bool first = false)
         : base(Bounds(desktop), review.Replace ? ReplaceTitle : ApproveTitle)
     {
         this.review = review; this.open = open;
@@ -96,14 +96,17 @@ internal sealed class WorkbenchCandidateDialog : TDialog
         details.Insert(new TStaticText(new(2, 1, w - 6, 10), string.Join('\n', provenance.Select(Fit))));
         // Text-only sections are never Tab stops: Tab moves between the check box and the buttons.
         details.options &= unchecked((ushort)~Views.ofSelectable); Insert(details);
-        string destination = WorkbenchText.Path(review.ApprovedCells, inner - 4);
+        // A project-owned store lives in the .tsw working copy, whose temporary location means nothing to the user.
+        string destination = projectOwned ? "Project: " + Path.GetRelativePath(Path.GetDirectoryName(review.ManifestPath)!, review.ApprovedCells).Replace('\\', '/')
+            : WorkbenchText.Path(review.ApprovedCells, inner - 4);
         string[] consequence = review.Replace
             ? ["Overwrites the approved baseline of this one checkpoint with this candidate:", "  " + destination,
                "Later Visual regression runs in this environment compare with it. No other baseline or environment changes.",
                projectOwned ? "The prior project store is retained. Save commits the new approved reference." : "The external store keeps no copy of replaced files."]
             : ["Writes this one candidate into the store as the approved baseline of this checkpoint:", "  " + destination,
                "Later Visual regression runs in this environment compare with it. No other baseline or environment changes.",
-               projectOwned ? "Save commits this approved reference. Historical run verdicts stay unchanged." : "Keep the external store under version control."];
+               first ? "First baseline: next test runs compare. A checkpoint without a baseline is then Missing (not a pass)."
+               : projectOwned ? "Save commits this approved reference. Historical run verdicts stay unchanged." : "Keep the external store under version control."];
         var effect = new TGroupBox(new(2, 13, w - 2, 19), review.Replace ? "What replacing does" : "What approving does");
         effect.Insert(new TStaticText(new(2, 1, w - 6, 5), string.Join('\n', consequence.Select(Fit))));
         effect.options &= unchecked((ushort)~Views.ofSelectable); Insert(effect);

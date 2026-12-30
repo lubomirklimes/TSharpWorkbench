@@ -46,6 +46,24 @@ public sealed class ResultsUxTests
     private static Dictionary<string, string> Hashes(string folder) =>
         Directory.Exists(folder) ? Directory.GetFiles(folder).ToDictionary(f => Path.GetFileName(f), Hash) : [];
 
+    // A failed assertion of severity warning leaves the scenario passed; the overview must not call it passed.
+    [Fact]
+    public void OverviewCountsFailedWarningAssertions()
+    {
+        static AssertionResult Check(string id, bool pass, string severity) => new(id, AssertionKinds.ScreenContains,
+            pass ? AssertionOutcomes.Pass : AssertionOutcomes.Fail, severity, "", null, "", "sample/a", "start", "80x25", null);
+        static string Functional(params AssertionResult[] checks)
+        {
+            var result = new ScenarioResult("sample/a", "80x25", ScenarioOutcomes.Passed, "",
+                [new("start", "80x25", "a.png", "a.tvs1", "a.json", "", "", "", checks, [])], true, true, true);
+            return ResultText.Overview(new(Path.GetTempPath(), [result]), result, null, null, null)
+                .Single(r => r.Text.StartsWith("Functional", StringComparison.Ordinal)).Text;
+        }
+        Assert.EndsWith("(all 2 assertions passed)", Functional(Check("one", true, AssertionSeverity.Error), Check("two", true, AssertionSeverity.Warning)));
+        Assert.EndsWith("(1 of 2 assertions passed, 1 failed with severity warning)",
+            Functional(Check("one", true, AssertionSeverity.Error), Check("two", false, AssertionSeverity.Warning)));
+    }
+
     // Reproduction of the TButton contract: a button's availability follows the application command set.
     // sfDisabled alone is overwritten by the next cmCommandSetChanged broadcast; a disabled command keeps it disabled.
     [Fact]

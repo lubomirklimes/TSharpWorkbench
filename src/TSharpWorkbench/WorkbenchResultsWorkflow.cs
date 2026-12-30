@@ -136,6 +136,7 @@ internal sealed partial class WorkbenchDialog : IResultsHost
                 : $"External run: {WorkbenchText.Path(batch.RunRoot, 100)}   report.md, run.json",
             $"Overall   {ResultText.RunVerdict(batch)}   {Completion(batch)} | {Counts(batch)}   {ResultText.VisualSummary(batch)}"
         ], false, batch.RunRoot, DurationsOf(batch.RunRoot), setupOf) {
+            Uncovered = matrixResult is null ? (_, _) => false : UncoveredBy(batch),
             Provenance = matrixResult is { } entry ? [
                 $"Test ID    {entry.Entry.TestId}", $"Test title {entry.Entry.Title}",
                 $"Description {entry.Entry.Description}", $"Preconditions (documentation) {entry.Entry.Preconditions}",
@@ -376,6 +377,14 @@ internal sealed partial class WorkbenchDialog : IResultsHost
     private void ReviewSelected() { var (batch, result, checkpoint) = SelectedResult(); ReviewCandidate(batch, result, checkpoint); }
     private void ReviewCandidate(BatchResult batch, ScenarioResult r, CheckpointResult? c)
     {
+        CheckpointResult[] targets = c is not null ? [c] : r.Checkpoints;
+        bool HasCandidate(CheckpointResult t) => t.Visual?.Baseline is { } k && ResultText.Exists(batch.RunRoot, k + ".candidate.json");
+        if (!targets.Any(HasCandidate) && FindMatrixResult(batch) is { } source)
+        {
+            var uncovered = targets.Where(t => UncoveredBy(batch)(r, t)).ToArray();
+            if (uncovered.Length > 1) throw new ArgumentException($"This execution has {uncovered.Length} checkpoints without a baseline. Choose the checkpoint in Results (Checkpoints, Alt+K) first.");
+            if (uncovered.Length == 1) { ReviewUncovered(batch, r, uncovered[0], source); return; }
+        }
         if (batch.Driver != "NullDriver" || batch.Visual is null)
             throw new ArgumentException("Only logical baseline candidates from Visual regression runs can be reviewed. Native approval is unavailable.");
         string[] keys = (c is not null ? [c] : r.Checkpoints).Select(t => t.Visual?.Baseline).OfType<string>()
@@ -403,7 +412,7 @@ internal sealed partial class WorkbenchDialog : IResultsHost
         using (var dialog = new WorkbenchCandidateDialog(desktop, review, store, png => OpenPath(png, false), ownedStore))
             approve = desktop.ExecView(dialog) == Views.cmYes && dialog.Confirm.value == 1;
         if (!approve) { Status("Candidate review closed; the baseline store is unchanged."); return; }
-        if (!WorkbenchBaselineDialogs.Confirm(desktop, review, store, Native?.OwnedBaselineArtifact(store) is not null)) { Status("Approval cancelled; the baseline store is unchanged."); return; }
+        if (!WorkbenchBaselineDialogs.Confirm(desktop, review, store, ownedStore)) { Status("Approval cancelled; the baseline store is unchanged."); return; }
         string title = review.Replace ? "Cannot Replace Baseline" : "Cannot Approve Baseline";
         if (busy && activeRequest is not null)
         { Fail(title, "A run is active and reads the baseline store. Wait for the run to finish, then approve. Nothing was written.", null); return; }

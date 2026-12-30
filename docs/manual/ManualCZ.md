@@ -150,7 +150,9 @@ Význam pole **Executable name**, seznamu a tlačítek Open/Cancel je stejný. V
 
 <p align="center"><img src="file-pickers/WorkbenchPropertiesDialog-Baselinemanifestjson.png" alt="Baseline manifest (.json) — výběr manifestu ve vlastnostech projektu" width="1000"></p>
 
-Do **Manifest file** vyberte manifest úložiště, obvykle `visual-baselines.json`, a potvrďte **OK**. Samotná přípona `.json` nestačí: soubor musí mít obsah manifestu vizuálních referencí. Při potvrzení změněného nastavení v projektu může následovat nabídka převzetí úložiště; postup je popsaný v oddílu 11.1. **Cancel** v souborovém dialogu ponechá původní hodnotu pole.
+Nový projekt manifest nepotřebuje: pole nechte prázdné a úložiště vznikne v projektu schválením prvního kandidáta (oddíl 11.3). Pole slouží jen k převzetí existujících referencí.
+
+Do **Manifest file** vyberte manifest úložiště, obvykle `visual-baselines.json`, a potvrďte **OK**. Samotná přípona `.json` nestačí: soubor musí existovat a mít obsah manifestu vizuálních referencí. Jinak Project Properties uvede důvod a zůstane otevřené i s ostatními změnami. Po **OK** projekt nabídne převzetí úložiště; postup je popsaný v oddílu 11.1. **Cancel** při převzetí vrátí do Project Properties. **Cancel** v souborovém dialogu ponechá původní hodnotu pole.
 
 <a id="diagnostika"></a>
 
@@ -957,7 +959,7 @@ V poli **Manifest** vyberte existující manifest referencí a zvolte **Open**. 
 
 <p align="center"><img src="shared-dialogs/WorkbenchDialog-BaselineDetails.png" alt="Baseline Details — vysvětlení chybějící reference" width="1000"></p>
 
-Detail pomáhá rozlišit chybějící, neplatnou nebo jinak nepoužitelnou referenci. Pokud reference chybí, proveďte běh se zachováním kandidátů, zkontrolujte zachycený stav a projděte jeho schválením.
+Detail pomáhá rozlišit chybějící, neplatnou nebo jinak nepoužitelnou referenci. Pokud reference chybí, zkontrolujte zachycený stav posledního běhu (řádek **Missing, candidate**) a projděte jeho schválením.
 
 ### 11.2 Baseline Comparison — kontrola rozdílů
 
@@ -980,6 +982,8 @@ Při **MISSING** není proti čemu porovnávat. Prázdný seznam rozdílů v tom
 #### Approve Baseline Candidate — první schválení
 
 Přes **Review candidate…** nebo výběr kandidáta v Baseline Exploreru otevřete podrobnosti.
+
+Nový projekt ještě úložiště nemá. Jeho běhy hlásí, že žádná baseline není schválená, a nic se neporovnává. Vyberte checkpoint v Results a zvolte **Review candidate…**, nebo otevřete řádek **Missing, candidate** v Baseline Exploreru. První schválení založí úložiště v projektu a zapne vizuální porovnání. Od té chvíle je checkpoint bez schválené baseline **Missing** a jeho běh neprojde, proto schvalte každý checkpoint, rozměr a prostředí, které chcete porovnávat. Schválení uložíte s projektem.
 
 <p align="center"><img src="runs-windows/approve-baseline-candidate.png" alt="Approve Baseline Candidate — kontrola identity a potvrzovací volba" width="1000"></p>
 
@@ -1028,7 +1032,7 @@ Závěrečné potvrzení ještě jednou uvádí slot a manifest. Schválení zap
 
 **Save / Ctrl+S v Scenario Editoru** ukládá pracovní dokument scénáře. **Project → Save / Ctrl+S v projektovém kontextu** ukládá projektový archiv včetně spravovaných dokumentů, uložených výsledků a převzatých referencí. Po dokončení úprav proto uložte i projekt. **Project → Save As…** uloží projekt pod novou cestou a přepne na něj.
 
-Při zavírání projektu s neuloženými změnami vyberte **Save**, **Discard** nebo **Cancel**. Cancel umožní pokračovat v práci. Pokud při otevření zůstaly obnovitelné pracovní změny, dialog recovery nabízí jejich obnovení; nejprve ověřte, zda je chcete zachovat.
+Při zavírání projektu s neuloženými změnami vyberte **Save**, **Discard** nebo **Cancel**. Cancel umožní pokračovat v práci. Pokud při otevření zůstaly obnovitelné pracovní změny, dialog recovery nabízí jejich obnovení; nejprve ověřte, zda je chcete zachovat. **Cancel** v něm nic nezmění a vrátí na Start Page, pokud jste přišli odtud.
 
 Při použití **External editor** pracujte s otevřenou externí kopií, změny v externím editoru uložte a zavřete a potom je výslovně importujte zpět. Neplatný zdroj se může otevřít pouze pro čtení. Při souběžné změně souboru použijte nabízené znovunačtení nebo Save As.
 
@@ -1143,7 +1147,7 @@ Postupujte od konkrétní zprávy k příčině. Po opravě opakujte příslušn
 #### Neexistuje schválená baseline
 
 1. Otevřete **Baseline Explorer** a **Baseline Details**. Ověřte manifest, scénář, checkpoint, skutečný OS, ovladač, logický capture a mřížku včetně počáteční mřížky u resize scénářů. Reference pro jiný slot nemusí být použitelná.
-2. Máte-li odpovídající úložiště, převezměte jej přes **Adopt store…**. Jinak vytvořte běh se zachováním kandidátů, prohlédněte zachycený stav a přes **Review candidate…** schvalte správného kandidáta. Je-li výsledek aplikace chybný, nejprve opravte aplikaci či scénář.
+2. Máte-li odpovídající úložiště, převezměte jej přes **Adopt store…**. Jinak spusťte test, prohlédněte zachycený stav a přes **Review candidate…** schvalte správného kandidáta; první schválení založí úložiště projektu. Je-li výsledek aplikace chybný, nejprve opravte aplikaci či scénář.
 3. Uložte projekt a spusťte test znovu. Očekávejte nové vizuální porovnání; původní stav MISSING a jeho Overall se schválením zpětně nezmění.
 
 #### Nahrávání není dostupné nebo se záznam přehrává jinak

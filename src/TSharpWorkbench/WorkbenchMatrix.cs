@@ -10,6 +10,10 @@ internal static class WorkbenchMatrix
     {
         internal string Overall => Outcome == "Error" ? "Error" : Functional is null ? (Outcome == "Passed" && Reason.Contains("Visual:") ? "Visual failed" : Outcome) : Aggregate(Functional, Visual);
     }
+    // Shown instead of "Not requested" when nothing could be compared because no baseline is approved yet.
+    internal static string? VisualText(Result result) =>
+        result.Visual == "Not requested" && result.Reason.Contains(NoBaseline, StringComparison.Ordinal) ? "No baseline" : result.Visual;
+    private const string NoBaseline = "No approved baseline for ";
     internal sealed record Run(string Id, DateTimeOffset Began, DateTimeOffset Ended, Result[] Results);
 
     internal static string Aggregate(string functional, string? visual) =>
@@ -77,10 +81,14 @@ internal static class WorkbenchMatrix
                 if (metadata.RootElement.TryGetProperty("initialSize", out var initial)) initialGrid = initial.GetString();
             }
             string visualStatus = batch.Visual is null ? "Not requested" : batch.Visual.Passed ? "Match" : string.Join(", ", batch.Visual.Entries.Select(v => v.Status).Distinct());
+            int uncovered = batch.Driver == "NullDriver" ? result.Checkpoints.Count(c => c.Visual is null) : 0;
+            // The store covers other tests only: for this execution the baseline is missing, not merely "not run".
+            if (visualStatus == VisualStatuses.NotRun && uncovered > 0) visualStatus = VisualStatuses.BaselineMissing;
             string overall = Aggregate(result.Outcome, visualStatus);
             string reason = result.Reason;
-            if (batch.Visual is { Passed: false } visual)
-                reason += " Visual: " + string.Join(", ", visual.Entries.Select(v => v.Status).Distinct());
+            if (batch.Visual is { Passed: false }) reason += " Visual: " + visualStatus;
+            if (uncovered > 0)
+                reason += $" {NoBaseline}{uncovered} checkpoint{(uncovered == 1 ? "" : "s")}: review the captured candidate in Results or Baseline Explorer.";
             try
             {
                 return new(entry, overall, reason, archive(batch), actualGrid is null ? null : LocalOs, actualDriver, actualCapture, actualGrid, initialGrid, result.Outcome, visualStatus);

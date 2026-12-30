@@ -621,4 +621,14 @@ public sealed class RecorderUxTests
         public override void HandleEvent(ref TEvent ev)
         { if (ev.What == Events.evCommand && ev.message.command == 0x7ddd && ev.message.infoPtr is Work work) { ClearEvent(ref ev); work.Action(); } else base.HandleEvent(ref ev); }
     }
+
+    // Each claim names only what was verified: SDL picking on Windows, Pick Mode for Windows Terminal, nothing for other systems.
+    [Theory]
+    [InlineData("SDLDriver", "SDL window")] [InlineData("SDLGpuDriver", "SDL GPU window")]
+    public void TheReviewNamesWhereCaptureAndPickingAreVerified(string backend, string label)
+    {
+        Assert.Equal(label + ": Smart capture and Ctrl+Shift picking are verified on Windows. Check every proposal.", WorkbenchRecordingWindow.BackendStatus(backend, true));
+        Assert.Contains("not verified on this platform", WorkbenchRecordingWindow.BackendStatus(backend, false));
+        Assert.Contains("use Pick there", WorkbenchRecordingWindow.BackendStatus("Win32ConsoleDriver", true));
+    }
 }

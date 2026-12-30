@@ -190,6 +190,105 @@ public sealed class UiRemediationTests
         finally { Delete(root); }
     }
 
+    // Cancel, Esc and the close box of Recover Project go back to the Start Page they came from, with the same project selected.
+    [Theory]
+    [InlineData("esc")] [InlineData("cancel")] [InlineData("close")]
+    public async Task CancelledRecoveryReturnsToTheStartPage(string how)
+    {
+        string root = Temp(), settings = Path.Combine(root, "settings.json");
+        string? prior = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        try
+        {
+            string first = SaveNative(root, "first.tsw", new WorkbenchProject { Name = "First", Target = TestWorkbenchHostTests.SampleTarget });
+            string second = SaveNative(root, "second.tsw", new WorkbenchProject { Name = "Second", Target = TestWorkbenchHostTests.SampleTarget });
+            WorkbenchPreferences.Update(settings, p => p.WithRecent(second).WithRecent(first));
+            // An unfinished session of the second project: Dispose keeps its working copy.
+            string left;
+            using (var unfinished = ProjectSession.Open(second, workspaceRoot: NativeProject.WorkspaceRoot))
+            { unfinished.PutEnvironment(new("kept", "Kept", "host", "NullDriver", 80, 25, "none")); left = unfinished.WorkspacePath; }
+            Assert.True(Directory.Exists(left));
+            byte[] archive = File.ReadAllBytes(second);
+            await Drive(120, 36, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                for (int round = 0; round < 2; round++)
+                {
+                    var start = await Wait(bridge, () => app.Start);
+                    if (round == 0) { Press(Keys.kbDown); await Until(bridge, () => start.Recent.focused == 1); }
+                    await bridge.Invoke(() => { Assert.Equal(1, start.Recent.focused); Assert.Equal([first, second], start.Entries.Select(e => e.Path)); });
+                    await Capture(bridge, "start-before-recovery");
+                    Press(Keys.kbEnter);
+                    var recovery = await Wait(bridge, () => Modal(app, "Recover Project"));
+                    await Capture(bridge, "recover-project");
+                    if (how == "esc") Press(Keys.kbEsc);
+                    else if (how == "cancel") Press(Keys.kbAltC);
+                    else await bridge.Invoke(() => Command(recovery, Views.cmClose));
+                    var again = await Wait(bridge, () => app.Start);
+                    await bridge.Invoke(() =>
+                    {
+                        Assert.NotSame(start, again); Assert.Null(app.Project); Assert.Null(Modal(app, "Recover Project"));
+                        Assert.Equal(1, Modals(app, WorkbenchStartWindow.Caption)); Assert.Equal(1, again.Recent.focused);
+                    });
+                    await Capture(bridge, "start-after-cancel");
+                }
+                Assert.True(Directory.Exists(left)); Assert.Equal(archive, File.ReadAllBytes(second));
+                // Recover still opens the unfinished work.
+                Press(Keys.kbEnter); await Wait(bridge, () => Modal(app, "Recover Project")); Press(Keys.kbAltR);
+                await Wait(bridge, () => app.Project is { Busy: false, Native: not null } p ? p : null, 60);
+                await bridge.Invoke(() => Assert.Contains(app.Project!.Native!.Session.Environments, e => e.Id == "kept"));
+                await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
+                await bridge.Invoke(() => Assert.True(app.Project!.SaveProject(false)));
+            }, showStart: true);
+        }
+        finally { NativeProject.WorkspaceRoot = prior; Delete(root); }
+    }
+
+    // Project Information is modal: its status line has only its own keys, and the workspace keys work again after it.
+    [Theory]
+    [InlineData(80, 25)] [InlineData(120, 36)]
+    public async Task ProjectInformationShowsItsOwnKeys(int width, int height)
+    {
+        string root = Temp(); string? prior = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        static string Status() => Rows()[^1];
+        try
+        {
+            string archive = SaveNative(root, "info.tsw", new WorkbenchProject { Name = "Info", Target = TestWorkbenchHostTests.SampleTarget });
+            await Drive(width, height, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                await Wait(bridge, () => app.Start);
+                await bridge.Invoke(() => Assert.True(app.OpenNativeProject(archive)));
+                await Wait(bridge, () => app.Overview); Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
+                await Until(bridge, () => app.Project is { Busy: false } && Status().Contains("F10 Menu") && !Status().Contains("Loading")); await Settle(bridge); string before = ""; await bridge.Invoke(() => before = Status());
+                Press(Keys.kbF3); var info = await Wait(bridge, () => app.Overview); await Settle(bridge);
+                await Capture(bridge, "information-status");
+                await bridge.Invoke(() =>
+                {
+                    string shown = Status();
+                    // A narrow screen shows as many as fit, the way out first.
+                    foreach (string own in width < 100 ? new[] { "F1 Help", "Esc Close" } : ["F1 Help", "Esc Close", "F4 Properties", "Ctrl+P Full paths"]) Assert.Contains(own, shown);
+                    foreach (string other in new[] { "F2", "F3", "F5", "F6", "F10", "Alt+" }) Assert.DoesNotContain(other, shown);
+                });
+                foreach (ushort key in new[] { Keys.kbF2, Keys.kbF5, Keys.kbF6, Keys.kbF10 }) Press(key);
+                await Settle(bridge);
+                await bridge.Invoke(() => { Assert.Same(info, app.DeskTop!.TopView()); Assert.False(app.Project!.Busy); Assert.False(MenuOpen(app)); });
+                Press(Keys.kbCtrlP); await Wait(bridge, () => Modal(app, "Project Paths")); await Settle(bridge);
+                await bridge.Invoke(() => { Assert.Contains("Esc", Status()); Assert.DoesNotContain("F5", Status()); });
+                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Project Paths") is null);
+                // A click on the item sends its command.
+                Send(WorkbenchOverview.FullPaths); await Wait(bridge, () => Modal(app, "Project Paths")); Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Project Paths") is null);
+                Press(Keys.kbF1); await Until(bridge, () => app.DeskTop!.TopView() is WorkbenchHelpWindow);
+                Press(Keys.kbEsc); await Until(bridge, () => ReferenceEquals(app.DeskTop!.TopView(), info));
+                Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null); await Settle(bridge);
+                await bridge.Invoke(() => Assert.Equal(before, Status()));
+                Press(Keys.kbF10); await Until(bridge, () => MenuOpen(app)); Press(Keys.kbEsc); await Until(bridge, () => !MenuOpen(app));
+                Press(Keys.kbF3); await Wait(bridge, () => app.Overview);
+                Press(Keys.kbF4); await Wait(bridge, () => Modal(app, "Project Properties"));
+                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Project Properties") is null);
+                for (int i = 0; i < 2; i++) { bool open = false; await bridge.Invoke(() => open = app.Overview is not null); if (open) { Press(Keys.kbEsc); await Settle(bridge); } }
+            }, showStart: true);
+        }
+        finally { NativeProject.WorkspaceRoot = prior; Delete(root); }
+    }
+
     [Theory]
     [InlineData("Passed", "Match", "Passed")]
     [InlineData("Passed", "BaselineMissing", "Visual failed")]

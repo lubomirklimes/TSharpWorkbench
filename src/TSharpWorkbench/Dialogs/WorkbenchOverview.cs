@@ -2,6 +2,7 @@ using TSharpVision.Constants;
 
 internal sealed class WorkbenchOverview : TDialog
 {
+    internal const ushort FullPaths = 0x7df3;
     internal const string Caption = "Project Information";
     private const int TextTop = 2, FooterHeight = 3;
     private readonly TDeskTop desktop;
@@ -22,7 +23,7 @@ internal sealed class WorkbenchOverview : TDialog
     {
         this.desktop = desktop;
         this.project = project;
-        helpCtx = WorkbenchDialog.Context;
+        helpCtx = WorkbenchApp.OverviewContext;
         summary = new Summary(); Insert(summary);
         hint = new Summary(); Insert(hint);
         close = new TButton(new(0, 0, 1, 2), "~C~lose", Views.cmCancel, ButtonConstants.bfDefault);
@@ -97,8 +98,7 @@ internal sealed class WorkbenchOverview : TDialog
             {
                 case Keys.kbCtrlP:
                     ClearEvent(ref ev);
-                    WorkbenchDialog.ShowMessage(desktop, "Project Paths",
-                        string.Join("\n\n", settings.Where(row => row.IsPath).Select(row => $"{row.Label}\n{row.Value}")), helpCtx);
+                    ShowPaths();
                     return;
                 case Keys.kbPgUp:
                 case Keys.kbPgDn:
@@ -118,8 +118,12 @@ internal sealed class WorkbenchOverview : TDialog
             ClearEvent(ref ev);
             return;
         }
+        if (ev.What == Events.evCommand && ev.message.command == FullPaths) { ClearEvent(ref ev); ShowPaths(); return; }
         base.HandleEvent(ref ev);
     }
+
+    private void ShowPaths() => WorkbenchDialog.ShowMessage(desktop, "Project Paths",
+        string.Join("\n\n", settings.Where(row => row.IsPath).Select(row => $"{row.Label}\n{row.Value}")), WorkbenchApp.InspectorContext);
 }
 
 internal sealed partial class WorkbenchDialog
@@ -133,7 +137,7 @@ internal sealed partial class WorkbenchDialog
         yield return ("Target", settings.Target.Length == 0 ? "Choose an executable in Settings (F4)" : settings.Target, settings.Target.Length > 0);
         yield return ("Readiness", summary.State, false);
         yield return ("Run output (external)", settings.OutputRoot, true);
-        string store = settings.BaselineStore is null ? "Not configured"
+        string store = settings.BaselineStore is null ? "None approved yet"
             : Native!.OwnedBaselineArtifact(settings.BaselineStore) is not null ? "Project-owned store" : "External: " + settings.BaselineStore;
         yield return ("Baselines", store, false);
     }

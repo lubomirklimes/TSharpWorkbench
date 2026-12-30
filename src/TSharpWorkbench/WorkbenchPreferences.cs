@@ -30,7 +30,8 @@ internal sealed record WorkbenchPreferences(string Target, string Output, string
     internal static string ResolveRunView(string? stored, string? fallback = null) =>
         stored is BasicView or AdvancedView ? stored : fallback is BasicView or AdvancedView ? fallback : BasicView;
     internal string EffectiveRunView => ResolveRunView(RunView, DefaultRunViewOverride);
-    internal static string SettingsPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TSharpVision", "TestWorkbench", "settings.json");
+    // Overridable so that tests never touch the user's settings.
+    internal static string SettingsPath { get; set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TSharpVision", "TestWorkbench", "settings.json");
     internal static WorkbenchPreferences Load(string? path = null)
     {
         try { return Normalize(JsonSerializer.Deserialize<WorkbenchPreferences>(File.ReadAllText(path ?? SettingsPath)) ?? Defaults); }
@@ -43,7 +44,7 @@ internal sealed record WorkbenchPreferences(string Target, string Output, string
         ViewStates = new(p.ViewStates ?? [], StringComparer.OrdinalIgnoreCase), Windows = new(p.Windows ?? [], StringComparer.Ordinal),
         PrepareDestinations = new(p.PrepareDestinations ?? [], StringComparer.OrdinalIgnoreCase)
     };
-    private static WorkbenchPreferences Defaults => new("", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TSharpVision", "TestWorkbench", "runs"), null, "80x25");
+    private static WorkbenchPreferences Defaults => new("", Path.Combine(Path.GetDirectoryName(SettingsPath)!, "runs"), null, "80x25");
     internal static WorkbenchPreferences Resolve(Dictionary<string, string> options, string? path = null)
     {
         var saved = Load(path);

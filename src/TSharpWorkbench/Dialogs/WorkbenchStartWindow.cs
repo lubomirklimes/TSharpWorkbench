@@ -11,6 +11,7 @@ internal sealed class WorkbenchStartWindow : TDialog
     internal string? RecentPath { get; private set; }
     internal RecentEntry[] Entries => list.Items;
     internal TListBox Recent => list;
+    internal string? Selected => list.Items.ElementAtOrDefault(list.focused)?.Path;
 
     private sealed class RecentList(TRect bounds, TScrollBar scroll) : TListBox(bounds, 1, scroll)
     {
@@ -44,7 +45,7 @@ internal sealed class WorkbenchStartWindow : TDialog
         return (margin, gap, list);
     }
     internal static int Height(int desktopHeight, int recentRows) { var (m, g, l) = Rows(desktopHeight, recentRows); return m + 3 + g + 1 + l + 1 + 2 + 2; }
-    internal WorkbenchStartWindow(TDeskTop desktop, IEnumerable<string> recent)
+    internal WorkbenchStartWindow(TDeskTop desktop, IEnumerable<string> recent, string? selected = null)
         : base(Centered(desktop, Math.Clamp(desktop.size.x * 2 / 3, 80, 100), Height(desktop.size.y, ListRows(recent))), Caption)
     {
         helpCtx = Context;
@@ -60,6 +61,8 @@ internal sealed class WorkbenchStartWindow : TDialog
         Insert(new TButton(new(16, h - 3, 37, h - 1), "Open pro~j~ect...", OpenOther, ButtonConstants.bfNormal));
         Insert(new TButton(new(38, h - 3, 57, h - 1), "~N~ew project...", CreateNew, ButtonConstants.bfNormal));
         Reload(recent);
+        int index = Array.FindIndex(list.Items, item => WorkbenchPreferences.SamePath(item.Path, selected));
+        if (index > 0) list.FocusItemNum(index);
     }
     // Identity: product, purpose and the Workbench assembly version; author and copyright are in About.
     internal static string[] Identity => [WorkbenchHelp.ProductName, WorkbenchHelp.Tagline, "Version " + WorkbenchHelp.WorkbenchVersion];

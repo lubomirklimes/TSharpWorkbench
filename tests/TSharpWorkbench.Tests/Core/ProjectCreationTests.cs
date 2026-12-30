@@ -256,10 +256,10 @@ public sealed class ProjectCreationTests
         Delete(root);
     }
 
-    // C: baseline manifest. Empty is valid; an existing manifest is selectable; a new .json name (also in a new folder)
-    // is accepted without creating anything; invalid names are refused; Cancel keeps the previous value; nothing is overwritten.
+    // C: baseline manifest. Empty is valid; an existing manifest is selectable; a name without a file is refused with the reason
+    // and creates nothing; Cancel of the adoption returns to the dialog; other edits stay; nothing is overwritten.
     [Fact]
-    public async Task BaselineManifestSelectionAndNewFileName()
+    public async Task BaselineManifestSelectionKeepsTheOtherEdits()
     {
         string root = Temp(), home = Path.Combine(root, "home");
         string project = ProjectInformationUxTests.SaveNative(root, "store.tsw", new WorkbenchProject { Name = "Store sample", Target = Target, OutputRoot = Path.Combine(root, "runs") });
@@ -292,10 +292,17 @@ public sealed class ProjectCreationTests
             await bridge.Invoke(() => picker.fileName!.SetData("")); Type(Path.Combine(root, "new-store", "visual-baselines"));
             await Shot(bridge, "baseline-manifest-new-file-name");
             Press(Keys.kbEnter); await Until(bridge, () => ReferenceEquals(app.DeskTop!.TopView(), props));
-            await bridge.Invoke(() => { Assert.Equal(fresh, props.StoreField.Data); Assert.StartsWith("New manifest:", props.StoreNote); });
-            await Shot(bridge, "baseline-manifest-new-file-accepted");
-            // OK offers to copy the source into the project; Cancel leaves everything as it was.
+            await bridge.Invoke(() => { Assert.Equal(fresh, props.StoreField.Data); Assert.StartsWith("No file exists here.", props.StoreNote); });
+            // A manifest that does not exist cannot be adopted: OK says so and every other edit stays.
+            await bridge.Invoke(() => props.ArgumentsField.SetData("[\"--kept\"]"));
+            Press(Keys.kbEnter); await Settle(bridge);
+            await bridge.Invoke(() => { Assert.Same(props, app.DeskTop!.TopView()); Assert.True(props.StoreField.GetState(Views.sfFocused)); Assert.NotEqual("", props.NoticeText); Assert.Equal("[\"--kept\"]", props.ArgumentsField.Data); });
+            await Shot(bridge, "baseline-manifest-missing-refused");
+            await bridge.Invoke(() => props.StoreField.SetData(manifest));
+            // OK offers to copy the source into the project; Cancel goes back to the dialog, and leaving that changes nothing.
             Press(Keys.kbEnter); await Wait(bridge, () => Modal(app, "Adopt Baseline Store"));
+            Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Adopt Baseline Store") is null && Modal(app, "Project Properties") is not null);
+            await bridge.Invoke(() => { props = (WorkbenchPropertiesDialog)app.DeskTop!.TopView()!; Assert.Equal(manifest, props.StoreField.Data); Assert.Equal("[\"--kept\"]", props.ArgumentsField.Data); });
             Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
             await bridge.Invoke(() => { Assert.False(main.Dirty); Assert.Null(main.CaptureProject().BaselineStore); });
             Assert.False(Directory.Exists(Path.Combine(root, "new-store")), "A new manifest name creates nothing.");

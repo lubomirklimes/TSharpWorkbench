@@ -557,18 +557,25 @@ internal sealed partial class WorkbenchDialog
     {
         using var dialog = new WorkbenchPropertiesDialog(desktop, CaptureProject(), target.Data, output.Data, ProjectPath, scenarios.MarkedIds.Count,
             exe => DiagnoseProject(exe), (exe, verify) => ShowTargetDiagnostics(exe, null, verify),
-            exe => PrepareTarget(exe, WorkbenchPreferences.SamePath(exe, target.Data)).UseExecutable, exe => PreparationOffer(exe), exe => ShowFixIssues(exe));
+            exe => PrepareTarget(exe, WorkbenchPreferences.SamePath(exe, target.Data)).UseExecutable, exe => PreparationOffer(exe), exe => ShowFixIssues(exe),
+            Native is null ? null : AdoptionProblem);
         if (focusExecutable) dialog.FocusExecutable();
         // Cancel changes nothing, but the deployment may have changed (or been verified) meanwhile: refresh the readiness.
+        // The dialog has validated a changed manifest. Declining or failing the adoption returns to it with every edit kept.
+    again:
         if (desktop.ExecView(dialog) != Views.cmOK) { UpdateHeader(); return; }
         var values = dialog.Accepted;
         if (Native is not null && values.BaselineStore is { } source &&
             !WorkbenchPreferences.SamePath(source, projectDefaults.BaselineStore))
         {
-            if (busy) { Error("Wait for the current operation before adopting a baseline store."); return; }
-            if (Confirm(desktop, "Adopt Baseline Store", "Copy this source into the project and enable visual comparison? The source is unchanged. Cancel leaves Project Properties unchanged.", "~A~dopt") != Views.cmYes) return;
-            if (!AdoptBaselinePath(source)) return;
+            if (Confirm(desktop, "Adopt Baseline Store", "Copy this source into the project and enable visual comparison? The source is unchanged. Cancel returns to Project Properties.", "~A~dopt") != Views.cmYes) goto again;
+            if (!AdoptBaselinePath(source)) goto again;
             values = values with { BaselineStore = projectDefaults.BaselineStore };
+        }
+        if (Native is not null && values.BaselineStore is null && projectDefaults.BaselineStore is not null)
+        {
+            // Without a store there is nothing to compare with; the next approved candidate starts a new one.
+            projectDefaults = projectDefaults with { TestType = "functional" }; sessionRun = sessionRun with { TestType = "functional" };
         }
         bool changed = !WorkbenchPreferences.SamePath(target.Data, values.Target) && !(target.Data.Length == 0 && values.Target.Length == 0);
         // A prepared copy of the same application (or back to its original) keeps the marks.

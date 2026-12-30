@@ -65,8 +65,9 @@ public sealed class OwnedTerminalProcessTests
     {
         string file = Program(root, "terminal"); File.WriteAllText(file, "#!/bin/sh\n" + body + "\n"); return new(file, ["-e"]);
     }
-    // It gets no input, ends by itself after 40 seconds at most, and what it may write is limited.
-    private const string Window = """ulimit -f 2048; command="'$2'"; sleep 40 | timeout 40 script -qec "$command" /dev/null > "$(dirname "$0")/shown" 2>&1 &""";
+    // It gets no input, ends by itself after 40 seconds at most, and what is kept of its output is limited. The limit is on the
+    // output alone: a file size limit of the shell would also stop the .NET runtime in the window, which maps its code from a large file.
+    private const string Window = """command="'$2'"; sleep 40 | timeout 40 script -qec "$command" /dev/null 2>&1 | head -c 1048576 > "$(dirname "$0")/shown" &""";
     private static ProcessStartInfo Target(string root, string shell, params string[] arguments)
     {
         var start = new ProcessStartInfo("/bin/sh") { WorkingDirectory = root };

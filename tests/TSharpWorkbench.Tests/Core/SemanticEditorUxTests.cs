@@ -62,6 +62,35 @@ public sealed class SemanticEditorUxTests
         Assert.Equal(keys.Length, keys.Distinct().Count());
     }
 
+    // The message belongs to the refused field: it goes as soon as that field is right, not before, and OK still checks the rest.
+    [Fact]
+    public Task TheRefusedFieldLosesItsMessageWhenItIsCorrected() => Session(120, 36, Head + """{"kind":"checkpoint","id":"end"}]}""", async (app, bridge, keys, editor, path) =>
+    {
+        var perform = await keys.NewAction();
+        var dialog = await keys.Top<WorkbenchScenarioStepDialog>();
+        await keys.Select(new SemanticAuthoring.Level(Name: "ok"));
+        Press(Keys.kbAltK); await Until(bridge, () => dialog.NoticeText.StartsWith("action", StringComparison.Ordinal));
+        await bridge.Invoke(() => Assert.True(perform.Action.GetState(Views.sfFocused)));
+        await Capture(bridge, "action-refused");
+        // An unrelated edit does not take the message away.
+        await bridge.Invoke(() => { dialog.NoteField.SetData("later"); perform.Refresh(); Assert.StartsWith("action", dialog.NoticeText); });
+        await keys.Choose(perform.Action, Keys.kbAltA, "setText");
+        await bridge.Invoke(() => Assert.Equal("", dialog.NoticeText));
+        await Capture(bridge, "action-corrected");
+        // Another invalid field is still refused, with its own message.
+        await bridge.Invoke(() => perform.EnteredText.SetData(new string('x', SemanticSteps.MaximumText + 1)));
+        Press(Keys.kbAltK); await Until(bridge, () => dialog.NoticeText.StartsWith("text", StringComparison.Ordinal));
+        await bridge.Invoke(() => { Assert.Same(dialog, app.DeskTop!.TopView()); Assert.True(perform.EnteredText.GetState(Views.sfFocused)); perform.EnteredText.SetData("Ada"); perform.Refresh(); Assert.Equal("", dialog.NoticeText); });
+        Press(Keys.kbAltK); await keys.Closed();
+        await bridge.Invoke(() => Assert.Contains(editor.Document.Steps, s => s.Kind == "perform"));
+        // Cancel after a refusal leaves no step.
+        int steps = 0; await bridge.Invoke(() => steps = editor.Document.Steps.Count);
+        await keys.NewAction(); dialog = await keys.Top<WorkbenchScenarioStepDialog>();
+        Press(Keys.kbAltK); await Until(bridge, () => dialog.NoticeText.Length > 0);
+        Press(Keys.kbEsc); await keys.Closed();
+        await bridge.Invoke(() => Assert.Equal(steps, editor.Document.Steps.Count));
+    });
+
     [Theory]
     [InlineData(80, 25)] [InlineData(74, 22)] [InlineData(120, 36)] [InlineData(160, 50)]
     public Task DialogsFitAndAreReachableByKeyboard(int width, int height) => Session(width, height, Head + """{"kind":"checkpoint","id":"end"}]}""", async (app, bridge, keys, editor, path) =>

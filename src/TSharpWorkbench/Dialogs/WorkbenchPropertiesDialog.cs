@@ -35,6 +35,10 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     // TSW PRODUCT-3: Fix Issues for the executable being edited (beside Verify target). Without the callback it opens the
     // Target Diagnostics, which offer Fix Issues themselves.
     private readonly Action<string>? fixIssues;
+    // Native projects copy a chosen manifest into the project: why this one cannot be adopted, or null. Null for other
+    // projects, which refer to the manifest where it is.
+    private readonly Func<string, string?>? adoptionProblem;
+    private readonly string? originalStore;
     internal TButton FixButton { get; }
     // The automatic Runs folder for the current name; the field follows it while the user has not customized it.
     private string automaticRuns;
@@ -73,11 +77,13 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
 
     internal WorkbenchPropertiesDialog(TDeskTop desktop, WorkbenchProject project, string target, string output, string? projectPath, int markedCount,
         Func<string, TargetReport>? diagnose = null, Action<string, bool>? openDiagnostics = null,
-        Func<string, string?>? prepare = null, Func<string, (OfferKind Kind, string Text)>? offer = null, Action<string>? fixIssues = null)
+        Func<string, string?>? prepare = null, Func<string, (OfferKind Kind, string Text)>? offer = null, Action<string>? fixIssues = null,
+        Func<string, string?>? adoptionProblem = null)
         : base(Bounds(desktop), "Project Properties")
     {
         this.desktop = desktop; this.projectPath = projectPath; originalTarget = target; marked = markedCount;
         this.diagnose = diagnose; this.openDiagnostics = openDiagnostics; this.prepare = prepare; this.offer = offer; this.fixIssues = fixIssues;
+        this.adoptionProblem = adoptionProblem; originalStore = project.BaselineStore;
         options |= Views.ofCentered; helpCtx = 0x7dc4;
         preservedAllow = project.Allow.Where(a => !Capabilities.Contains(a)).ToArray();
         Accepted = new(project.Name, target, output, project.BaselineStore, project.Allow);
@@ -225,12 +231,15 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     private string StoreState()
     {
         string value = store.Data.Trim();
-        if (value.Length == 0) return "Optional: needed only for Visual regression.";
+        if (value.Length == 0) return adoptionProblem is null ? "Optional: needed only for Visual regression."
+            : "Optional: approving the first candidate creates the project's store.";
         try
         {
             string full = Path.GetFullPath(value, BaseFolder);
             if (Directory.Exists(full)) return "This is a folder: enter a manifest file name ending in .json.";
             if (!IsJson(full)) return "A baseline manifest is a .json file.";
+            if (adoptionProblem is not null && WorkbenchPreferences.SamePath(full, originalStore)) return "The baseline store of this project.";
+            if (adoptionProblem is not null && !File.Exists(full)) return "No file exists here. Leave this empty to start without a manifest.";
             return File.Exists(full) ? "External source; not adopted here. Baseline Explorer adopts and enables comparison."
                 : "New manifest: nothing is created now; Visual regression needs it.";
         }
@@ -266,6 +275,8 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         {
             if (Directory.Exists(baselines)) { store.Focus(); throw new ArgumentException("Baseline manifest: " + baselines + " is a folder; enter a file name ending in .json."); }
             if (!IsJson(baselines)) { store.Focus(); throw new ArgumentException("Baseline manifest: the file name must end in .json."); }
+            if (adoptionProblem is not null && !WorkbenchPreferences.SamePath(baselines, originalStore) && !File.Exists(baselines))
+            { store.Focus(); throw new ArgumentException("Baseline manifest: " + adoptionProblem(baselines)); }
             // A new manifest name is kept as configured (Visual regression reports it until the file exists); an existing
             // file must be a readable manifest. The dialog never creates or overwrites a manifest.
             if (File.Exists(baselines))
@@ -273,6 +284,8 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
                 try { VisualBaselineSet.Load(baselines); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidDataException or ArgumentException)
                 { store.Focus(); throw new ArgumentException("Baseline manifest: " + baselines + " is not a readable baseline manifest (" + ex.Message + ")."); }
+                if (!WorkbenchPreferences.SamePath(baselines, originalStore) && adoptionProblem?.Invoke(baselines) is { } problem)
+                { store.Focus(); throw new ArgumentException("Baseline manifest: " + problem); }
             }
         }
         string[] selected = Capabilities.Where((_, i) => (allow.value & (1u << i)) != 0).ToArray();

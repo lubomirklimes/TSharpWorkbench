@@ -95,6 +95,8 @@ switch ($Phase) {
         $env:TSWB_PROXY_PAYLOAD = Join-Path $build 'bin/TSharpWorkbench/release/proxy-payload'
         Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests|FullyQualifiedName~UnixAppHostTests' 'headless'
         Test-Selection 'FullyQualifiedName~PublishTests.BuildPayloadManifestListsEveryFileWithItsHashAndNuGetOrgProvenance|FullyQualifiedName~PublishTests.LeanPublishedLayoutLoadsForItsRidAndOffersNoNativeAssetsForOthers|FullyQualifiedName~PublishTests.PayloadWithoutManifestIsRefused|FullyQualifiedName~PublishTests.IncompletePayloadIsRefusedNamingTheMissingFile|FullyQualifiedName~PublishTests.TamperedPayloadIsRefusedNamingTheModifiedFile|FullyQualifiedName~PublishTests.ManifestThatOmitsAStagedFileIsRefused' 'payload-integrity'
+        # The terminal window of a Unix target, with the pseudo-terminal tool of util-linux in place of a desktop's terminal: Linux only.
+        if ($IsLinux) { Test-Selection 'FullyQualifiedName~OwnedTerminalProcessTests' 'owned-terminal' $testProject 12 }
     }
     Semantic {
         # The real SemanticTarget, prepared with the built Proxy, on NullDriver: the session suite, then the five scenarios, in sequence.

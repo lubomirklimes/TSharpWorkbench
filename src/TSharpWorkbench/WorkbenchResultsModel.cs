@@ -268,6 +268,8 @@ internal static class ResultText
         int failed = r.FailedAssertions.Count();
         string firstFailure = r.Checkpoints.FirstOrDefault(Failing) is { } fc ? $" at checkpoint {fc.Checkpoint}: {fc.Assertions.Count(a => a.Outcome != AssertionOutcomes.Pass && a.Severity == AssertionSeverity.Error)} assertion(s) failed" : "";
         int assertions = r.Checkpoints.Sum(c => c.Assertions.Length);
+        // Failed assertions of severity warning do not fail the scenario, but they did not pass either.
+        int warnings = r.Checkpoints.Sum(c => c.Assertions.Count(a => a.Outcome != AssertionOutcomes.Pass && a.Severity != AssertionSeverity.Error));
         // A target that failed before its first checkpoint is explained in plain words; the category (ERROR,
         // TIMED OUT) is kept, and the original text stays one Enter away.
         if (StartupFailure.Of(r) is { } startup)
@@ -279,7 +281,9 @@ internal static class ResultText
         }
         else
         {
-            Add("Functional", Execution(r) + (r.Outcome == ScenarioOutcomes.Passed ? $" (all {assertions} assertion{(assertions == 1 ? "" : "s")} passed)" : firstFailure));
+            Add("Functional", Execution(r) + (r.Outcome != ScenarioOutcomes.Passed ? firstFailure
+                : warnings > 0 ? $" ({assertions - warnings} of {assertions} assertions passed, {warnings} failed with severity warning)"
+                : $" (all {assertions} assertion{(assertions == 1 ? "" : "s")} passed)"));
             if (r.Reason.Length > 0 && r.Outcome != ScenarioOutcomes.Passed) Add("Reason", r.Reason);
         }
         string? visual = Visual(batch, r);
@@ -316,7 +320,7 @@ internal static class ResultText
     }
 
     // Checkpoint view (/§9.12): assertions with expected/actual as recorded, inspection, visual, evidence rows.
-    internal static List<InspectorRow> Checkpoint(BatchResult batch, ScenarioResult r, CheckpointResult c)
+    internal static List<InspectorRow> Checkpoint(BatchResult batch, ScenarioResult r, CheckpointResult c, bool uncovered = false)
     {
         var rows = new List<InspectorRow>();
         rows.Add(new(c.Assertions.Length == 0 ? "Assertions  none declared for this checkpoint"
@@ -336,6 +340,7 @@ internal static class ResultText
         rows.Add(new("Visual      " + (c.Visual is { } v ? $"{VisualPhrase(v.Status)}: {v.Reason}"
             + (v.DifferingCells > 0 ? $" ({v.GlyphDifferences} glyph, {v.AttributeDifferences} attribute)" : "")
             + (v.Normalizations.Length > 0 ? $"; normalizations {string.Join(", ", v.Normalizations)} ({v.MaskedCells} cells masked)" : "")
+            : uncovered ? "MISSING baseline: none is approved for this checkpoint yet. Review candidate... inspects and approves this capture."
             : batch.Visual is null ? "not compared (no baseline comparison in this run)" : "not gated (no baseline entry for this checkpoint)")));
         rows.Add(new("Evidence (Enter opens the file)"));
         foreach (var e in Evidence(batch, c))

@@ -72,7 +72,7 @@ internal sealed class WorkbenchRunExplorer : TWindow
         entries = runs.SelectMany(run => run.Results.Select(result => (run, result))).ToArray();
         var rows = new TStringCollection();
         foreach (var (run, result) in entries)
-            rows.Insert($"{run.Began.ToLocalTime():MM-dd HH:mm} {run.Id[..Math.Min(8, run.Id.Length)],-8} {result.Overall,-13} {WorkbenchText.Column(result.Functional ?? result.Outcome, 10)} {WorkbenchText.Column(result.Visual ?? "Not recorded", 13)} {result.Entry.Title} / {result.Entry.Environment.Name}");
+            rows.Insert($"{run.Began.ToLocalTime():MM-dd HH:mm} {run.Id[..Math.Min(8, run.Id.Length)],-8} {result.Overall,-13} {WorkbenchText.Column(result.Functional ?? result.Outcome, 10)} {WorkbenchText.Column(WorkbenchMatrix.VisualText(result) ?? "Not recorded", 13)} {result.Entry.Title} / {result.Entry.Environment.Name}");
         list.NewList(rows);
         int index = Array.IndexOf(entries, selected);
         if (index >= 0) list.FocusItemNum(index);
@@ -333,7 +333,7 @@ internal sealed partial class WorkbenchDialog
         using var dialog = new TDialog(new(0, 0, w, h), "Execution Details");
         dialog.options |= Views.ofCentered;
         dialog.helpCtx = WorkbenchRunExplorer.Context;
-        string text = $"{result.Entry.Title}  |  Overall: {result.Overall}\nTest: {result.Entry.TestId} | Functional: {result.Functional ?? result.Outcome} | Visual: {result.Visual ?? "Not recorded"}\nScenario: {result.Entry.ScenarioId}\nRequested: {e.Name} | {e.OperatingSystem}, {e.Driver}, {e.Capture}, {e.Width}x{e.Height}\nRecorded: {result.ActualOs ?? "unknown"}, {result.ActualDriver ?? "unknown"}, {result.ActualCapture ?? "unknown"}, {result.ActualGrid ?? "unknown"}\nInitial grid: {result.InitialGrid ?? "unknown"}\n\n{result.Reason}";
+        string text = $"{result.Entry.Title}  |  Overall: {result.Overall}\nTest: {result.Entry.TestId} | Functional: {result.Functional ?? result.Outcome} | Visual: {WorkbenchMatrix.VisualText(result) ?? "Not recorded"}\nScenario: {result.Entry.ScenarioId}\nRequested: {e.Name} | {e.OperatingSystem}, {e.Driver}, {e.Capture}, {e.Width}x{e.Height}\nRecorded: {result.ActualOs ?? "unknown"}, {result.ActualDriver ?? "unknown"}, {result.ActualCapture ?? "unknown"}, {result.ActualGrid ?? "unknown"}\nInitial grid: {result.InitialGrid ?? "unknown"}\n\n{result.Reason}";
         var scroll = new TScrollBar(new(w - 4, 2, w - 3, h - 4)); dialog.Insert(scroll);
         var list = new TListBox(new(3, 2, w - 4, h - 4), 1, scroll); dialog.Insert(list);
         var rows = new TStringCollection();

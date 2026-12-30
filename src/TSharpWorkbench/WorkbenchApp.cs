@@ -57,7 +57,7 @@ internal sealed class WorkbenchApp : TApplication
     internal const ushort NewProject = 0x7d80, OpenProject = 0x7d81, SaveProject = 0x7d82, SaveAsProject = 0x7d83,
         CloseProject = 0x7d84, ProjectWindow = 0x7d85, Shortcuts = 0x7d86, About = 0x7d87, MessagesWindow = 0x7d89,
         ComparisonWindow = 0x7d8a, TestModes = WorkbenchDialog.Capabilities, LaunchApplication = 0x7d8c, StopApplication = 0x7d8d;
-    internal const ushort NoProjectContext = WorkbenchStartWindow.Context, EmptyDesktopContext = 0x7d8b, DialogContext = 0x7dc4, InspectorContext = 0x7dc7;
+    internal const ushort NoProjectContext = WorkbenchStartWindow.Context, EmptyDesktopContext = 0x7d8b, DialogContext = 0x7dc4, InspectorContext = 0x7dc7, OverviewContext = 0x7dc8;
     internal WorkbenchNotifications Notifications => notifications;
     internal WorkbenchStartWindow? Start => startWindow;
     internal WorkbenchMessagesWindow? Messages => messagesWindow;
@@ -178,6 +178,12 @@ internal sealed class WorkbenchApp : TApplication
             new TStatusItem("~Esc~ Close", Keys.kbEsc, Views.cmCancel) +
             new TStatusItem("~Tab~ Next field", Keys.kbNoKey, 0) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts);
+        // Project Information is modal: only the keys it handles itself. The workspace keys come back when it closes.
+        var overview = new TStatusDef(OverviewContext, OverviewContext) +
+            new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts) +
+            new TStatusItem("~Esc~ Close", Keys.kbEsc, Views.cmCancel) +
+            new TStatusItem("~F4~ Properties", Keys.kbNoKey, WorkbenchDialog.Advanced) +
+            new TStatusItem("~Ctrl+P~ Full paths", Keys.kbNoKey, WorkbenchOverview.FullPaths) + Exit();
         var messages = new TStatusDef(WorkbenchMessagesWindow.Context, WorkbenchMessagesWindow.Context) +
             new TStatusItem("~Esc~ Close", Keys.kbNoKey, WorkbenchMessagesWindow.CloseMessages) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts) +
@@ -234,7 +240,7 @@ internal sealed class WorkbenchApp : TApplication
         var recording = new TStatusDef(WorkbenchRecordingWindow.Context, WorkbenchRecordingWindow.Context) +
             new TStatusItem("~F1~ Help", Keys.kbF1, Shortcuts) +
             new TStatusItem("~F10~ Menu", Keys.kbF10, Views.cmMenu) + Exit();
-        workspace.Next = results; results.Next = dialogs; dialogs.Next = inspector; inspector.Next = messages; messages.Next = monitor; monitor.Next = comparison; comparison.Next = noProject; noProject.Next = emptyDesktop; emptyDesktop.Next = scenarioFiles; scenarioFiles.Next = scenarioEditor; scenarioEditor.Next = recording; recording.Next = fallback;
+        workspace.Next = results; results.Next = dialogs; dialogs.Next = inspector; inspector.Next = overview; overview.Next = messages; messages.Next = monitor; monitor.Next = comparison; comparison.Next = noProject; noProject.Next = emptyDesktop; emptyDesktop.Next = scenarioFiles; scenarioFiles.Next = scenarioEditor; scenarioEditor.Next = recording; recording.Next = fallback;
         var help = new TStatusDef(WorkbenchHelpWindow.Context, WorkbenchHelpWindow.Context) +
             new TStatusItem("~F1~ Index", Keys.kbF1, Shortcuts) +
             new TStatusItem("~Tab~ Link", Keys.kbNoKey, 0) +
@@ -364,13 +370,14 @@ internal sealed class WorkbenchApp : TApplication
     internal bool OpenNativeProject(string path, RecoveryChoice? recovery = null)
     {
         NativeProject? native = null;
+        bool fromStart = returnToStart; returnToStart = false;
         try
         {
             try { native = NativeProject.Open(path, recovery ?? RecoveryChoice.Cancel); }
             catch (RecoveryRequiredException) when (recovery is null)
             {
                 var choice = NativeRecoveryDialog.Choose(DeskTop!);
-                if (choice == RecoveryChoice.Cancel) return false;
+                if (choice == RecoveryChoice.Cancel) { if (fromStart && main is null) ShowStart(); return false; }
                 native = NativeProject.Open(path, choice);
             }
             return ActivateNative(native, () => OpenNativeProject(path, recovery));
@@ -403,6 +410,9 @@ internal sealed class WorkbenchApp : TApplication
     private string[] RecentProjects() => WorkbenchPreferences.Load(preferences.StoragePath).RecentProjects.Where(p => Path.GetExtension(p).Equals(".tsw", StringComparison.OrdinalIgnoreCase)).ToArray();
 
     internal void ShowStart() => Post(OpenStartPage);
+    // The Start Page closes before the project it chose is opened: cancelling the recovery question goes back to it.
+    private bool returnToStart;
+    private string? startSelection;
 
     private void RunStartPage()
     {
@@ -410,17 +420,19 @@ internal sealed class WorkbenchApp : TApplication
 
         ushort choice;
         string? recentPath;
-        using (var dialog = new WorkbenchStartWindow(DeskTop!, RecentProjects()))
+        using (var dialog = new WorkbenchStartWindow(DeskTop!, RecentProjects(), startSelection))
         {
             startWindow = dialog;
             try
             {
                 choice = DeskTop!.ExecView(dialog);
                 recentPath = dialog.RecentPath;
+                startSelection = dialog.Selected;
             }
             finally { startWindow = null; }
         }
 
+        returnToStart = choice is WorkbenchStartWindow.OpenRecent or OpenProject;
         switch (choice)
         {
             case WorkbenchStartWindow.OpenRecent when recentPath is not null:
@@ -454,6 +466,7 @@ internal sealed class WorkbenchApp : TApplication
     {
         if (!File.Exists(path))
         {
+            returnToStart = false;
             Forget(path);
             notifications.Warning($"Recent project not found: {Path.GetFileName(path)}. It was removed from the recent list.", "Missing recent project: " + path);
             if (main is null) ShowStart();   // back to the Start Page with the shortened list
@@ -597,7 +610,7 @@ internal sealed class WorkbenchApp : TApplication
                 break;
             case OpenProject:
                 string? path = WorkbenchDialog.ChooseProjectPath(DeskTop!, false, main?.ProjectPath ?? RecentProjects().FirstOrDefault());
-                if (path is not null) OpenNativeProject(path);
+                if (path is not null) OpenNativeProject(path); else returnToStart = false;
                 break;
             case WorkbenchTestExplorer.Command:
                 if (main?.Native is not null)

@@ -21,6 +21,8 @@ internal interface IResultsHost
 internal sealed record ResultsView(BatchResult Batch, string[] Header, bool Live, string RunRoot, Func<ScenarioResult, TimeSpan?> Duration, ResultSetup? Setup)
 {
     internal string[] Provenance { get; init; } = [];
+    // True for a captured checkpoint of a project run that no project baseline covers yet: it can be reviewed and approved.
+    internal Func<ScenarioResult, CheckpointResult, bool> Uncovered { get; init; } = (_, _) => false;
 }
 
 // Results (window 4-§9.12): header, Executions list with separate Result and Visual verdicts, the
@@ -275,7 +277,7 @@ internal sealed class WorkbenchResultsDialog : RememberedWindow
         else
         {
             title = $"Checkpoint {c.Checkpoint} ({c.Size})";
-            rows.AddRange(ResultText.Checkpoint(view.Batch, r, c));
+            rows.AddRange(ResultText.Checkpoint(view.Batch, r, c, view.Uncovered(r, c)));
         }
         var unavailable = UpdateButtons();
         if (unavailable.Count > 0) { rows.Add(new("")); rows.Add(new("Unavailable here")); rows.AddRange(unavailable.Select(u => new InspectorRow("  " + u))); }
@@ -307,6 +309,7 @@ internal sealed class WorkbenchResultsDialog : RememberedWindow
         bool comparable = targets.Any(t => t.Visual?.Diff is not null || ResultText.Evidence(batch, t).Any(e => e.Native));
         Set(compare, r is null ? "" : comparable ? null : "Compare: no logical baseline comparison and no native evidence for this selection.");
         string? reviewReason = r is null ? "" : batch.Driver != "NullDriver" ? "Review candidate: native approval is unavailable; native runs are compared in the Native driver tools."
+            : r is not null && targets.Any(t => view.Uncovered(r, t)) ? null
             : batch.Visual is null ? "Review candidate: only Visual regression runs keep baseline candidates."
             : !targets.Any(t => t.Visual?.Baseline is { } key && ResultText.Exists(batch.RunRoot, key + ".candidate.json"))
                 ? "Review candidate: no candidate was kept for this " + (c is null ? "execution." : "checkpoint.") : null;

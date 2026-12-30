@@ -568,6 +568,8 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     private bool Confirmed(string text) => ConfirmReplace?.Invoke(text)
         ?? (owner is TDeskTop desktop && WorkbenchDialog.Confirm(desktop, "Replace Selection?", text, "~R~eplace") == Views.cmYes);
 
+    private static string Label(string backend) => WorkbenchRecorder.BackendLabels[Math.Max(0, Array.IndexOf(WorkbenchRecorder.Backends, backend))];
+
     // Honest capture status for the review (never presented as a successful Smart recording when it was not one).
     private string[] CaptureStatus()
     {
@@ -577,16 +579,20 @@ internal sealed class WorkbenchRecordingWindow : TWindow
             lines.Add("Not a Smart recording: the target's Workbench Proxy has no Smart Recorder capture (re-prepare it); input only.");
         else if (!s.Capture.PicksEnabled) lines.Add("The target's Workbench Proxy does not support picks; re-prepare it for Ctrl+Shift picks and Pick Mode.");
         if (s.JournalUsed || s.Capture.Recovered) lines.Add("The target ended the recording; UI boundaries came from the crash journal, so screens are missing.");
-        // No backend claim for a recording that had no Smart capture at all. The Console qualification used injected
-        // console input; a console hosted by Windows Terminal may keep Shift+click for its own selection (not verified).
+        // No backend claim for a recording that had no Smart capture at all.
         if (s.Capture.BoundariesEnabled)
-            // Decision 6: Windows Terminal stays supported; it may keep Ctrl+Shift+click for its own selection, so Pick
-            // (no modifier) is the reliable fallback. The qualification used injected console input, not a physical mouse.
-            lines.Add(s.Backend == "Win32ConsoleDriver" ? "Console window: Smart capture and picking are qualified on the Win32 Console "
-                + "with injected input. Windows Terminal may take Ctrl+Shift+click for its own selection: use Pick there."
-                : $"{WorkbenchRecorder.BackendLabels[Math.Max(0, Array.IndexOf(WorkbenchRecorder.Backends, s.Backend))]}: Smart capture and picking are NOT qualified on this backend; check every proposal.");
+            lines.Add(BackendStatus(s.Backend, OperatingSystem.IsWindows()));
         return [.. lines];
     }
+
+    // Windows Terminal stays supported; it may keep Ctrl+Shift+click for its own selection, so Pick (no modifier) is the
+    // reliable fallback. The console qualification used injected input, not a physical mouse. The SDL windows were verified
+    // with a real mouse and keyboard, on Windows only.
+    internal static string BackendStatus(string backend, bool windows) =>
+        backend == "Win32ConsoleDriver" ? "Console window: Smart capture and picking are qualified on the Win32 Console "
+            + "with injected input. Windows Terminal may take Ctrl+Shift+click for its own selection: use Pick there."
+        : windows ? $"{Label(backend)}: Smart capture and Ctrl+Shift picking are verified on Windows. Check every proposal."
+        : $"{Label(backend)}: Smart capture and picking are not verified on this platform; check every proposal.";
 
     public override bool Valid(ushort command)
     {
