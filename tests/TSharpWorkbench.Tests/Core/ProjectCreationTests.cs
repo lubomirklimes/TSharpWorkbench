@@ -439,16 +439,16 @@ public sealed class ProjectCreationTests
                 Assert.True(props.NameField.GetState(Views.sfFocused));
             });
             await Shot(bridge, "existing-project-properties");
-            // Tab order: name, executable, Browse, runs, Browse, manifest, Browse, capabilities, OK, Cancel, and back to name.
+            // Tab order: name, executable, Browse, arguments, process environment, shutdown key, Details, runs, Browse, manifest, Browse, capabilities, OK, Cancel, and back to name.
             var order = new List<string>();
-            for (int i = 0; i < 14; i++)
+            for (int i = 0; i < 15; i++)
             {
                 await bridge.Invoke(() => order.Add(Focused(props)));
                 Press(Keys.kbTab); await Settle(bridge);
             }
             // The Target diagnostics group (Verify target..., Details...) follows the target group.
             // Verify target lives in Target Diagnostics (Details...), no second Verify button here.
-            Assert.Equal(["name", "executable", "Browse...", "arguments", "process-environment", "Details...", "runs", "Browse...", "manifest", "Browse...", "capabilities", "OK", "Cancel", "name"], order);
+            Assert.Equal(["name", "executable", "Browse...", "arguments", "process-environment", "shutdown-key", "Details...", "runs", "Browse...", "manifest", "Browse...", "capabilities", "OK", "Cancel", "name"], order);
             // The last Tab moved on to the executable; Shift+Tab goes back to the name, then wraps to Cancel.
             Press(Keys.kbShiftTab); await Settle(bridge);
             await bridge.Invoke(() => { Assert.Equal("name", Focused(props)); Assert.Equal((0, props.NameField.Data.Length), (props.NameField.SelStart, props.NameField.SelEnd)); });
@@ -529,6 +529,7 @@ public sealed class ProjectCreationTests
         if (props.StoreField.GetState(Views.sfFocused)) return "manifest";
         if (props.ArgumentsField.GetState(Views.sfFocused)) return "arguments";
         if (props.ProcessEnvironmentField.GetState(Views.sfFocused)) return "process-environment";
+        if (props.ShutdownKeyField.GetState(Views.sfFocused)) return "shutdown-key";
         if (props.AllowField.GetState(Views.sfFocused)) return "capabilities";
         return AllViews(props).OfType<TButton>().SingleOrDefault(b => b.GetState(Views.sfFocused))?.Title?.Replace("~", "") ?? "none";
     }

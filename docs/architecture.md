@@ -6,7 +6,7 @@ The TUI and CLI share scenario loading and execution. The runner launches an own
 
 ## Projects and execution
 
-A native `.tsw` workspace groups scenarios, tests, environments, and stored results. Legacy `.twproj` JSON configurations describe target execution and external scenario files. The frontend's project model and the target application's UI are separate processes and state.
+A native `.tsw` workspace groups scenarios, tests, environments, and stored results. `.twproj` JSON configurations describe target execution and external scenario files for the command line. The frontend's project model and the target application's UI are separate processes and state.
 
 ## Proxy sessions
 

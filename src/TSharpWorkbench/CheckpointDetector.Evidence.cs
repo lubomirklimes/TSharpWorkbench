@@ -79,6 +79,10 @@ internal static partial class CheckpointDetector
                 if (!wa.SequenceEqual(wb)) return (Diff.Significant, "a window or dialog appeared, closed or moved (view tree)");
                 if (!string.Equals(ta.ModalPath, tb.ModalPath, StringComparison.Ordinal)) return (Diff.Significant, "the executing modal view changed (view tree)");
             }
+            // A menu draws its selection with attributes only, so the selected entries are compared by the menu model.
+            if (ea.Inspection?.Menu is { Active: true } ma && eb.Inspection?.Menu is { Active: true } mb && Selection(ma) is var from
+                && Selection(mb) is var to && from != to)
+                return (Diff.Significant, $"the selected menu entry changed ({from} -> {to})");
             if (ea.Cells is { } ca && eb.Cells is { } cb && ca.Width == cb.Width && ca.Height == cb.Height)
             {
                 int statusRow = eb.Inspection?.Status?.Screen.Y ?? ea.Inspection?.Status?.Screen.Y ?? -1;
@@ -108,6 +112,10 @@ internal static partial class CheckpointDetector
             }
             return (Diff.Unknown, "");
         }
+
+        /// <summary>The selected entries from the menu bar down to the deepest open level.</summary>
+        private static string Selection(MenuState menu) =>
+            string.Join(" > ", new[] { menu.Bar }.Concat(menu.Open).OfType<MenuViewState>().Select(v => v.SelectedText ?? "none"));
 
         private static List<(string, string?, CellRect)> Windows(ViewTree tree)
         {

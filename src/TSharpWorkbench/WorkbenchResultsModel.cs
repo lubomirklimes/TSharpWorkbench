@@ -80,7 +80,7 @@ internal static class ResultText
     // Execution verdict: upper case when not Passed; Aborted executions are Cancelled, never Failed.
     internal static string Execution(ScenarioResult r) => r.Outcome switch
     {
-        ScenarioOutcomes.Passed => "Passed",
+        ScenarioOutcomes.Passed => ScenarioStatus.Of(r),
         ScenarioOutcomes.Aborted => "CANCELLED",
         ScenarioOutcomes.Blocked => "BLOCKED",
         ScenarioOutcomes.TimedOut => "TIMED OUT",
@@ -125,7 +125,8 @@ internal static class ResultText
         if (batch.Results.Length == 0) return "NO EXECUTIONS";
         var (passed, failed, blocked, cancelled) = WorkbenchDialog.Categories(batch);
         return failed > 0 ? "FAILED" : blocked > 0 ? "BLOCKED" : cancelled > 0 ? "CANCELLED" : passed == 0 ? "SKIPPED"
-            : WorkbenchMatrix.Aggregate("Passed", batch.Visual is null ? "Not requested" : batch.Visual.Passed ? "Match" : "Failed").ToUpperInvariant();
+            : WorkbenchMatrix.Aggregate("Passed", batch.Visual is null ? "Not requested" : batch.Visual.Passed ? "Match" : "Failed",
+                ScenarioStatus.WithWarnings(batch)).ToUpperInvariant();
     }
     internal static string VisualSummary(BatchResult batch)
     {
@@ -250,7 +251,7 @@ internal static class ResultText
         int name = Math.Clamp(width - 17, 8, 24);
         foreach (var c in r.Checkpoints)
         {
-            string assertions = c.Assertions.Length == 0 ? "captured" : $"{Passed(c)}/{c.Assertions.Length}" + (Failing(c) ? "  FAILED" : " passed");
+            string assertions = c.Assertions.Length == 0 ? "captured" : $"{Passed(c)}/{c.Assertions.Length}" + (Failing(c) ? "  FAILED" : ScenarioStatus.FailedWarnings(c) > 0 ? " warning" : " passed");
             string visual = c.Visual is { } v ? "  " + VisualColumn(v.Status) : "";
             rows.Add((WorkbenchText.Column(c.Checkpoint, name) + " " + assertions + visual, c));
         }
@@ -268,8 +269,8 @@ internal static class ResultText
         int failed = r.FailedAssertions.Count();
         string firstFailure = r.Checkpoints.FirstOrDefault(Failing) is { } fc ? $" at checkpoint {fc.Checkpoint}: {fc.Assertions.Count(a => a.Outcome != AssertionOutcomes.Pass && a.Severity == AssertionSeverity.Error)} assertion(s) failed" : "";
         int assertions = r.Checkpoints.Sum(c => c.Assertions.Length);
-        // Failed assertions of severity warning do not fail the scenario, but they did not pass either.
-        int warnings = r.Checkpoints.Sum(c => c.Assertions.Count(a => a.Outcome != AssertionOutcomes.Pass && a.Severity != AssertionSeverity.Error));
+        // Assertions of severity warning do not fail the scenario, but a failed or unevaluated one did not pass either.
+        int warnings = ScenarioStatus.FailedWarnings(r), notEvaluated = ScenarioStatus.NotEvaluatedWarnings(r);
         // A target that failed before its first checkpoint is explained in plain words; the category (ERROR,
         // TIMED OUT) is kept, and the original text stays one Enter away.
         if (StartupFailure.Of(r) is { } startup)
@@ -282,7 +283,8 @@ internal static class ResultText
         else
         {
             Add("Functional", Execution(r) + (r.Outcome != ScenarioOutcomes.Passed ? firstFailure
-                : warnings > 0 ? $" ({assertions - warnings} of {assertions} assertions passed, {warnings} failed with severity warning)"
+                : warnings + notEvaluated > 0 ? $" ({assertions - warnings - notEvaluated} of {assertions} assertions passed"
+                    + (warnings > 0 ? $", {warnings} failed with severity warning" : "") + (notEvaluated > 0 ? $", {notEvaluated} not evaluated" : "") + ")"
                 : $" (all {assertions} assertion{(assertions == 1 ? "" : "s")} passed)"));
             if (r.Reason.Length > 0 && r.Outcome != ScenarioOutcomes.Passed) Add("Reason", r.Reason);
         }
@@ -300,7 +302,7 @@ internal static class ResultText
             Add("Baselines", $"baseline identity {baselineId} (explicit executionScenario mapping); run identity stays {r.ScenarioId}");
         Add("Grid", r.Size + (setup is null ? "" : "   test mode " + setup.ModeName));
         Add("Duration", duration is { } d ? $"{d.TotalSeconds:F1} s (measured by the Workbench)" : "not recorded for this run");
-        Add("Checks", $"{r.Checkpoints.Length} checkpoint{(r.Checkpoints.Length == 1 ? "" : "s")}, {assertions} assertion{(assertions == 1 ? "" : "s")}" + (failed > 0 ? $", {failed} failed" : ""));
+        Add("Checks", $"{r.Checkpoints.Length} checkpoint{(r.Checkpoints.Length == 1 ? "" : "s")}, {assertions} assertion{(assertions == 1 ? "" : "s")}" + (failed > 0 ? $", {failed} failed" : "") + (warnings > 0 ? $", {warnings} warning{(warnings == 1 ? "" : "s")}" : ""));
         Add("Target", (r.TargetExited ? "exited normally" : "did not report a normal exit") + " | fixture integrity " + (r.FixtureIntegrityVerified ? "verified" : "not verified")
             + " | cleanup " + (r.CleanupSucceeded ? "succeeded" : "INCOMPLETE"));
         Add("Backend", $"requested {WorkbenchCapabilities.TargetDriverName(batch.Driver == "NullDriver" ? setup?.ProxyBackend ?? "NullDriver" : batch.Driver)}");

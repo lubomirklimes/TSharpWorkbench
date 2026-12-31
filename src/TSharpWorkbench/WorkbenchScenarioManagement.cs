@@ -168,11 +168,12 @@ internal sealed partial class WorkbenchDialog : IScenarioEditorHost
     }
     string? IScenarioEditorHost.EditorChoosePath(string suggested)
     {
-        if (Native is not null) { Status("Save As is unavailable for managed scenarios."); return null; }
         string? folder = Path.GetDirectoryName(suggested);
         if (folder is null || !Directory.Exists(folder)) suggested = Path.Combine(ScenarioStart(), Path.GetFileName(suggested));
         return ChooseScenarioPath(suggested, "Save scenario as");
     }
+    string? IScenarioEditorHost.EditorSaveAsProblem => Native is null ? null
+        : "Save As is not available for a scenario managed in this project; Save (Ctrl+S) keeps it in the project.";
     string? IScenarioEditorHost.EditorSaveProblem(ScenarioDocument document)
     {
         if (Native is null || document.Path is not { } path) return null;

@@ -46,7 +46,7 @@ internal static partial class AssertionProposer
     }
 
     private static Draft State(AssertionSpec spec, string rule, string rationale, string confidence, IReadOnlyList<string> flags) =>
-        new(spec with { Severity = AssertionSeverity.Warning }, SuggestionOrigins.State, null, rule, rationale, confidence, flags);
+        new(spec, SuggestionOrigins.State, null, rule, rationale, confidence, flags);
 
     /// <summary>`modal` with the executing modal's unique selector (dialogs/windows; menus are covered by the menu rules).</summary>
     private static void ExecutingModal(Context context, List<Draft> drafts, string rule, string confidence)
@@ -150,7 +150,7 @@ internal static partial class AssertionProposer
     }
 
     private static Draft Pick(PickSelection pick, AssertionSpec spec, string rule, string rationale, string confidence, IReadOnlyList<string> flags) =>
-        new(spec with { Severity = AssertionSeverity.Warning }, SuggestionOrigins.Pick, pick.PickId, rule, rationale, confidence, flags);
+        new(spec, SuggestionOrigins.Pick, pick.PickId, rule, rationale, confidence, flags);
 
     /// <summary>Control pick on a view: the pick's verified selector re-checked on this evidence (else one rebuilt from the
     /// node the pick names), then visible / focused / modal / not-clipped as observed. False when no unique selector exists.</summary>

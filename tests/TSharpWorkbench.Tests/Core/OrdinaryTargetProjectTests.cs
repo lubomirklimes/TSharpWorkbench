@@ -47,7 +47,46 @@ public sealed class OrdinaryTargetProjectTests
     public void UnexpectedShutdownConfirmationIsRejectedBeforeLaunch()
     {
         var project = new WorkbenchProject { ProxyShutdownKey = "kbAltX" };
-        Assert.Throws<ArgumentException>(project.Validate);
+        var error = Assert.Throws<ArgumentException>(project.Validate);
+        // The CLI document and the native project share this validation, and it names the setting, the value and the choices.
+        Assert.Contains("'kbAltX' (proxyShutdownKey)", error.Message, StringComparison.Ordinal);
+        Assert.Contains("kbEnter, or none", error.Message, StringComparison.Ordinal);
+        foreach (string? valid in new[] { null, "kbEnter" }) new WorkbenchProject { ProxyShutdownKey = valid }.Validate();
+    }
+
+    [Fact]
+    public void NativeProjectKeepsTheShutdownKeyAndOlderArchivesHaveNone()
+    {
+        string root = Path.Combine(Path.GetTempPath(), "shutdown-key-" + Guid.NewGuid().ToString("N")[..8]), archive = Path.Combine(root, "Key.tsw"), copy = Path.Combine(root, "Copy.tsw");
+        string? previous = NativeProject.WorkspaceRoot; NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        Directory.CreateDirectory(root);
+        try
+        {
+            using (var native = NativeProject.Create(archive, "Key"))
+            {
+                Assert.Null(native.Read().ProxyShutdownKey);
+                native.Store(native.Read() with { ProxyShutdownKey = "kbEnter" });
+                Assert.Throws<ArgumentException>(() => native.Store(native.Read() with { ProxyShutdownKey = "kbEsc" }));
+                native.Session.SaveCopy(copy);
+                // An archive written before the setting existed.
+                var older = native.Session.Settings.Where(p => p.Key != "ProxyShutdownKey").ToDictionary(p => p.Key, p => p.Value);
+                native.Session.PutSettings(older);
+                Assert.Null(native.Read().ProxyShutdownKey);
+                // A value no Workbench writes is refused by name instead of being sent to a target.
+                native.Session.PutSettings(new Dictionary<string, string>(older) { ["ProxyShutdownKey"] = "\"kbEsc\"" });
+                Assert.Contains("'kbEsc' (proxyShutdownKey)", Assert.Throws<ArgumentException>(() => native.Read()).Message, StringComparison.Ordinal);
+                native.Session.Close(TSharpWorkbench.Storage.CloseChoice.Discard);
+            }
+            using var reopened = NativeProject.Open(copy);
+            Assert.Equal("kbEnter", reopened.Read().ProxyShutdownKey);
+            Assert.Equal("kbEnter", new WorkbenchRunRequest(reopened.Read(), [], "test").Options().ProxyShutdownKey);
+            reopened.Session.Close(TSharpWorkbench.Storage.CloseChoice.Discard);
+        }
+        finally
+        {
+            NativeProject.WorkspaceRoot = previous;
+            try { Directory.Delete(root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
     }
 }
 

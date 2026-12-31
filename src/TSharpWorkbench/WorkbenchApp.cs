@@ -746,7 +746,7 @@ internal sealed partial class WorkbenchDialog : TWindow
     private readonly TInputLine search;
     private string lastSearch = "";
     private int lastGroup = -1;
-    private int completed, passed, failed, blocked, cancelled, skipped, total;
+    private int completed, passed, warned, failed, blocked, cancelled, skipped, total;
     private RunState runState = RunState.Finished;
     private bool cancelRequested;
     private string latestEvent = "", visualText = "";
@@ -1180,7 +1180,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         if (BuildIdentity(path)!=request.Build) throw new ArgumentException("The target changed during configuration. Refresh the scenarios with F2.");
         // Never launch an old snapshot of a modified, deleted or detached JSON document.
         if (ScenarioFiles.StaleRun(request.Scenarios, projectDefaults.ScenarioFiles, catalogStamps) is { } stale) throw new ArgumentException(stale);
-        total=request.Scenarios.Length*p.ScreenSizes.Length;completed=passed=failed=blocked=cancelled=skipped=0;
+        total=request.Scenarios.Length*p.ScreenSizes.Length;completed=passed=warned=failed=blocked=cancelled=skipped=0;
         runState=RunState.Starting;cancelRequested=false;currentExecution="starting the owned target";latestEvent="Run started.";visualText=p.TestType=="visual"?"compared when the run finishes":"not compared (no baselines in this mode)";
         DateTimeOffset began=DateTimeOffset.UtcNow;
         activeRequest=request;activeRunDirectory="Awaiting run directory";
@@ -1217,7 +1217,7 @@ internal sealed partial class WorkbenchDialog : TWindow
                 bool followLive=resultIndex>=history.Count;
                 history.Add(batch);if(followLive)resultIndex=history.Count-1;runInfo[batch.RunRoot]=(ApplicationName(path),began,DateTimeOffset.UtcNow-began,path);durations[batch.RunRoot]=liveDurations;
                 requests[batch.RunRoot]=request;activeRunDirectory=batch.RunRoot;RecordRunOutcome(path,batch);
-                (passed,failed,blocked,cancelled)=Categories(batch);skipped=Skipped(batch);completed=batch.Results.Length;
+                (passed,failed,blocked,cancelled)=Categories(batch);warned=ScenarioStatus.WithWarnings(batch);skipped=Skipped(batch);completed=batch.Results.Length;
                 if(batch.Visual is { } v)visualText=$"Match {v.Count(VisualStatuses.Match)}   Mismatch {v.Count(VisualStatuses.Mismatch)}   Missing {v.Count(VisualStatuses.BaselineMissing)}"
                     +(v.Entries.Count(e=>e.Status is VisualStatuses.BaselineInvalid or VisualStatuses.NormalizationError or VisualStatuses.NotCaptured) is int other and >0?$"   Other {other}":"");
                 int unclean=batch.Results.Count(r=>(r.TargetExited||r.Checkpoints.Length>0)&&!r.CleanupSucceeded);
@@ -1255,7 +1255,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         int scenariosCount=total/Math.Max(1,p.ScreenSizes.Length);
         runningWindow?.Update(new(runState,$"{RunLabel(p)} | {scenariosCount} scenario{(scenariosCount==1?"":"s")} x {p.ScreenSizes.Length} size{(p.ScreenSizes.Length==1?"":"s")}",
             completed,total,passed,failed,blocked,cancelled,currentExecution,visualText,
-            $"{RunDriver(p)}  |  Sizes {string.Join(", ",p.ScreenSizes)}",latestEvent,activeRunDirectory){Skipped=skipped});
+            $"{RunDriver(p)}  |  Sizes {string.Join(", ",p.ScreenSizes)}",latestEvent,activeRunDirectory){Skipped=skipped,Warned=warned});
     }
 
     // Cancel run (Run Explorer, Runs menu, Tests Are Running): one request; the run reaches Cancelled after target cleanup.
@@ -1333,7 +1333,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         {
             completed++;
             // Aborted (cancelled) executions are not failures; genuine failures before cancellation stay failures.
-            if (message.StartsWith("Passed:")) passed++;
+            if (message.StartsWith("Passed:")) { passed++; if (message.Contains(ScenarioRunner.WarningsNote, StringComparison.Ordinal)) warned++; }
             else if (message.StartsWith("Blocked:")) blocked++;
             else if (message.StartsWith("Aborted:")) cancelled++;
             else if (message.StartsWith("Skipped:")) skipped++;
@@ -1344,7 +1344,7 @@ internal sealed partial class WorkbenchDialog : TWindow
         resultsWindow?.Reload();
         UpdateHeader();
         notifications.Progress((cancelRequested?$"Cancelling: {completed-cancelled} of {total} completed. ":$"Running {Math.Min(completed + 1, total)} of {total}: ")
-            +$"{passed} passed, {failed} failed, {blocked} blocked, " + (skipped > 0 ? $"{skipped} skipped, " : "") + $"{cancelled} cancelled. {currentExecution}");
+            +$"{Passed(passed, warned)}, {failed} failed, {blocked} blocked, " + (skipped > 0 ? $"{skipped} skipped, " : "") + $"{cancelled} cancelled. {currentExecution}");
     }
     // Skipped is its own category: never failed, blocked or cancelled.
     internal static (int Passed,int Failed,int Blocked,int Cancelled) Categories(BatchResult batch) =>
@@ -1352,10 +1352,12 @@ internal sealed partial class WorkbenchDialog : TWindow
          batch.Results.Count(r => r.Outcome is not (ScenarioOutcomes.Passed or ScenarioOutcomes.Blocked or ScenarioOutcomes.Aborted or ScenarioOutcomes.Skipped)),
          batch.Results.Count(r => r.Outcome == ScenarioOutcomes.Blocked), batch.Results.Count(r => r.Outcome == ScenarioOutcomes.Aborted));
     internal static int Skipped(BatchResult batch) => batch.Results.Count(r => r.Outcome == ScenarioOutcomes.Skipped);
+    /// <summary>"3 passed", or "3 passed (1 with warnings)": executions with warnings stay part of the passed ones.</summary>
+    internal static string Passed(int passed, int warned) => $"{passed} passed" + (warned > 0 ? $" ({warned} with warnings)" : "");
     internal static string Counts(BatchResult batch)
     {
         var (p,f,b,c)=Categories(batch); int s=Skipped(batch);
-        return $"{p} passed / {f} failed / {b} blocked" + (s > 0 ? $" / {s} skipped" : "") + (c > 0 ? $" / {c} cancelled" : "");
+        return $"{Passed(p, ScenarioStatus.WithWarnings(batch))} / {f} failed / {b} blocked" + (s > 0 ? $" / {s} skipped" : "") + (c > 0 ? $" / {c} cancelled" : "");
     }
 
     private void StartWork(Func<CancellationToken, Task> action)

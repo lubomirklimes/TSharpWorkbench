@@ -21,7 +21,7 @@ Use an interactive terminal for the TUI. The Workbench host display and the targ
 3. Create or attach a scenario in **Tests → Scenario Manager**, then create a test and assign an environment.
 4. Run the test with **F5** and inspect its checkpoints in **Results**.
 
-The [illustrated manual](manual/Manual.md#priklad) walks through a complete first test. Existing `.twproj` JSON configurations remain useful for [command-line runs](usage.md#command-line).
+The [illustrated manual](manual/Manual.md#priklad) walks through a complete first test. `.twproj` JSON configurations are for [command-line runs](usage.md#command-line); the interactive workbench opens `.tsw` projects.
 
 ## Preparing an ordinary target
 

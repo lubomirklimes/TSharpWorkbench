@@ -188,15 +188,17 @@ internal sealed class WorkbenchResultsDialog : RememberedWindow
     // Execution list row: marker, Result, Visual, Grid, Scenario (trailing ellipsis; full ID in the details), Time.
     private string Row(ScenarioResult r, int width)
     {
-        int scenario = Math.Max(22, width - 54);
+        int scenario = Math.Max(22, width - 57);
         var d = view.Duration(r);
-        return $" {ResultText.Marker(r)}  {ResultText.Execution(r),-18}{ResultText.VisualColumn(ResultText.Visual(view.Batch, r)),-14}{r.Size,-9}"
+        return $" {ResultText.Marker(r)}  {ResultText.Execution(r),-21}{ResultText.VisualColumn(ResultText.Visual(view.Batch, r)),-14}{r.Size,-9}"
             + WorkbenchText.Column(r.ScenarioId, scenario) + " " + (d is { } t ? $"{t.TotalSeconds:F1} s" : "-").PadLeft(7);
     }
     // Skipped (platform/driver unsupported) is listed under All, never as a problem.
     internal static bool IsFailure(BatchResult batch, ScenarioResult r) => r.Outcome is not (ScenarioOutcomes.Passed or ScenarioOutcomes.Skipped)
         || (batch.Visual?.Entries.Any(e => e.ScenarioId == r.ScenarioId && e.Grid == r.Size && VisualStatuses.Failing.Contains(e.Status)) ?? false)
         || VisualStatuses.Failing.Contains(ResultText.Visual(batch, r) ?? "");
+    // Problems only lists the failures and the passed executions with failed warnings; those stay passed and are counted apart.
+    internal static bool IsProblem(BatchResult batch, ScenarioResult r) => IsFailure(batch, r) || ScenarioStatus.Of(r) == ScenarioStatus.PassedWithWarnings;
     private static string Key(ScenarioResult r) => r.ScenarioId + "|" + r.Size;
 
     private void Refresh()
@@ -209,10 +211,11 @@ internal sealed class WorkbenchResultsDialog : RememberedWindow
         if (newRun) { shownRoot = view.RunRoot; selectedKey = ""; note = ""; }
         int problems = batch.Results.Count(r => IsFailure(batch, r));
         counts.SetText(view.Live ? "Running: execution rows appear when the run finishes."
-            : $"{batch.Results.Length} execution{(batch.Results.Length == 1 ? "" : "s")}, {problems} with problems");
+            : $"{batch.Results.Length} execution{(batch.Results.Length == 1 ? "" : "s")}, {problems} with problems"
+                + (ScenarioStatus.WithWarnings(batch) is > 0 and int warned ? $", {warned} passed with warnings" : ""));
         int width = Math.Max(20, executions.size.x - 1);
-        columns.SetText(WorkbenchText.Fit("    Result            Visual        Grid     " + WorkbenchText.Column("Scenario", Math.Max(22, width - 54)) + "    Time", columns.size.x));
-        visible = batch.Results.Where(r => filter.value == 0 || IsFailure(batch, r)).ToArray();
+        columns.SetText(WorkbenchText.Fit("    Result               Visual        Grid     " + WorkbenchText.Column("Scenario", Math.Max(22, width - 57)) + "    Time", columns.size.x));
+        visible = batch.Results.Where(r => filter.value == 0 || IsProblem(batch, r)).ToArray();
         executions.Empty = view.Live ? "The run is in progress; < Run shows earlier runs meanwhile."
             : filter.value == 1 ? "No problem executions in this run (Alt+A shows all)." : "No executions.";
         int focus = Array.FindIndex(visible, r => Key(r) == selectedKey);

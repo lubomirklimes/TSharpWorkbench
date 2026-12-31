@@ -113,7 +113,7 @@ internal sealed partial class WorkbenchDialog : IResultsHost
                     $"Run       in progress   started {runStarted.ToLocalTime():dd.MM.yyyy HH:mm:ss}   {(cancelRequested ? "Cancelling" : "Running")} {Math.Min(done + 1, Math.Max(1, total))} of {total}   (this session)",
                     $"Setup     {setup.Label} | {string.Join(", ", p.ScreenSizes)} | {Path.GetFileName(p.Target)}",
                     $"Output    {activeRunDirectory}",
-                    $"Verdict   RUNNING   {done}/{total} completed; {passed} passed / {failed} failed / {blocked} blocked / " + (skipped > 0 ? $"{skipped} skipped / " : "") + $"{cancelled} cancelled    Now {currentExecution}"
+                    $"Verdict   RUNNING   {done}/{total} completed; {Passed(passed, warned)} / {failed} failed / {blocked} blocked / " + (skipped > 0 ? $"{skipped} skipped / " : "") + $"{cancelled} cancelled    Now {currentExecution}"
                 ], true, "", _ => null, setup);
             }
             if (history.Count == 0) return new(new BatchResult("", []), ["Run       none in this session", "", "", ""], false, "", _ => null, null);

@@ -252,8 +252,10 @@ internal sealed partial class WorkbenchDialog
             || !now.Allow.SequenceEqual(saved.Allow)) changes.Add("project properties (name, target, runs folder, baseline store or capabilities)");
         if (!now.ScenarioFiles.SequenceEqual(saved.ScenarioFiles)) changes.Add($"attached scenario files (now {now.ScenarioFiles.Length} attached)");
         if (!now.SelectedIds.SequenceEqual(saved.SelectedIds)) changes.Add($"marked scenarios (now {now.SelectedIds.Length} marked)");
-        var runNow = now with { Name = "", Target = "", OutputRoot = "", BaselineStore = null, Allow = [], SelectedIds = [], ScenarioFiles = [] };
-        var runSaved = saved with { Name = "", Target = "", OutputRoot = "", BaselineStore = null, Allow = [], SelectedIds = [], ScenarioFiles = [] };
+        if (!now.TargetArguments.SequenceEqual(saved.TargetArguments) || !now.TargetEnvironment.OrderBy(p => p.Key, StringComparer.Ordinal).SequenceEqual(saved.TargetEnvironment.OrderBy(p => p.Key, StringComparer.Ordinal))
+            || now.ProxyShutdownKey != saved.ProxyShutdownKey) changes.Add("target launch settings (arguments, environment or shutdown confirmation key)");
+        var runNow = now with { Name = "", Target = "", OutputRoot = "", BaselineStore = null, Allow = [], SelectedIds = [], ScenarioFiles = [], TargetArguments = [], TargetEnvironment = [], ProxyShutdownKey = null };
+        var runSaved = saved with { Name = "", Target = "", OutputRoot = "", BaselineStore = null, Allow = [], SelectedIds = [], ScenarioFiles = [], TargetArguments = [], TargetEnvironment = [], ProxyShutdownKey = null };
         if (runNow.Fingerprint() != runSaved.Fingerprint()) changes.Add("run defaults (from Run Configuration)");
         return changes.ToArray();
     }
@@ -350,8 +352,9 @@ internal sealed partial class WorkbenchDialog
 
     private ScenarioResult? LastExecution(string id) => history.LastOrDefault(b => runInfo.TryGetValue(b.RunRoot, out var info) && info.TargetPath == target.Data
         && b.Results.Any(r => r.ScenarioId == id))?.Results.LastOrDefault(r => r.ScenarioId == id);
-    private string LastResult(ScenarioDescriptor s) => LastExecution(s.Id)?.Outcome switch
-    { null => "-", ScenarioOutcomes.Passed => "Passed", string other => other.ToUpperInvariant() };
+    // A narrow column: "Warnings" is Passed with warnings, as the Details pane spells out.
+    private string LastResult(ScenarioDescriptor s) => (LastExecution(s.Id) is { } last ? ScenarioStatus.Of(last) : null) switch
+    { null => "-", ScenarioOutcomes.Passed => "Passed", ScenarioStatus.PassedWithWarnings => "Warnings", string other => other.ToUpperInvariant() };
     private string Note(ScenarioDescriptor s)
     {
         if (targetDriver != "NullDriver" && !NativeExecution.Supports(s, targetDriver)) return "not runnable with " + targetDriver;
@@ -403,7 +406,7 @@ internal sealed partial class WorkbenchDialog
         else if (history.LastOrDefault(b => runInfo.TryGetValue(b.RunRoot, out var i) && i.TargetPath == target.Data) is { } batch)
         {
             var (p, f, _, c) = Categories(batch);
-            last = $"{runInfo[batch.RunRoot].Began.ToLocalTime():HH:mm}  {p} passed, {f} failed" + (c > 0 ? $", {c} cancelled" : "");
+            last = $"{runInfo[batch.RunRoot].Began.ToLocalTime():HH:mm}  {Passed(p, ScenarioStatus.WithWarnings(batch))}, {f} failed" + (c > 0 ? $", {c} cancelled" : "");
         }
         summary = new(
             "Target    " + (exe.Length == 0 ? "none - set it in Project Properties (F4)"
@@ -502,7 +505,7 @@ internal sealed partial class WorkbenchDialog
             detailTitle.SetText($"{scenario.Name}  ({scenario.Id})");
             var last = LastExecution(id);
             string lastText = last is null ? "not run for this target in this session"
-                : $"{last.Outcome} at {last.Size}" + (last.Outcome == ScenarioOutcomes.Passed ? "" : StartupFailure.Of(last) is { } startup
+                : $"{ScenarioStatus.Of(last)} at {last.Size}" + (last.Outcome == ScenarioOutcomes.Passed ? "" : StartupFailure.Of(last) is { } startup
                     ? $" - {startup.Title}: {startup.Reason} (Results shows the technical details)" : " - " + last.Reason);
             IEnumerable<string> details = [scenario.Description, "ID         " + scenario.Id,
                 $"Group {scenario.Group}  |  kind {scenario.Kind}  |  expected {scenario.ExpectedResult}  |  grids {scenario.Grid.Describe()}, defaults {string.Join(", ", scenario.Grid.Defaults)}",
@@ -581,7 +584,7 @@ internal sealed partial class WorkbenchDialog
         // A prepared copy of the same application (or back to its original) keeps the marks.
         string[]? keep = changed && target.Data.Length > 0 && values.Target.Length > 0 && SameApplication(target.Data, values.Target) ? scenarios.MarkedIds.ToArray() : null;
         int cleared = keep is null ? scenarios.MarkedIds.Count : 0;
-        projectDefaults = projectDefaults with { Name = values.Name, BaselineStore = values.BaselineStore, Allow = values.Allow, TargetArguments = values.Arguments, TargetEnvironment = values.Environment };
+        projectDefaults = projectDefaults with { Name = values.Name, BaselineStore = values.BaselineStore, Allow = values.Allow, TargetArguments = values.Arguments, TargetEnvironment = values.Environment, ProxyShutdownKey = values.ShutdownKey };
         target.SetData(values.Target); output.SetData(values.OutputRoot);
         detailKey = "";
         if (changed) { InvalidateCatalog(); carriedMarks = keep; }

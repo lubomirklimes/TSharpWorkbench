@@ -56,9 +56,10 @@ Remove-Item Env:TSHARPVISION_NO_SDL -ErrorAction SilentlyContinue
 dotnet test tests/TSharpWorkbench.Proxy.Tests/TSharpWorkbench.Proxy.Tests.csproj -c Release --no-build --no-restore --results-directory $run --logger 'trx;LogFileName=proxy.trx'
 ```
 
-Use a fresh run directory for each test invocation. In the TUI, open `counter.twproj`, select the
-positive counter and run. The project reuses one ordinary executable for positive/negative external
+Use a fresh run directory for each test invocation. For the TUI, create a `.tsw`
+project with this executable and attach the scenario documents. The configuration reuses one ordinary executable for positive/negative external
 documents. Set its `proxyBackend` field to SDLDriver or SDLGpuDriver and screenSizes to the requested grids
 for an explicit SDL project. Native capture providers remain unsupported for this mode.
+`--confirm-quit` (in `targetArguments`) makes the application ask before it quits; it then needs `"proxyShutdownKey": "kbEnter"`.
 See [proxy sessions](../../docs/architecture.md#proxy-sessions) and
 [capture capabilities](../../docs/capture.md#proxy-capture-selection) for the current execution and evidence boundaries.

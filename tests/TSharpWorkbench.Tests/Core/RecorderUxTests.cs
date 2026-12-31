@@ -200,6 +200,8 @@ public sealed class RecorderUxTests
                 Assert.Equal(["~B~ack to Review", "~I~nsert accepted only", "Cancel"], options);
                 Assert.Contains("NOT be inserted", text);
                 Assert.Contains("Only the recorded input steps will be inserted.", text);
+                // The steps already in the scenario: the fresh start is pointed out in this dialog, never in a second one.
+                Assert.Contains(WorkbenchRecordingWindow.FreshStart, text);
                 if (await Invoke(bridge, () => window.Review!.UnrepresentableCheckpoints + window.Review.NotInsertableAssertions) > 0) Assert.Contains("Not insertable in any case", text);
                 else Assert.DoesNotContain("Not insertable", text);
                 Assert.Equal(2, opened);
@@ -211,6 +213,7 @@ public sealed class RecorderUxTests
                 await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.InsertCommand));
                 Assert.Equal(snapshot, await Invoke(bridge, () => Steps(editor)));
                 Assert.Contains("Nothing was inserted", app.Notifications.History[^1].Message);
+                Assert.DoesNotContain(WorkbenchRecordingWindow.FreshStart, text); // Insert, not Append
 
                 // Replace with pending proposals: the same dialog is the Replace confirmation; Cancel removes nothing and
                 // the separate Replace confirmation is never shown.
@@ -228,23 +231,50 @@ public sealed class RecorderUxTests
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
                 Assert.Equal(legacy, await Invoke(bridge, () => Steps(editor).Skip(snapshot.Length).ToArray()));
 
-                // Everything accepted (nothing pending): no dialog at all.
+                // Everything accepted (nothing pending): only the fresh start of the recording is pointed out. Cancel changes nothing.
                 window = await OpenStopped(bridge, editor);
-                title = null;
+                snapshot = await Invoke(bridge, () => Steps(editor));
+                answer = -1;
                 await bridge.Invoke(() =>
                 {
                     window.Review!.AcceptAll();
                     foreach (var a in window.Review.Checkpoints.SelectMany(c => c.Assertions).Where(a => a.Selectable)) RecordingReviewModel.SetSelected(a, true);
                     window.Execute(WorkbenchRecordingWindow.AppendCommand);
                 });
+                Assert.Equal(WorkbenchRecordingWindow.AppendTitle, title);
+                Assert.Equal(WorkbenchRecordingWindow.FreshStart + " Continue appending?", text);
+                Assert.Equal(["~A~ppend", "Cancel"], options);
+                Assert.Equal(snapshot, await Invoke(bridge, () => Steps(editor)));
+                Assert.Same(window, await Invoke(bridge, () => WorkbenchRecordingWindow.Active));
+                answer = 0;
+                int accepted = await Invoke(bridge, () => RecordingReviewMaterializer.Materialize(window.Review!, []).Steps.Count);
+                await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.AppendCommand));
+                await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
+                Assert.Equal(snapshot.Length + accepted, (await Invoke(bridge, () => Steps(editor))).Length); // appended once
+
+                // An empty scenario has no earlier step: no dialog.
+                window = await OpenStopped(bridge, editor);
+                title = null;
+                await bridge.Invoke(() =>
+                {
+                    editor.Document.Remove(0, editor.Document.Steps.Count); editor.Refresh();
+                    window.Review!.AcceptAll();
+                    foreach (var a in window.Review.Checkpoints.SelectMany(c => c.Assertions).Where(a => a.Selectable)) RecordingReviewModel.SetSelected(a, true);
+                    window.Execute(WorkbenchRecordingWindow.AppendCommand);
+                });
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
                 Assert.Null(title);
+                Assert.Equal(accepted, (await Invoke(bridge, () => Steps(editor))).Length);
 
-                // Smart capture OFF: no proposals, no dialog, no automatic review.
+                // Smart capture OFF: no proposals, no automatic review; an append to earlier steps is still pointed out, an insert is not.
                 WorkbenchRecorder.SmartCaptureOverride = false;
                 window = await OpenStopped(bridge, editor, review: false);
                 await bridge.Invoke(() => window.StoppedByUserForTesting()); await Settle(bridge);
+                answer = -1;
                 await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.AppendCommand));
+                Assert.Equal(WorkbenchRecordingWindow.AppendTitle, title);
+                title = null;
+                await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.InsertCommand));
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
                 Assert.Null(title);
                 Assert.Equal(2, opened);

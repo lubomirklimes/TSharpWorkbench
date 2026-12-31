@@ -6,9 +6,9 @@ internal static class WorkbenchMatrix
 {
     internal sealed record Entry(string TestId, string Title, string ScenarioId, EnvironmentDefinition Environment, string Description = "", string Preconditions = "", ScenarioDescriptor? ScenarioSnapshot = null);
     internal sealed record Result(Entry Entry, string Outcome, string Reason, string? Report = null,
-        string? ActualOs = null, string? ActualDriver = null, string? ActualCapture = null, string? ActualGrid = null, string? InitialGrid = null, string? Functional = null, string? Visual = null)
+        string? ActualOs = null, string? ActualDriver = null, string? ActualCapture = null, string? ActualGrid = null, string? InitialGrid = null, string? Functional = null, string? Visual = null, int? FailedWarnings = null)
     {
-        internal string Overall => Outcome == "Error" ? "Error" : Functional is null ? (Outcome == "Passed" && Reason.Contains("Visual:") ? "Visual failed" : Outcome) : Aggregate(Functional, Visual);
+        internal string Overall => Outcome == "Error" ? "Error" : Functional is null ? (Outcome == "Passed" && Reason.Contains("Visual:") ? "Visual failed" : Aggregate(Outcome, null, FailedWarnings ?? 0)) : Aggregate(Functional, Visual, FailedWarnings ?? 0);
     }
     // Shown instead of "Not requested" when nothing could be compared because no baseline is approved yet.
     internal static string? VisualText(Result result) =>
@@ -16,8 +16,9 @@ internal static class WorkbenchMatrix
     private const string NoBaseline = "No approved baseline for ";
     internal sealed record Run(string Id, DateTimeOffset Began, DateTimeOffset Ended, Result[] Results);
 
-    internal static string Aggregate(string functional, string? visual) =>
-        functional != "Passed" ? functional : visual is null or "Not requested" or "Match" ? "Passed" : "Visual failed";
+    internal static string Aggregate(string functional, string? visual, int failedWarnings = 0) =>
+        functional != "Passed" ? functional : visual is not (null or "Not requested" or "Match") ? "Visual failed"
+            : failedWarnings > 0 ? ScenarioStatus.PassedWithWarnings : "Passed";
     internal static string Summary(IEnumerable<Result> results) => string.Join(", ", results
         .Where(r => r.Outcome != "Not selected").GroupBy(r => r.Overall).Select(g => $"{g.Count()} {g.Key}"));
 
@@ -91,12 +92,12 @@ internal static class WorkbenchMatrix
                 reason += $" {NoBaseline}{uncovered} checkpoint{(uncovered == 1 ? "" : "s")}: review the captured candidate in Results or Baseline Explorer.";
             try
             {
-                return new(entry, overall, reason, archive(batch), actualGrid is null ? null : LocalOs, actualDriver, actualCapture, actualGrid, initialGrid, result.Outcome, visualStatus);
+                return new(entry, overall, reason, archive(batch), actualGrid is null ? null : LocalOs, actualDriver, actualCapture, actualGrid, initialGrid, result.Outcome, visualStatus, ScenarioStatus.FailedWarnings(result));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
             {
                 return new(entry, "Error", reason + " Evidence archive failed: " + ex.Message + " External evidence remains at " + batch.RunRoot,
-                    null, actualGrid is null ? null : LocalOs, actualDriver, actualCapture, actualGrid, initialGrid, result.Outcome, visualStatus);
+                    null, actualGrid is null ? null : LocalOs, actualDriver, actualCapture, actualGrid, initialGrid, result.Outcome, visualStatus, ScenarioStatus.FailedWarnings(result));
             }
         }
         catch (OperationCanceledException) { return new(entry, "Aborted", "Cancelled. Target cleanup finished."); }

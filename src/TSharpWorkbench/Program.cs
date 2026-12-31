@@ -106,13 +106,22 @@ internal static class Cli
                     error.WriteLine($"{r.Outcome}: {r.ScenarioId} @ {r.Size}: {r.Reason}");
                     if (verbose)
                         foreach (var a in r.Checkpoints.SelectMany(c => c.Assertions).Where(a => a.Outcome != AssertionOutcomes.Pass))
-                            error.WriteLine($"  [{a.Outcome}/{a.Severity}] {a.Checkpoint} ({a.Grid}) {a.Id} {a.Kind}: expected {a.Expected}; actual {a.Actual ?? "n/a"}; {a.Explanation}"
-                                + (a.Location is null ? "" : " @ " + a.Location));
+                            error.WriteLine(Failure(a));
                 }
+                static string Failure(AssertionResult a) =>
+                    $"  [{a.Outcome}/{a.Severity}] {a.Checkpoint} ({a.Grid}) {a.Id} {a.Kind}: expected {a.Expected}; actual {a.Actual ?? "n/a"}; {a.Explanation}"
+                        + (a.Location is null ? "" : " @ " + a.Location);
                 int assertions = batch.Results.Sum(r => r.Checkpoints.Sum(c => c.Assertions.Length));
                 output.WriteLine($"Artifacts: {batch.RunRoot}\nReport: {batch.Report}\nPassed: {batch.Results.Count(r => r.Outcome == ScenarioOutcomes.Passed)}; "
                     + $"Skipped: {batch.Results.Count(r => r.Outcome == ScenarioOutcomes.Skipped)}; Other: {batch.Results.Count(r => r.Outcome is not (ScenarioOutcomes.Passed or ScenarioOutcomes.Skipped))}; Checkpoints: {batch.Results.Sum(r => r.Checkpoints.Length)}; "
                     + $"Assertions: {assertions}; Review: Unreviewed");
+                if (ScenarioStatus.WithWarnings(batch) is > 0 and int warned)
+                {
+                    output.WriteLine($"{ScenarioStatus.PassedWithWarnings}: {warned} of the passed; failed warning assertions: {batch.Results.Sum(ScenarioStatus.FailedWarnings)} (they do not change the exit code).");
+                    if (verbose)
+                        foreach (var a in batch.Results.Where(r => r.Outcome == ScenarioOutcomes.Passed).SelectMany(r => r.Checkpoints).SelectMany(c => c.Assertions)
+                            .Where(a => a.Outcome != AssertionOutcomes.Pass)) error.WriteLine(Failure(a));
+                }
                 if (batch.Visual is { } visual)
                 {
                     output.WriteLine($"Visual gate: {(visual.Passed ? "PASSED" : "NOT PASSED")} — " + string.Join(", ",

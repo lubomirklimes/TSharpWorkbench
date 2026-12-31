@@ -198,6 +198,85 @@ public sealed class ScenarioEditorUxTests
         finally { Delete(root); }
     }
 
+    // A scenario managed in a .tsw project has no Save As: the button is disabled, and a command that arrives anyway says why.
+    [Fact]
+    public async Task ManagedScenarioHasNoSaveAsAndSaysWhy()
+    {
+        string root = Temp(), archive = Path.Combine(root, "Managed.tsw");
+        string? previous = NativeProject.WorkspaceRoot;
+        NativeProject.WorkspaceRoot = Path.Combine(root, "work");
+        Directory.CreateDirectory(root);
+        try
+        {
+            string source = Path.Combine(root, "managed.scenario.json");
+            Assert.True(ScenarioDocument.New("managed/demo", "Managed demo", "Kept in the project.", checkpoint: "start").Save(source).Saved);
+            using (var native = NativeProject.Create(archive, "Managed"))
+            {
+                native.Attach(source);
+                native.Session.Close(TSharpWorkbench.Storage.CloseChoice.Save);
+            }
+            await Drive(120, 36, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                await Wait(bridge, () => app.Start);
+                await bridge.Invoke(() => Assert.True(app.OpenNativeProject(archive)));
+                await Wait(bridge, () => app.Overview);
+                Press(Keys.kbEsc); await Until(bridge, () => app.Overview is null);
+                await Until(bridge, () => app.Project is { Busy: false });
+                string path = "";
+                var editor = await Wait(bridge, () => app.Project!.OpenScenarioEditor(path = Assert.Single(app.Project.CaptureProject().ScenarioFiles)));
+                string[] files = Directory.GetFiles(root, "*", SearchOption.AllDirectories); byte[] content = File.ReadAllBytes(path);
+                await bridge.Invoke(() =>
+                {
+                    Assert.True(Descendants(editor).OfType<TButton>().Single(b => b.Command == WorkbenchScenarioEditorWindow.SaveDocumentAs).GetState(Views.sfDisabled));
+                    Assert.False(Descendants(editor).OfType<TButton>().Single(b => b.Command == WorkbenchScenarioEditorWindow.SaveDocument).GetState(Views.sfDisabled));
+                    editor.Document.Append([ScenarioDocumentStep.Key("kbF10")]); editor.Refresh();
+                    var stale = new TEvent { What = Events.evCommand }; stale.message.command = WorkbenchScenarioEditorWindow.SaveDocumentAs;
+                    editor.HandleEvent(ref stale);
+                    Assert.Contains("not available for a scenario managed in this project", app.Notifications.History[^1].Message);
+                    Assert.DoesNotContain(app.Notifications.History, n => n.Message.Contains("cancelled", StringComparison.OrdinalIgnoreCase));
+                    Assert.True(editor.Document.Dirty);
+                });
+                await Capture(bridge, "managed-scenario-editor-save-as");
+                Assert.Equal(files.Order(), Directory.GetFiles(root, "*", SearchOption.AllDirectories).Order());
+                Assert.Equal(content, File.ReadAllBytes(path));
+                Press(Keys.kbCtrlS); await Until(bridge, () => !editor.Document.Dirty);
+                await bridge.Invoke(() => editor.CloseApproved());
+            }, showStart: true);
+        }
+        finally { NativeProject.WorkspaceRoot = previous; Delete(root); }
+    }
+
+    [Fact]
+    public async Task ScenarioFileSaveAsWritesTheChosenFileOrNothingWhenCancelled()
+    {
+        string root = Temp();
+        try
+        {
+            await Drive(120, 36, root, Path.Combine(root, "home"), async (app, bridge) =>
+            {
+                await Loaded(app, bridge, 1);
+                string path = Path.Combine(root, "original.scenario.json"), copy = Path.Combine(root, "copy.scenario.json");
+                Assert.True(ScenarioDocument.New("file/demo", "File demo", "A file of its own.", checkpoint: "start").Save(path).Saved);
+                byte[] original = File.ReadAllBytes(path);
+                var editor = await Wait(bridge, () => app.Project!.OpenScenarioEditor(path));
+                await bridge.Invoke(() => Assert.False(Descendants(editor).OfType<TButton>()
+                    .Single(b => b.Command == WorkbenchScenarioEditorWindow.SaveDocumentAs).GetState(Views.sfDisabled)));
+                Send(WorkbenchScenarioEditorWindow.SaveDocumentAs);
+                await Wait(bridge, () => Modal(app, "Save scenario as"));
+                Press(Keys.kbEsc); await Until(bridge, () => Modal(app, "Save scenario as") is null);
+                await Until(bridge, () => app.Notifications.History[^1].Message == "Save as cancelled; nothing was written.");
+                Assert.False(File.Exists(copy)); Assert.Equal(original, File.ReadAllBytes(path));
+                Send(WorkbenchScenarioEditorWindow.SaveDocumentAs);
+                var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Save scenario as"));
+                await bridge.Invoke(() => { picker.fileName!.SetData(copy); picker.fileName.Select(); });
+                Press(Keys.kbEnter); await Until(bridge, () => File.Exists(copy) && WorkbenchPreferences.SamePath(editor.Document.Path, copy));
+                Assert.Equal(original, File.ReadAllBytes(path));
+                await bridge.Invoke(() => editor.CloseApproved());
+            });
+        }
+        finally { Delete(root); }
+    }
+
     private static int RecordCount() => WorkbenchScenarioEditorWindow.RecordRequested is null ? 13 : 14;
     private static void Click(TView view, int x, int row, bool twice = false)
     {

@@ -4,6 +4,13 @@ using TSharpWorkbench.Testing;
 internal static class WorkbenchRunHistory
 {
     internal sealed record Loaded(BatchResult Batch,string Target,DateTimeOffset Began,TimeSpan Duration);
+    /// <summary>The failed warning assertions of an archived run.json, without opening its evidence.</summary>
+    internal static int FailedWarnings(string path)
+    {
+        if(new FileInfo(path).Length>32*1024*1024)throw new InvalidDataException("Run metadata exceeds 32 MiB.");
+        using var doc=JsonDocument.Parse(File.ReadAllBytes(path));
+        return doc.RootElement.GetProperty("results").Deserialize<ScenarioResult[]>(ScenarioRunner.Json)!.Sum(ScenarioStatus.FailedWarnings);
+    }
     internal static Loaded Load(string path)
     {
         path=Path.GetFullPath(path);

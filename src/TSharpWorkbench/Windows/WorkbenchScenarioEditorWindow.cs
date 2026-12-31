@@ -17,6 +17,8 @@ internal interface IScenarioEditorHost
     void EditorOpenExternal(string path);
     /// <summary>File choice for Save As; null = cancelled.</summary>
     string? EditorChoosePath(string suggested);
+    /// <summary>Why this host never saves a document under another path (Save As is disabled then), or null.</summary>
+    string? EditorSaveAsProblem => null;
     void EditorStatus(string message, bool warning = false);
     string? EditorSaveProblem(ScenarioDocument document) => null;
     /// <summary>Called right before a changed document is written to its own file.</summary>
@@ -302,7 +304,7 @@ internal sealed class WorkbenchScenarioEditorWindow : RememberedWindow
         foreach (ushort c in EditCommands) { if (editable) EnableCommand(c); else DisableCommand(c); }
         if (editable && document.Steps.Count == 0) { DisableCommand(EditStep); DisableCommand(DuplicateStep); DisableCommand(DeleteStep); DisableCommand(MoveUp); DisableCommand(MoveDown); }
         EnableCommand(ValidateDocument); EnableCommand(SaveDocumentAs); EnableCommand(CloseEditor); EnableCommand(DocumentInformation);
-        if (document.ReadOnly) DisableCommand(SaveDocumentAs);
+        if (document.ReadOnly || host?.EditorSaveAsProblem is not null) DisableCommand(SaveDocumentAs);
     }
     public override void SetState(ushort aState, bool enable)
     {
@@ -614,6 +616,7 @@ internal sealed class WorkbenchScenarioEditorWindow : RememberedWindow
         string? path = null;
         if (saveAs || document.Path is null)
         {
+            if (host?.EditorSaveAsProblem is { } unavailable) { Status(unavailable, true); return; }
             string suggested = document.Path ?? System.IO.Path.Combine(Environment.CurrentDirectory, ProjectLocation.SafeName(document.Id.Split('/').Last() is { Length: > 0 } n ? n : "scenario") + ".scenario.json");
             path = host?.EditorChoosePath(suggested);
             if (path is null) { Status("Save as cancelled; nothing was written."); return; }
@@ -630,7 +633,7 @@ internal sealed class WorkbenchScenarioEditorWindow : RememberedWindow
         }
         if (result.ExternalChange)
         {
-            ushort choice = ExternalChangeChoice(desktop, result.Message);
+            ushort choice = ExternalChangeChoice(desktop, result.Message, host?.EditorSaveAsProblem is null);
             if (choice == Views.cmYes) { Reload(); return; }
             if (choice == Views.cmNo) { Save(true); return; }
             Status("Nothing was written; the file on disk was changed by someone else.", true);
@@ -644,15 +647,15 @@ internal sealed class WorkbenchScenarioEditorWindow : RememberedWindow
         if (host is null) Status(result.Message);
     }
 
-    // "Changed on disk": Reload (discard edits), Save as..., Cancel (default).
-    private static ushort ExternalChangeChoice(TDeskTop desktop, string message)
+    // "Changed on disk": Reload (discard edits), Save as... (where the host has it), Cancel (default).
+    private static ushort ExternalChangeChoice(TDeskTop desktop, string message, bool saveAs)
     {
         var lines = WorkbenchText.Wrap(message, Math.Min(72, desktop.size.x - 10)).ToArray();
         int w = Math.Min(80, desktop.size.x - 2), h = Math.Min(lines.Length + 7, desktop.size.y);
         using var dialog = new TDialog(new(0, 0, w, h), "File Changed on Disk"); dialog.options |= Views.ofCentered; dialog.helpCtx = WorkbenchApp.DialogContext;
         dialog.Insert(new TStaticText(new(3, 2, w - 3, h - 4), string.Join('\n', lines)));
         dialog.Insert(new TButton(new(3, h - 3, 17, h - 1), "~R~eload", Views.cmYes, ButtonConstants.bfNormal));
-        dialog.Insert(new TButton(new(18, h - 3, 34, h - 1), "~S~ave as...", Views.cmNo, ButtonConstants.bfNormal));
+        if (saveAs) dialog.Insert(new TButton(new(18, h - 3, 34, h - 1), "~S~ave as...", Views.cmNo, ButtonConstants.bfNormal));
         var cancel = new TButton(new(w - 15, h - 3, w - 3, h - 1), "~C~ancel", Views.cmCancel, ButtonConstants.bfDefault); dialog.Insert(cancel); cancel.Select();
         return desktop.ExecView(dialog);
     }

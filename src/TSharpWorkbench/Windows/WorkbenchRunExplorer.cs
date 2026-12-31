@@ -33,7 +33,7 @@ internal sealed class WorkbenchRunExplorer : TWindow
         const byte bottom = Views.gfGrowLoY | Views.gfGrowHiY;
         const byte right = Views.gfGrowLoX | Views.gfGrowHiX;
         caption = new(new(3, 2, w - 3, 3)) { growMode = Views.gfGrowHiX }; Insert(caption);
-        Insert(new TStaticText(new(3, 4, w - 3, 5), "Started     Run      Overall       Functional Visual        Test / Environment")
+        Insert(new TStaticText(new(3, 4, w - 3, 5), "Started     Run      Overall              Functional Visual        Test / Environment")
             { growMode = Views.gfGrowHiX });
         var scroll = new TScrollBar(new(w - 4, 5, w - 3, h - 6)) { growMode = right | Views.gfGrowHiY }; Insert(scroll);
         list = new TListBox(new(3, 5, w - 4, h - 6), 1, scroll) { growMode = Views.gfGrowHiX | Views.gfGrowHiY }; Insert(list);
@@ -72,7 +72,7 @@ internal sealed class WorkbenchRunExplorer : TWindow
         entries = runs.SelectMany(run => run.Results.Select(result => (run, result))).ToArray();
         var rows = new TStringCollection();
         foreach (var (run, result) in entries)
-            rows.Insert($"{run.Began.ToLocalTime():MM-dd HH:mm} {run.Id[..Math.Min(8, run.Id.Length)],-8} {result.Overall,-13} {WorkbenchText.Column(result.Functional ?? result.Outcome, 10)} {WorkbenchText.Column(WorkbenchMatrix.VisualText(result) ?? "Not recorded", 13)} {result.Entry.Title} / {result.Entry.Environment.Name}");
+            rows.Insert($"{run.Began.ToLocalTime():MM-dd HH:mm} {run.Id[..Math.Min(8, run.Id.Length)],-8} {result.Overall,-20} {WorkbenchText.Column(result.Functional ?? result.Outcome, 10)} {WorkbenchText.Column(WorkbenchMatrix.VisualText(result) ?? "Not recorded", 13)} {result.Entry.Title} / {result.Entry.Environment.Name}");
         list.NewList(rows);
         int index = Array.IndexOf(entries, selected);
         if (index >= 0) list.FocusItemNum(index);
@@ -230,7 +230,7 @@ internal sealed partial class WorkbenchDialog
         activeRequest = request;
         runState = RunState.Starting;
         cancelRequested = false;
-        completed = cancelled = passed = failed = blocked = skipped = 0;
+        completed = cancelled = passed = warned = failed = blocked = skipped = 0;
         runStarted = began; currentExecution = ""; activeRunDirectory = ""; resultIndex = -1;
         activeMatrix = new(id, began, began, []);
         total = chosen.Count;
@@ -256,7 +256,7 @@ internal sealed partial class WorkbenchDialog
                 var snapshot = results.ToArray();
                 Deliver(() => {
                     completed++;
-                    switch (result.Overall) { case "Passed": passed++; break; case "Skipped": skipped++; break; case "Aborted": cancelled++; break; case "Blocked": blocked++; break; default: failed++; break; }
+                    switch (result.Overall) { case "Passed": passed++; break; case ScenarioStatus.PassedWithWarnings: passed++; warned++; break; case "Skipped": skipped++; break; case "Aborted": cancelled++; break; case "Blocked": blocked++; break; default: failed++; break; }
                     activeMatrix = new(id, began, DateTimeOffset.UtcNow, snapshot);
                     ReloadRunExplorer(); resultsWindow?.Reload();
                 });
@@ -300,6 +300,20 @@ internal sealed partial class WorkbenchDialog
         return prefix + "/run.json";
     }
 
+    // Run indexes written before the count existed: it is read once from the archived execution, never written back.
+    private readonly Dictionary<string, int?> archivedWarnings = new(StringComparer.Ordinal);
+    private WorkbenchMatrix.Result WithWarnings(ProjectSession session, WorkbenchMatrix.Result result)
+    {
+        if (result.FailedWarnings is not null || result.Report is not { } report || (result.Functional ?? result.Outcome) != ScenarioOutcomes.Passed) return result;
+        if (!archivedWarnings.TryGetValue(report, out int? count))
+        {
+            try { count = WorkbenchRunHistory.FailedWarnings(session.ResolveArtifact(report)); }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException or KeyNotFoundException or InvalidOperationException) { }
+            archivedWarnings[report] = count;
+        }
+        return result with { FailedWarnings = count };
+    }
+
     private IEnumerable<WorkbenchMatrix.Run> ReadMatrixHistory()
     {
         if (Native is not { } native) return [];
@@ -318,7 +332,7 @@ internal sealed partial class WorkbenchDialog
                         r.Report is { } report && (!report.StartsWith($"runs/{run.Id}/execution-", StringComparison.Ordinal) ||
                             !report.EndsWith("/run.json", StringComparison.Ordinal))))
                     throw new InvalidDataException("Invalid run index.");
-                runs.Add(run);
+                runs.Add(run with { Results = run.Results.Select(r => WithWarnings(native.Session, r)).ToArray() });
             }
             catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
             { notifications.Warning("Cannot read archived run index: " + ex.Message); }
@@ -333,7 +347,7 @@ internal sealed partial class WorkbenchDialog
         using var dialog = new TDialog(new(0, 0, w, h), "Execution Details");
         dialog.options |= Views.ofCentered;
         dialog.helpCtx = WorkbenchRunExplorer.Context;
-        string text = $"{result.Entry.Title}  |  Overall: {result.Overall}\nTest: {result.Entry.TestId} | Functional: {result.Functional ?? result.Outcome} | Visual: {WorkbenchMatrix.VisualText(result) ?? "Not recorded"}\nScenario: {result.Entry.ScenarioId}\nRequested: {e.Name} | {e.OperatingSystem}, {e.Driver}, {e.Capture}, {e.Width}x{e.Height}\nRecorded: {result.ActualOs ?? "unknown"}, {result.ActualDriver ?? "unknown"}, {result.ActualCapture ?? "unknown"}, {result.ActualGrid ?? "unknown"}\nInitial grid: {result.InitialGrid ?? "unknown"}\n\n{result.Reason}";
+        string text = $"{result.Entry.Title}  |  Overall: {result.Overall}{(result.FailedWarnings is > 0 and int n ? $" ({n} failed warning assertion{(n == 1 ? "" : "s")})" : "")}\nTest: {result.Entry.TestId} | Functional: {result.Functional ?? result.Outcome} | Visual: {WorkbenchMatrix.VisualText(result) ?? "Not recorded"}\nScenario: {result.Entry.ScenarioId}\nRequested: {e.Name} | {e.OperatingSystem}, {e.Driver}, {e.Capture}, {e.Width}x{e.Height}\nRecorded: {result.ActualOs ?? "unknown"}, {result.ActualDriver ?? "unknown"}, {result.ActualCapture ?? "unknown"}, {result.ActualGrid ?? "unknown"}\nInitial grid: {result.InitialGrid ?? "unknown"}\n\n{result.Reason}";
         var scroll = new TScrollBar(new(w - 4, 2, w - 3, h - 4)); dialog.Insert(scroll);
         var list = new TListBox(new(3, 2, w - 4, h - 4), 1, scroll); dialog.Insert(list);
         var rows = new TStringCollection();

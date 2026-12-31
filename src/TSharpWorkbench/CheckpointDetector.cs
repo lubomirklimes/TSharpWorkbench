@@ -14,6 +14,8 @@ using TSharpWorkbench.Testing;
 //     application-caused (async / periodic), unrecorded input, retained transient screen, command-like input, or weak
 //     input (text/navigation: Typing). Snapshot/inspection evidence vetoes noise (status row, highlight/focus only) and can
 //     promote the end of a text run; without evidence the signature + input-kind rules apply and the Reason says so.
+//     Inside an open menu the state a run of arrow keys stopped at is retained when its selected entry differs; a later
+//     render pass of the same input replaces the pass before it, and a menu state is proposed once while the menu is open.
 //  5. Stability from causal successors only: the next recorded input (input-ended, or settled for an application-caused
 //     state), the next state's recording-clock Milliseconds (settled after SettleMilliseconds), the end (final only when
 //     Final), or transient. Live open states are pending (Unsettled).
@@ -145,6 +147,7 @@ internal static partial class CheckpointDetector
             State? beforeMenu = null, beforeModal = null, runReference = null;
             (ulong, string?, int, int, int)? lastCandidateKey = null;
             string? carryKind = null;
+            var openMenuCandidates = new HashSet<(ulong, string?, int, int, int)>();
 
             for (int i = 0; i < n; i++)
             {
@@ -175,6 +178,8 @@ internal static partial class CheckpointDetector
                         d = Transition(p, s, beforeMenu, beforeModal, inputs);
                     else if (lastCandidateKey == s.Key)
                         d = new(Bucket.Unchanged, "same screen and signature as the previous candidate");
+                    else if (carried is not null && !application && inputs.Count == 0)
+                        d = new(Bucket.Candidate, $"{Describe(carried)}: the last draw of the same input", carried);
                     else if (application)
                     {
                         if (periodic[i]) d = new(Bucket.Periodic, "periodic application redraw (never quiescent)");
@@ -218,11 +223,15 @@ internal static partial class CheckpointDetector
                         else d = d with { Reason = d.Reason + " (no comparable snapshot/inspection evidence: inferred from signature and input kind)" };
                     }
 
+                    if (d.Bucket == Bucket.Candidate && s.Menu && openMenuCandidates.Contains(s.Key))
+                        d = new(Bucket.Unchanged, "same menu state as a candidate already found while this menu was open");
                     if (d.Bucket == Bucket.Candidate) d = Stabilize(i, d, application, leaderNeverQuiescent[i], ref carryKind);
                 }
 
                 if (!weak) runReference = null;
                 if (d.Bucket == Bucket.Candidate) lastCandidateKey = s.Key;
+                if (!s.Menu) openMenuCandidates.Clear();
+                else if (d.Bucket == Bucket.Candidate) openMenuCandidates.Add(s.Key);
                 if (!s.Menu) beforeMenu = s;
                 if (!s.Transient) beforeModal = s;
                 result[i] = d;
@@ -297,11 +306,13 @@ internal static partial class CheckpointDetector
             if (s.Transient && !next.SameSignature(s))
                 return d with { Stability = Stabilities.Transient,
                     Reason = d.Reason + $"; closed/changed by the application after {Duration(s, next)} ms (transient)" };
+            // One input can draw in several passes (a drop-down first, then its settled screen): the last pass is the state.
+            bool byApplication = string.Equals(next.First.Cause, Protocol.BoundaryCauses.Application, StringComparison.Ordinal);
             if (d.Kind is CandidateKinds.MenuOpen or CandidateKinds.MenuChange or CandidateKinds.ModalOpen or CandidateKinds.ModalChange
                     or CandidateKinds.ModalClose or CandidateKinds.MenuClose or CandidateKinds.Resize
-                && next.SameSignature(s) && string.Equals(next.First.Cause, Protocol.BoundaryCauses.Application, StringComparison.Ordinal))
+                && next.SameSignature(s) && (byApplication || next.First.AfterSequence == s.Last.AfterSequence))
                 carryKind = d.Kind;
-            return new(Bucket.Unsettled, $"superseded by the application after {Duration(s, next)} ms "
+            return new(Bucket.Unsettled, $"superseded by {(byApplication ? "the application" : "a later draw of the same input")} after {Duration(s, next)} ms "
                 + $"(< {options.SettleMilliseconds} ms settle): " + d.Reason);
         }
 

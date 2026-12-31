@@ -15,6 +15,7 @@ internal static class RunReport
         md.AppendLine("# TestWorkbench run report").AppendLine();
         int skipped = results.Count(r => r.Outcome == ScenarioOutcomes.Skipped);
         md.AppendLine($"Result: **{(batch.ExitCode == 0 ? "PASS" : "FAIL")}** — {passed}/{results.Length} execution(s) passed, "
+            + (ScenarioStatus.WithWarnings(batch) is > 0 and int warned ? $"{warned} of them with warnings ({results.Sum(ScenarioStatus.FailedWarnings)} failed assertion(s) of severity warning), " : "")
             + (skipped > 0 ? $"{skipped} skipped (platform/driver unsupported), " : "")
             + $"{results.Sum(r => r.Checkpoints.Length)} checkpoint(s), review status **Unreviewed** (automated success is not visual approval).").AppendLine();
         md.AppendLine("| Item | Value |").AppendLine("|---|---|");
@@ -44,7 +45,7 @@ internal static class RunReport
         {
             var all = r.Checkpoints.SelectMany(c => c.Assertions).ToArray();
             string expected = r.ExpectedResult == ScenarioOutcomes.Passed ? "" : $" (expected {r.ExpectedResult})";
-            md.AppendLine($"| `{r.ScenarioId}` | {r.Size} | {r.Outcome}{expected} | {r.Checkpoints.Length} | "
+            md.AppendLine($"| `{r.ScenarioId}` | {r.Size} | {ScenarioStatus.Of(r)}{expected} | {r.Checkpoints.Length} | "
                 + $"{all.Count(a => a.Outcome == AssertionOutcomes.Pass)}/{all.Count(a => a.Outcome == AssertionOutcomes.Fail)}/{all.Count(a => a.Outcome == AssertionOutcomes.Unsupported)} | {Cell(r.Reason)} |");
         }
 

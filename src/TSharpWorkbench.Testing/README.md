@@ -169,7 +169,7 @@ visible/absent/enabled/disabled, status context, status hint, text at cells, scr
 
 Results: stable id, `PASS`/`FAIL`/`UNSUPPORTED`/`SKIPPED`, severity (`error`, `warning`), expected, actual, explanation,
 scenario, checkpoint, grid, location. Missing or failed evidence is `UNSUPPORTED`; an error-severity non-PASS fails the
-scenario (`Failed`). Design rules (spacing, alignment) are application policy; the library only checks supplied
+scenario (`Failed`). A `FAIL` of severity `warning` leaves the outcome `Passed`; `ScenarioStatus.Of` presents it as `Passed with warnings`. Design rules (spacing, alignment) are application policy; the library only checks supplied
 constraints. `Geometry` exposes the rectangle primitives.
 
 ## Protocol v1
@@ -209,6 +209,10 @@ Each run writes one flat directory `run-<UTC time>-<id>/` (never reads earlier r
 run.json                                options, environment, identity, layers, results, orphan sweep
 report.md                               human-readable summary
 ```
+
+`run.json` counts warnings in two additional fields: `passedWithWarnings` (passed executions with at least one failed assertion of severity
+warning; they are included in `passed`) and `assertions.failedWarnings` (the failed assertions of severity warning in those executions). The
+`outcome` values are unchanged. A run without the fields is valid: the counts follow from its stored assertions.
 
 `WxH` is the checkpoint's grid; after an in-scenario resize it is `WxH-from-IxJ` (initial grid), so executions started
 at different grids never collide. Files are created with `CreateNew`. Provenance: application assembly/version/MVID,
@@ -327,4 +331,4 @@ shows actual driver/backend/adapter/path/boundary alongside artifact and cleanup
 
 ## External JSON scenarios
 
-Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` and the existing TUI use the same loader and runner. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.
+Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` uses the same loader and runner as the TUI. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.

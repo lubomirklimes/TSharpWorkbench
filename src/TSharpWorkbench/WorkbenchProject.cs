@@ -48,7 +48,7 @@ internal sealed record WorkbenchProject
             || SelectedIds is null || CollapsedGroups is null || ScreenSizes is null || Allow is null
             || SelectedIds.Any(string.IsNullOrWhiteSpace) || CollapsedGroups.Any(string.IsNullOrWhiteSpace))
             throw new ArgumentException("Project name, paths, filters and selection arrays must have valid values.");
-        if (ProxyShutdownKey is not null && ProxyShutdownKey != "kbEnter") throw new ArgumentException("Supported proxy shutdown confirmation is kbEnter.");
+        TargetLaunch.ValidateShutdownKey(ProxyShutdownKey);
         TargetLaunch.Validate(TargetArguments, TargetEnvironment);
         if (ScenarioFiles is null || ScenarioFiles.Any(string.IsNullOrWhiteSpace) || ScenarioFiles.Distinct(StringComparer.OrdinalIgnoreCase).Count() != ScenarioFiles.Length)
             throw new ArgumentException("Scenario files must be explicit, nonempty, unique paths.");

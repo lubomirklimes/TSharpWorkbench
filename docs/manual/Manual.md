@@ -120,11 +120,14 @@ Open **Settings → Project…** or press **F4**.
 1. In the **Project** section, edit the project name.
 2. In the **Target application** section, use **Browse…** to select the executable of the tested application.
 3. If the application needs arguments or process environment variables, fill in **Arguments JSON** and **Process env JSON**.
-4. Review the diagnostic summary in **Target diagnostics**. **Details…** opens the details.
-5. In **Runs and baselines**, set the runs directory and, optionally, the baseline manifest.
-6. Confirm with **OK**. After the catalog loads, check scenario availability.
+4. If the application asks for a confirmation before it quits, set **Shutdown confirmation key** (Alt+Y) to **kbEnter**. Otherwise keep **None**.
+5. Review the diagnostic summary in **Target diagnostics**. **Details…** opens the details.
+6. In **Runs and baselines**, set the runs directory and, optionally, the baseline manifest.
+7. Confirm with **OK**. After the catalog loads, check scenario availability.
 
 Arguments are entered as a JSON array of strings, for example `["--verbose", "--demo"]`. Process variables take the form of a JSON object, for example `{"LANG":"cs_CZ"}`. These fields configure the launched process; Environment profiles are managed separately.
+
+**Shutdown confirmation key** is sent once while Workbench closes the application after a completed scenario. It answers the default button of the application's question, so use it only when that button confirms quitting. Without it, such an application waits for an answer and the test ends as TimedOut although its checks passed. The key is not a scenario step and is not sent when the scenario fails; a confirmation you want to test belongs in the scenario as a key step with a checkpoint. An application that does not end even with the key is still reported as TimedOut.
 
 In the **Capabilities the target may use** section, enable only the capabilities required for the given test, such as network access or child processes. **Cancel** keeps the original settings.
 
@@ -351,7 +354,7 @@ Step operations:
 | Selecting multiple steps | Shift+↑ / Shift+↓ | Extends the selection of a contiguous range. |
 | **Record…** | Button in the editor | Opens recording of interaction with the application. |
 
-Document operations are on a separate row: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor**, and **Close**. **Alt+V** runs validation; **Ctrl+S** saves the scenario, **Alt+A** opens Save As, and **Alt+L** the external editor.
+Document operations are on a separate row: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor**, and **Close**. **Alt+V** runs validation; **Ctrl+S** saves the scenario, **Alt+A** opens Save As, and **Alt+L** the external editor. **Save as…** is disabled for a scenario managed in the project; Save keeps it in the project.
 
 In **Add Step**, select the step kind and confirm with **Choose**, Enter, or double-click. In the step editor, **OK** accepts the changes and **Cancel** discards them. The common **Note** field is a note for readers of the scenario. **Change kind…** lets you choose a different kind; when the kind changes, the note is preserved and the parameters of the new kind must be filled in again. Between the two semantic kinds the target stays as well.
 
@@ -480,7 +483,7 @@ An element that is **blocked** is behind an open dialog. **Incomplete** means th
 In the Checkpoint editor, choose **Add…**, select the condition kind, and fill in its form. Open an existing assertion via **Edit…** or Enter. All kinds have:
 
 - **Assertion ID**: a stable identifier, unique within the checkpoint; for example `dialog-title`.
-- **Severity**: **error** for an error or **warning** for a warning. The severity is recorded together with the check result.
+- **Severity**: **error** for an error or **warning** for a warning. The severity is recorded together with the check result. A failed check of severity error fails the test; a failed check of severity warning leaves it **Passed with warnings**. New checks suggested by the recorder have severity error; only the menu depth and the layout audit have severity warning. You can change the severity here or already in **Review Proposals**; your choice is kept, and checks already in a scenario do not change.
 - Parameters specific to the given kind.
 
 **OK** accepts the assertion into the checkpoint being edited. Then confirm the checkpoint as well and save the scenario. **Cancel** in any nested edit discards its pending changes.
@@ -729,7 +732,7 @@ The recorder converts interaction in the actual target window into scenario inpu
 | Length of delays between inputs | Time pauses are not converted to wait steps. The recording therefore does not promise playback at the same pace. |
 | Checkpoints, assertions, and baselines | Smart Capture suggests checkpoints and assertions from captured states for review. Baselines still require explicit approval. |
 
-Smart Capture is enabled by default and can propose checkpoints for captured dialogs and other meaningful states. Review the suggestions and add checks for behavior they do not cover. With Smart Capture disabled, add checkpoints manually. Use checkpoint retry when playback must wait for a required state. See the [Smart Recorder guide](../recorder.md).
+Smart Capture is enabled by default and can propose checkpoints for captured dialogs and other meaningful states. Review the suggestions and add checks for behavior they do not cover. In menus it proposes the opened menu and each title or item on which the selection comes to rest, with the arrow keys too; titles and items passed on the way are not proposed. With Smart Capture disabled, add checkpoints manually. Use checkpoint retry when playback must wait for a required state. See the [Smart Recorder guide](../recorder.md).
 
 ### 8.4 Review and insertion into the scenario
 
@@ -741,6 +744,8 @@ In **Review Proposals**, inspect checkpoint placement, evidence, confidence, and
 | **Insert at selection** | At the current selection in the editor. |
 | **Replace selection** | In place of the selected range of steps. Check the selection before confirming. |
 | **Discard** | Discards the unused recording. |
+
+Every recording starts the application afresh. If the scenario already has steps, they may leave the application in a different state during playback than the one the recording began in. **Append** points this out and asks whether to continue; **Cancel** changes nothing and keeps the recording. When some proposals are not accepted yet, both notices are in one dialog. The same limitation applies to **Insert at selection** and **Replace selection**, which do not ask. Workbench does not restore the start state of the recording; if the states differ, record the whole sequence again.
 
 If the recording contains steps you have not yet inserted, **Discard Recording?** may be shown when discarding.
 
@@ -866,9 +871,10 @@ A result has several layers. Always first determine **which layer the state desc
 | UI state | Where you encounter it | Meaning | Recommended next step |
 | --- | --- | --- | --- |
 | **Passed / PASS** | Execution, functional result, or an individual assertion | The expectation is met in the given layer. For assertions, PASS means the condition is satisfied. | Also check the other layers and any warnings; save the project results. |
+| **Passed with warnings** | Execution, Overall, or run summary | All checks of severity error passed and at least one check of severity warning failed. The test counts as passed. | Open the checkpoint marked **warning** and read the failed check; fix the cause, correct the check, or change its severity to error if it decides about the test. |
 | **Failed / FAIL** | Execution, functional result, or assertion | The requirement was not met, or the execution did not turn out as expected. | Open the failed checkpoint and its Expected/Actual, message, and evidence; distinguish an application bug from a faulty scenario. |
 | **Skipped / SKIPPED** | Test × environment combination or result item | The combination or check was not executed; the reason is in the details. A foreign OS profile is a typical example. | Read the reason, choose a supported environment or meet the stated condition, and run again. An unselected pair in the configuration is not Skipped. |
-| **Unsupported / UNSUPPORTED** | Assertion or unsupported check | The condition cannot be evaluated, for example the view tree or required diagnostic support is missing. | Verify the required evidence, target capabilities, and check parameters. This state does not confirm the application is correct. |
+| **Unsupported / UNSUPPORTED** | Assertion or unsupported check | The condition cannot be evaluated, for example the view tree or required diagnostic support is missing. | Verify the required evidence, target capabilities, and check parameters. This state does not confirm the application is correct; Results counts it separately, neither as passed nor as a warning. |
 | **Missing / MISSING / BaselineMissing** | Visual comparison | There is no usable approved reference for the specific slot. | Verify the environment identity and the store; keep and review the candidate and explicitly approve the correct state. Then run again. |
 | **Mismatch / MISMATCH** | Visual comparison | The capture differs from the approved reference in cell characters or attributes. | Open Compare, go through Diff/Expected/Actual; fix a bug, or approve an intentional change as the new reference after review. |
 | **Match / MATCH** | Visual comparison | The capture matches the used reference according to the comparison rules. | Still check Functional and Overall. |
@@ -885,7 +891,7 @@ In the dialog example, the title assertion may end PASS and Functional Passed, w
 
 <p align="center"><img src="runs-windows/results.png" alt="Results — test execution, checkpoints, and result details" width="1000"></p>
 
-The **All / Problems only** switch helps limit the overview to problem items. Enter opens the details of the selected item, Tab moves between panels. Review the actual and expected values of assertions and the captured evidence.
+The **All / Problems only** switch helps limit the overview to problem items, including Passed with warnings; clean Passed items are hidden. Enter opens the details of the selected item, Tab moves between panels. Review the actual and expected values of assertions and the captured evidence.
 
 Distinguish the functional result, the visual comparison result, and the overall **Overall**. Successful execution of steps with a missing or different visual reference does not necessarily mean Overall Passed. **UNSUPPORTED** means a lack of required evidence or support; **Skipped** means a combination not executed, with a stated reason.
 
@@ -1052,7 +1058,7 @@ If creating a scenario requires a file path, select a folder and keep or edit th
 
 <p align="center"><img src="file-pickers/WorkbenchDialog-Savescenarioas.png" alt="Save scenario as — another path or copy of the scenario document" width="1000"></p>
 
-Via **Save as…** in Scenario Editor, enter a different name or path and confirm with **OK**. Also use this option to keep a pending version when the original file changes concurrently. Entering a different file name does not by itself change the stable scenario ID; before attaching another document to the project, check the uniqueness of its ID. If the target exists, an overwrite confirmation may follow.
+For a scenario file outside a project, use **Save as…** in Scenario Editor: enter a different name or path and confirm with **OK**. Also use this option to keep a pending version when the original file changes concurrently. Entering a different file name does not by itself change the stable scenario ID; before attaching another document to the project, check the uniqueness of its ID. If the target exists, an overwrite confirmation may follow.
 
 #### Unsaved Project Changes — project changes
 
@@ -1077,7 +1083,7 @@ When an open file changes outside the editor, choose based on which work you nee
 | Option | Consequence |
 | --- | --- |
 | **Reload** | Loads the version from disk and discards pending edits in this editor. |
-| **Save as…** | Keeps pending edits by saving them to another file. |
+| **Save as…** | Keeps pending edits by saving them to another file. Not offered for a scenario managed in the project. |
 | **Cancel** | Interrupts the decision and returns you to the editor. |
 
 #### Replace File — existing target file

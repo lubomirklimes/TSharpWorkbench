@@ -455,6 +455,54 @@ public sealed class AssertionProposerTests
         }
     }
 
+    // ── default severity ──────────────────────────────────────────────────────────────────────────────────────────────
+
+    // Every rule that can create an assertion, automatic or from a pick, with the severity its assertion starts with.
+    private static readonly Dictionary<string, string> DefaultSeverities = new()
+    {
+        [AssertionProposer.RuleNames.ModalOpen] = "error", [AssertionProposer.RuleNames.ModalOpenFocus] = "error",
+        [AssertionProposer.RuleNames.ModalClose] = "error", [AssertionProposer.RuleNames.ModalCloseOuter] = "error",
+        [AssertionProposer.RuleNames.ContentModal] = "error", [AssertionProposer.RuleNames.ContentFocus] = "error",
+        [AssertionProposer.RuleNames.MenuOpenSelected] = "error", [AssertionProposer.RuleNames.MenuOpenSubmenu] = "error",
+        [AssertionProposer.RuleNames.MenuOpenDepth] = "warning", [AssertionProposer.RuleNames.MenuClose] = "warning",
+        [AssertionProposer.RuleNames.PickViewVisible] = "error", [AssertionProposer.RuleNames.PickViewFocused] = "error",
+        [AssertionProposer.RuleNames.PickViewModal] = "error", [AssertionProposer.RuleNames.PickViewNotClipped] = "error",
+        [AssertionProposer.RuleNames.PickMenuSelected] = "error", [AssertionProposer.RuleNames.PickMenuItemState] = "error",
+        [AssertionProposer.RuleNames.PickMenuDepth] = "warning",
+        [AssertionProposer.RuleNames.PickStatusVisible] = "error", [AssertionProposer.RuleNames.PickStatusState] = "error",
+        [AssertionProposer.RuleNames.PickStatusHint] = "error",
+        [AssertionProposer.RuleNames.PickRegionText] = "error", [AssertionProposer.RuleNames.PickRegionTextAt] = "error",
+        [AssertionProposer.RuleNames.PickRegionSecondRow] = "error",
+        [AssertionProposer.RuleNames.PickControlRegionText] = "error", [AssertionProposer.RuleNames.PickControlRegionTextAt] = "error",
+    };
+
+    [Fact]
+    public void EveryRuleProposesTheSeverityOfWhatItChecks()
+    {
+        var tree = DialogTree(); var menuTree = tree with { ModalPath = "0/3", FocusedPath = "0/3" };
+        PickSelection Area(PickTarget target, string area) => ControlPick(1, target with { Area = area, StatusItem = null, MenuItem = null });
+        var cancel = ViewTarget("0/2/0/3", "TSharpVision.Dialogs.TButton", "TButton", "Cancel", new(24, 9, 10, 1));
+        var byText = Selector(new ViewSelector(Type: "TButton", Text: "Cancel"), SelectorBases.TypeText);
+        var hint = Evidence(tree); hint = hint with { Inspection = hint.Inspection! with { Status = Status() with { Hint = "Find some text", HintObserved = "match" } } };
+        var dialogNode = AssertionEvaluator.All(tree.Root).Single(n => n.Path == tree.ModalPath);
+        ProposerInput[] inputs =
+        [
+            Input(CandidateKinds.ModalOpen, Evidence(tree)), Input(CandidateKinds.Content, Evidence(tree)), Input(CandidateKinds.ModalClose, Evidence(tree)),
+            Input(CandidateKinds.ModalClose, Evidence(tree with { ModalPath = null, FocusedPath = null })),
+            Input(CandidateKinds.MenuOpen, Evidence(menuTree, OpenMenu(), MenuCells())), Input(CandidateKinds.MenuClose, Evidence(tree)),
+            Input(null, Evidence(tree with { FocusedPath = "0/2/0/3" }), ControlPick(1, cancel, byText)),
+            Input(null, Evidence(tree), ControlPick(1, ViewTarget(dialogNode.Path, dialogNode.Type, dialogNode.Kind, dialogNode.Text, dialogNode.Screen))),
+            Input(null, Evidence(null) with { Inspection = null, Flags = [EvidenceFlags.NoInspection] }, ControlPick(1, cancel, byText)),
+            Input(null, Evidence(menuTree, OpenMenu(), MenuCells()), ControlPick(1, MenuTarget("New", new(1, 2, 12, 1)))),
+            Input(null, Evidence(menuTree, OpenMenu(), MenuCells()), Area(MenuTarget("New", new(1, 1, 12, 5)), PickAreas.Menu)),
+            Input(null, Evidence(tree), ControlPick(1, StatusTarget("Alt-X Exit", new(0, 15, 12, 1)))),
+            Input(null, hint, Area(StatusTarget("Alt-X Exit", new(0, 15, 60, 1)), PickAreas.Status)),
+            Input(null, Evidence(tree), RegionPick(1, new CellRect(11, 4, 28, 6))),
+        ];
+        var proposed = inputs.SelectMany(i => Run(i, max: 50)).ToArray();              // Run checks each candidate against the table
+        Assert.Equal(DefaultSeverities.Keys.Order(), proposed.Select(c => c.Rule).Distinct().Order());
+    }
+
     // ── invariants and evaluator sanity ───────────────────────────────────────────────────────────────────────────────
 
     private static IReadOnlyList<AssertionCandidate> Run(ProposerInput input, int max = 8)
@@ -469,7 +517,7 @@ public sealed class AssertionProposerTests
             Assert.Equal(input.Proposal.Id, c.ProposalId);
             Assert.Null(c.Spec.View?.Path);
             Assert.Null(c.Spec.Other);
-            Assert.False(string.IsNullOrWhiteSpace(c.Rule));
+            Assert.Equal(DefaultSeverities[c.Rule], c.Spec.Severity);
             Assert.False(string.IsNullOrWhiteSpace(c.Rationale));
             Assert.Contains(c.Confidence, new[] { Confidences.High, Confidences.Medium, Confidences.Low });
             Assert.Equal(c.Origin == SuggestionOrigins.Pick, c.PickId is not null);

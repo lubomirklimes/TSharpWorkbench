@@ -82,7 +82,7 @@ public sealed class SharedDialogsCaptureTests
                 await Shot(D, "Unsaved Scenario", () => WorkbenchDialog.Prompt(desktop, "Unsaved Scenario",
                     "dialog-basic.scenario.json has unsaved changes.\n\nSave them before closing?", true));
                 await Shot(nameof(WorkbenchScenarioEditorWindow), "File Changed on Disk", () => Call(typeof(WorkbenchScenarioEditorWindow), null, "ExternalChangeChoice", desktop,
-                    "dialog-basic.scenario.json was changed on disk after it was opened here. Reload discards the edits in this editor; Save as... keeps them in another file."));
+                    "dialog-basic.scenario.json was changed on disk after it was opened here. Reload discards the edits in this editor; Save as... keeps them in another file.", true));
                 await Shot(D, "Replace File?", () => WorkbenchDialog.Confirm(desktop, "Replace File?",
                     $"dialog-basic.scenario.json already exists. Replace it with the new scenario?\n\n{scenarioPath}", "~R~eplace"));
                 await Shot(D, "Attach Scenario?", () => WorkbenchDialog.Confirm(desktop, "Attach Scenario?",

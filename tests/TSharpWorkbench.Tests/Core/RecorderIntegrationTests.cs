@@ -30,7 +30,7 @@ public sealed class RecorderIntegrationTests
             placement == Placements.Unrepresentable, []);
 
     private static AssertionSuggestion Suggestion(string proposal, AssertionSpec spec, string status = SuggestionStatuses.Valid, bool selected = true) =>
-        new(proposal, spec with { Severity = AssertionSeverity.Warning }, SuggestionOrigins.State, null, "modal-open", "A dialog was executing.",
+        new(proposal, spec with { Severity = SuggestionSeverity.Default(spec.Kind, SuggestionOrigins.State) }, SuggestionOrigins.State, null, "modal-open", "A dialog was executing.",
             Confidences.High, status, selected && status == SuggestionStatuses.Valid, status == SuggestionStatuses.Valid ? AssertionOutcomes.Pass : AssertionOutcomes.Fail,
             status == SuggestionStatuses.Valid ? null : "The evaluator did not pass on the captured evidence.", []);
 
@@ -108,7 +108,7 @@ public sealed class RecorderIntegrationTests
         var assertions = (JsonArray)m.Steps[2].Node("assertions")!;
         var only = Assert.Single(assertions);
         Assert.Equal("dialog-modal", only!["id"]!.GetValue<string>());
-        Assert.Equal("warning", only["severity"]!.GetValue<string>());
+        Assert.Equal("error", only["severity"]!.GetValue<string>());
         Assert.Equal(1, m.Assertions);
         // Deselecting leaves a capture-only checkpoint.
         Assert.Null(RecordingReviewModel.SetSelected(Cp(model, "rec-modal-open-2").Assertions[0], false));
@@ -204,7 +204,7 @@ public sealed class RecorderIntegrationTests
             var loaded = ExternalScenarios.Load(saved.Path!);
             var checkpoint = loaded.Scenario.Steps.Single(s => s.Name == "rec-modal-open-2");
             var spec = Assert.Single(checkpoint.Assertions!);
-            Assert.Equal((AssertionKinds.Modal, AssertionSeverity.Warning, "TDialog"), (spec.Kind, spec.Severity, spec.View!.Type));
+            Assert.Equal((AssertionKinds.Modal, AssertionSeverity.Error, "TDialog"), (spec.Kind, spec.Severity, spec.View!.Type));
             Assert.Contains("\"version\": 1", File.ReadAllText(saved.Path!));
             // Review metadata never reaches the document: only v1 assertion fields.
             Assert.DoesNotContain("rationale", File.ReadAllText(saved.Path!), StringComparison.OrdinalIgnoreCase);
@@ -214,6 +214,44 @@ public sealed class RecorderIntegrationTests
                 Directory.CreateDirectory(Path.Combine(evidence, "docs"));
                 File.Copy(saved.Path!, Path.Combine(evidence, "docs", "review-materialized.scenario.json"), true);
             }
+        }
+        finally { Delete(root); }
+    }
+
+    // The tester's severity is kept through Review, append, save and reopen, and assertions already in the scenario are not touched.
+    [Fact]
+    public void ChosenSeveritiesAndExistingAssertionsAreNeverResetToTheDefault()
+    {
+        var model = Model(out _);
+        var cp = Cp(model, "rec-modal-open-2");
+        Assert.Equal("error", cp.Assertions[0].Json["severity"]!.GetValue<string>());
+        var chosen = cp.Assertions[0].Json; chosen["severity"] = "warning";
+        Assert.Null(RecordingReviewModel.EditAssertion(cp, cp.Assertions[0], chosen));
+        var saved = model.Save(); model.AcceptAll(); model.Restore(saved);                       // Cancel of a later review
+        Assert.Equal("warning", cp.Assertions[0].Json["severity"]!.GetValue<string>());
+        string root = Temp();
+        try
+        {
+            Directory.CreateDirectory(root);
+            string path = Path.Combine(root, "older.scenario.json");
+            JsonObject Check(string id, string kind, string severity) => new() { ["id"] = id, ["kind"] = kind, ["severity"] = severity };
+            var modal = Check("dialog-modal", "modal", "warning"); modal["view"] = new JsonObject { ["type"] = "TDialog" };
+            var depth = Check("menu-depth-1", "menu-depth", "error"); depth["value"] = 1;       // an error the tester chose earlier
+            var older = ScenarioDocument.New("recorded/older", "Older", "Recorded by an earlier Workbench.", checkpoint: null);
+            older.Append([AssertionJson.Checkpoint("older-state", null, [modal, depth])]);
+            Assert.True(older.Save(path).Saved);
+            byte[] before = File.ReadAllBytes(path);
+            string[] Severities() => ExternalScenarios.Load(path).Scenario.Steps.SelectMany(s => s.Assertions ?? []).Select(a => a.Id + " " + a.Severity).ToArray();
+
+            var reopened = ScenarioDocument.Load(path);
+            Assert.Equal(before, reopened.Serialize());
+            reopened.Append(RecordingReviewMaterializer.Materialize(model, ["older-state"]).Steps);
+            Assert.True(reopened.Save(path).Saved);
+            Assert.Equal(["dialog-modal warning", "menu-depth-1 error", "dialog-modal warning"], Severities());
+            var again = ScenarioDocument.Load(path);
+            again.Append([again.Steps[0].WithText("id", "older-state-copy")]);
+            Assert.True(again.Save(path).Saved);
+            Assert.Equal(["dialog-modal warning", "menu-depth-1 error", "dialog-modal warning", "dialog-modal warning", "menu-depth-1 error"], Severities());
         }
         finally { Delete(root); }
     }
@@ -272,7 +310,7 @@ public sealed class RecorderIntegrationTests
                 // Decision 1: no override, settings file without the field = Smart capture ON (Pick + Review buttons);
                 // the check box turns it off and the saved OFF stays OFF.
                 WorkbenchRecorder.SmartCaptureOverride = null;
-                WorkbenchRecordingWindow.Chooser = (_, _, _, _) => 1;   // Decision 4: proceed with accepted only
+                WorkbenchRecordingWindow.Chooser = (title, _, _, _) => title == WorkbenchRecordingWindow.AppendTitle ? 0 : 1;   // Decision 4: proceed with accepted only
                 if (WorkbenchRecorder.SmartCaptureForced is null)
                 {
                     await bridge.Invoke(() => WorkbenchScenarioEditorWindow.RecordRequested!(editor));
@@ -349,7 +387,7 @@ public sealed class RecorderIntegrationTests
                 await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.ReplaceCommand));
                 Assert.Contains("Replace removes the 1 selected step", asked);
                 Assert.Equal(snapshot, await Invoke(bridge, () => editor.Document.Steps.Select(s => s.ToString()).ToArray()));
-                WorkbenchRecordingWindow.Chooser = (_, _, _, _) => 1;
+                WorkbenchRecordingWindow.Chooser = (title, _, _, _) => title == WorkbenchRecordingWindow.AppendTitle ? 0 : 1;
                 WorkbenchRecordingWindow.ConfirmReplace = _ => throw new InvalidOperationException("Replace was already confirmed in the pending dialog.");
                 await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.ReplaceCommand));
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
@@ -400,7 +438,7 @@ public sealed class RecorderIntegrationTests
                     return await Invoke(bridge, () => editor.Document.Steps.Skip(before).ToArray());
                 }
 
-                WorkbenchRecordingWindow.Chooser = (_, _, _, _) => 1;   // Decision 4: proceed with accepted only
+                WorkbenchRecordingWindow.Chooser = (title, _, _, _) => title == WorkbenchRecordingWindow.AppendTitle ? 0 : 1;   // Decision 4: proceed with accepted only
                 // (1) Smart capture OFF: the Ctrl+Shift click stays ordinary input (modifier steps kept for replay), and the
                 // window and the insert notice say that Smart capture was off and why the click was not a pick.
                 WorkbenchRecorder.SmartCaptureOverride = false;
@@ -547,14 +585,14 @@ public sealed class RecorderIntegrationTests
         Assert.All(model.Checkpoints.SelectMany(c => c.Assertions), a => Assert.True(a.Suggestion.Spec.View?.Path is null && a.Suggestion.Spec.Other?.Path is null));
         Assert.DoesNotContain(valid, s => s.Spec.Text?.Contains("Events", StringComparison.Ordinal) == true);
 
-        // Review: accept every representable checkpoint, promote every selected suggestion to error (the user's choice).
+        // Automatic suggestions and picks start with the severity of what they check.
+        static string Expected(string kind) => kind is AssertionKinds.MenuDepth or AssertionKinds.LayoutAudit ? AssertionSeverity.Warning : AssertionSeverity.Error;
+        Assert.All(valid, s => Assert.Equal(Expected(s.Spec.Kind), s.Spec.Severity));
+        Assert.Contains(valid, s => s.Origin == SuggestionOrigins.State && s.Spec.Severity == AssertionSeverity.Error);
+        Assert.Contains(valid, s => s.Spec.Kind == AssertionKinds.LayoutAudit);
+
+        // Review: accept every representable checkpoint and keep the severities as proposed.
         model.AcceptAll();
-        foreach (var c in model.Checkpoints.Where(c => c.Accepted))
-            foreach (var a in c.Assertions.Where(a => a.Selected).ToArray())
-            {
-                var json = a.Json; json["severity"] = AssertionSeverity.Error;
-                Assert.Null(RecordingReviewModel.EditAssertion(c, a, json));
-            }
         var m = RecordingReviewMaterializer.Materialize(model, ["initial"]);
         Assert.True(m.Ok, string.Join("; ", m.Problems));
         Assert.Equal(conversion.DocumentSteps.Select(s => s.ToString()), m.Steps.Where(s => s.Kind != "checkpoint").Select(s => s.ToString()));
@@ -567,6 +605,7 @@ public sealed class RecorderIntegrationTests
         WriteLog(log);
         Assert.Equal(ScenarioOutcomes.Passed, passed.Outcome);
         Assert.Equal(m.Assertions, all.Length);
+        Assert.All(all, a => Assert.Equal(Expected(a.Kind), a.Severity));
         Assert.All(all, a => Assert.Equal(AssertionOutcomes.Pass, a.Outcome));
 
         // A deliberately wrong expectation at the modal checkpoint must FAIL (no false PASS).
@@ -590,7 +629,7 @@ public sealed class RecorderIntegrationTests
             string project = SaveProject(root, new WorkbenchProject { Name = "Recorder", Target = TestWorkbenchHostTests.SampleTarget, OutputRoot = Path.Combine(root, "runs") });
             WorkbenchRecorder.SmartCaptureOverride = true;
             WorkbenchRecordingWindow.ConfirmReplace = _ => true;
-            WorkbenchRecordingWindow.Chooser = (_, _, _, _) => 1;   // Decision 4: insert the accepted proposals
+            WorkbenchRecordingWindow.Chooser = (title, _, _, _) => title == WorkbenchRecordingWindow.AppendTitle ? 0 : 1;   // Decision 4: insert the accepted proposals
             await Drive(120, 36, root, home, async (app, bridge) =>
             {
                 await Wait(bridge, () => app.Project is { Busy: false } p0 && p0.TestList.Strings.Count >= 1 ? p0 : null, 60);
@@ -607,15 +646,14 @@ public sealed class RecorderIntegrationTests
                     await bridge.Invoke(() =>
                     {
                         review.AcceptAll();
-                        foreach (var c in review.Checkpoints.Where(c => c.Accepted))
-                            foreach (var a in c.Assertions.Where(a => a.Selected).ToArray())
-                            { var json = a.Json; json["severity"] = AssertionSeverity.Error; Assert.Null(RecordingReviewModel.EditAssertion(c, a, json)); }
                         // Insert before step 1; Replace the original "initial" checkpoint (wherever it is now).
                         if (select == 0) editor.SelectSteps(0, 1);
                         if (select == -2) editor.SelectSteps(editor.Document.Steps.ToList().FindIndex(s => s.Kind == "checkpoint" && s.Name == "initial"), 1);
                         window.Execute(command);
                     });
                     await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
+                    int warnings = all.Count(a => a.Severity == AssertionSeverity.Warning);
+                    await bridge.Invoke(() => Assert.Contains($"(severity: {all.Length - warnings} error, {warnings} warning)", app.Notifications.History[^1].Message));
                 }
                 await bridge.Invoke(() =>
                 {
@@ -640,6 +678,7 @@ public sealed class RecorderIntegrationTests
             WriteLog(log);
             Assert.Equal(ScenarioOutcomes.Passed, result.Outcome);
             Assert.Equal(3 * m.Assertions, checks.Length);
+            Assert.All(checks, a => Assert.Equal(Expected(a.Kind), a.Severity));
             Assert.All(checks, a => Assert.Equal(AssertionOutcomes.Pass, a.Outcome));
         }
         finally

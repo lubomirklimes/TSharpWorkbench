@@ -3,6 +3,16 @@ namespace TSharpWorkbench.Testing;
 /// <summary>Ordinary child launch configuration shared by project CLI and TUI execution.</summary>
 public static class TargetLaunch
 {
+    /// <summary>Keys a project may send to the quit confirmation of its own target at normal proxy shutdown.</summary>
+    public static IReadOnlyList<string> ShutdownKeys { get; } = ["kbEnter"];
+
+    /// <summary>The project setting <c>proxyShutdownKey</c>; null sends no key. One check for every project format.</summary>
+    public static void ValidateShutdownKey(string? key)
+    {
+        if (key is not null && !ShutdownKeys.Contains(key, StringComparer.Ordinal))
+            throw new ArgumentException($"Unsupported shutdown confirmation key '{key}' (proxyShutdownKey). Supported: {string.Join(", ", ShutdownKeys)}, or none.");
+    }
+
     public static void Validate(string[] arguments, IReadOnlyDictionary<string, string> environment)
     {
         if (arguments is null || environment is null || arguments.Length > 64 || environment.Count > 32

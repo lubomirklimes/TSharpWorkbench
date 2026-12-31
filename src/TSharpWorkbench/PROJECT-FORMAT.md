@@ -1,7 +1,7 @@
 # TestWorkbench project format, version 1
 
 This is the format of a **command-line configuration**: a UTF-8 JSON file with extension `.twproj`. It is configuration, not a
-result archive. The TUI saves projects as native `.tsw` archives. It opens a `.twproj` file but never writes one, so edit
+result archive. The TUI works with native `.tsw` archives and does not open a `.twproj` file, so edit
 the JSON to change it.
 Opening a project validates its schema, resolves paths against its containing directory, and discovers the target's
 current catalog. Discovery does not execute a scenario or construct the tested application's UI.
@@ -95,11 +95,10 @@ Repeat Last Run is not offered; reopening Run remembers configuration, then free
 
 ## External JSON scenarios
 
-Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` and the existing TUI use the same loader and runner. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.
+Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` uses the same loader and runner as the TUI. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.
 
-The list keeps its order. Scenario Manager can change it for the open session; documents are never copied, moved or
-rewritten. The TUI loads each listed document separately and reports a missing or invalid one; the CLI stays
-strict.
+The list keeps its order; documents are never copied, moved or
+rewritten. The CLI is strict: a missing or invalid document ends the command.
 
 ## Proxy logical sessions
 
@@ -122,7 +121,8 @@ in project files: these settings are retained in project/request configuration. 
 variables and HOME/APPDATA/LOCALAPPDATA/XDG profile variables remain session-owned and cannot be replaced.
 Windows owned-console launch uses the same arguments with Windows CRT quoting, preserving job ownership.
 
-Optional `proxyShutdownKey` is null by default. The only accepted opt-in is `kbEnter`: the proxy plans
+Optional `proxyShutdownKey` is null by default. A `.tsw` project keeps the same setting as
+**Settings > Project... > Shutdown confirmation key**. The only accepted opt-in is `kbEnter`: the proxy plans
 that ordinary input with InputPlanner and queues it immediately before existing cmQuit routing, so a
 clean application's nested quit-confirmation loop consumes it. It does not bypass the application's
 handler. Use only for a known clean test session whose quit dialog has an affirmative Enter default;

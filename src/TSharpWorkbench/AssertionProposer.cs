@@ -57,7 +57,7 @@ internal static partial class AssertionProposer
             if (seen.Contains(key)) continue;
             seen.Add(key);
             string id = UniqueId(draft.Spec.Id, ids);
-            result.Add(new(input.Proposal.Id, draft.Spec with { Id = id, Severity = AssertionSeverity.Warning }, draft.Origin, draft.PickId,
+            result.Add(new(input.Proposal.Id, draft.Spec with { Id = id, Severity = SuggestionSeverity.Default(draft.Spec.Kind, draft.Origin) }, draft.Origin, draft.PickId,
                 draft.Rule, draft.Rationale, draft.Confidence, draft.Flags));
         }
         return result;

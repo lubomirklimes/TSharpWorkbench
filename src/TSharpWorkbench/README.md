@@ -3,18 +3,16 @@
 ## Projects, windows and menus
 
 Plain `tui` opens the **Start Page** with up to eight recent projects, Open project... and New project.... Enter opens the
-highlighted project; Esc leaves an empty desktop with Ctrl+N and Ctrl+O. `tui --project <file>` opens a project.
+highlighted project; Esc leaves an empty desktop with Ctrl+N and Ctrl+O. `tui --project <file>.tsw` opens a project.
 
 A project is a native `.tsw` archive: scenarios, tests, environments, results and baselines in one file. New... (Ctrl+N) asks
 for the name of the new archive, Save (Ctrl+S) commits the working changes to it and Save As... continues in another file.
 
-Two sessions work without an archive:
+A session can start without an archive: `tui --target <exe>` starts an untitled session. Save asks for a `.tsw` name and suggests
+`<Documents>/TSharpWorkbench/<target>/<target>.tsw`. The new project owns copies of the attached scenarios; the original
+files stay as they are, and the suggested automatic runs folder moves next to the project.
 
-- `tui --target <exe>` starts an untitled session. Save asks for a `.tsw` name and suggests
-  `<Documents>/TSharpWorkbench/<target>/<target>.tsw`. The new project owns copies of the attached scenarios; the original
-  files stay as they are, and the suggested automatic runs folder moves next to the project.
-- `tui --project <file>.twproj` opens a command-line configuration. The TUI reads it and never writes it; create a `.tsw`
-  project to keep changes.
+A `.twproj` file is a configuration for the command line (`run`, `list`, `diagnose`); the TUI does not open it.
 
 Menus and the commands they hold:
 
@@ -33,7 +31,7 @@ F3 and F4 need an open project.
 
 **Project > Properties... (F3)** is a read-only summary: project file, target and its diagnostic state, scenarios, tests and
 recent runs. **Settings > Project... (F4)** opens **Project Properties**, which edits the name, executable, arguments, process
-environment, runs folder, baseline store and the allowed capabilities (elevation is never allowed). Changing the executable
+environment, shutdown confirmation key, runs folder, baseline store and the allowed capabilities (elevation is never allowed). Changing the executable
 states before OK that the scenarios reload and marks are cleared.
 
 **Test Explorer** lists the tests by title, in natural order (`Step 2` before `Step 10`, upper and lower case alike). Tests
@@ -42,7 +40,7 @@ decide the order. Marks and the focused test follow the test when it is renamed 
 
 ### Workspace window of sessions without an archive
 
-`--target` and `.twproj` sessions show the **Workspace**: Groups, Search (Alt+E), the Scenarios list and the Details pane
+`--target` sessions show the **Workspace**: Groups, Search (Alt+E), the Scenarios list and the Details pane
 (Alt+D). Space or Enter marks a scenario, Ins marks and moves down; marks survive search and group filters. Alt+U, Alt+L and
 Alt+O work there as well as F5, F6 and F4. Esc does nothing. Alt+3 opens Run Configuration, or the Run Monitor while a
 run is active. The group tree is built from the scenario ID prefixes and counts include the subtree.
@@ -311,9 +309,10 @@ Only one batch is active; project replacement/closure is guarded until its clean
 Results (window 4, F6 / Alt+4 / Runs > Results...) is a master/detail window: a four-line header (run identity,
 date, duration, position in the runs folder, session or historical run; setup; output folder; verdict with completed,
 passed, failed, blocked and cancelled counts and the visual counts), the Executions list (marker, Result, Visual, Grid,
-Scenario, Time) with an All / Problems only filter, the Checkpoints list of the selected execution and the Details
+Scenario, Time) with an All / Problems only filter (Problems only also lists Passed with warnings), the Checkpoints list of the selected execution and the Details
 inspector. Execution and visual verdicts are separate: Aborted executions are CANCELLED, never FAILED; expected failures
-show "Failed (expected)". Time is measured by the Workbench for runs of this session; run.json records no per-execution
+show "Failed (expected)". A passed execution with failed assertions of severity warning shows "Passed with warnings"; its stored
+outcome stays Passed and runs recorded earlier show the same status. Time is measured by the Workbench for runs of this session; run.json records no per-execution
 duration, so historical runs show "-". Evidence rows keep their provenance: logical PNG "cells rendered by Workbench",
 TVS1 cells, metadata, comparison and candidate files, and native artifacts with their boundary (SDL renderer pixels,
 SDL GPU completed frame, conhost console cells, native-driver PNG). A file deleted after loading is shown "! missing"
@@ -457,4 +456,4 @@ Project responsibilities and target execution: [architecture](../../docs/archite
 
 ## External JSON scenarios
 
-Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` and the existing TUI use the same loader and runner. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.
+Version-1 `.twproj` optionally contains `scenarioFiles`: explicit project-relative JSON paths. Compiled fixtures and external identities coexist; CLI `run project.twproj --scenario <id>` uses the same loader and runner as the TUI. See [declarative scenarios](../../docs/scenarios.md) for the schema, action/assertion contract, retry behavior, baseline references and project exit codes.

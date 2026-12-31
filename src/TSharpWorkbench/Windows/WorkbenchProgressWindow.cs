@@ -9,6 +9,8 @@ internal sealed record RunMonitorView(RunState State, string Setup, int Complete
 {
     /// <summary>Executions skipped because the platform/driver cannot run them (not failures).</summary>
     internal int Skipped { get; init; }
+    /// <summary>Passed executions with a failed assertion of severity warning (part of <see cref="Passed"/>).</summary>
+    internal int Warned { get; init; }
 }
 
 // Run Monitor (window 3, Alt+3 while a run is active): modeless, bottom-right, never the default focus of Cancel run. Esc returns to the
@@ -90,14 +92,14 @@ internal sealed class WorkbenchRunMonitor : RememberedWindow
             RunState.Cancelling => "CANCELLING - waiting for the owned target to close...",
             RunState.Cancelled => $"CANCELLED ({done} of {view.Total} completed)",
             RunState.EndedUnexpectedly => $"! ENDED UNEXPECTEDLY ({done} of {view.Total} completed)",
-            _ => view.Failed + view.Blocked + view.Skipped == 0 ? $"Finished: all {done} passed"
-                : $"Finished: {view.Passed} passed, {view.Failed} failed, {view.Blocked} blocked" + (view.Skipped > 0 ? $", {view.Skipped} skipped" : "")
+            _ => view.Failed + view.Blocked + view.Skipped == 0 ? $"Finished: all {WorkbenchDialog.Passed(done, view.Warned)}"
+                : $"Finished: {WorkbenchDialog.Passed(view.Passed, view.Warned)}, {view.Failed} failed, {view.Blocked} blocked" + (view.Skipped > 0 ? $", {view.Skipped} skipped" : "")
         });
         // No false 100%: cancelled executions never count as completed; an empty run has an empty range.
         Progress.SetRange(0, Math.Max(1, view.Total)); Progress.Value = done;
         count.SetText($"{done} of {view.Total}".PadLeft(count.size.x));
         now.SetText("Now        " + view.Now);
-        finished.SetText($"Finished   Passed {view.Passed}   Failed {view.Failed}   Blocked {view.Blocked}   " + (view.Skipped > 0 ? $"Skipped {view.Skipped}   " : "") + $"Cancelled {view.Cancelled}");
+        finished.SetText($"Finished   Passed {view.Passed}{(view.Warned > 0 ? $" ({view.Warned} with warnings)" : "")}   Failed {view.Failed}   Blocked {view.Blocked}   " + (view.Skipped > 0 ? $"Skipped {view.Skipped}   " : "") + $"Cancelled {view.Cancelled}");
         visual.SetText("Visual     " + view.Visual);
         target.SetText("Target     " + view.Target);
         latest.SetText("Latest     " + view.Latest);

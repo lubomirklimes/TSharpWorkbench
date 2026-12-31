@@ -68,7 +68,7 @@ Checks include clipping, off-screen controls, unexpected overlap, label collisio
 
 - **Declarative JSON scenarios:** Describe input steps, checkpoints, and assertions; see [Scenario documentation](docs/scenarios.md).
 - **Scenario editor:** Create and edit scenarios inside the TUI or use an external editor.
-- **Projects and workspaces:** `.tsw` stores projects, scenarios, tests, environments, and results; legacy `.twproj` files describe target execution configurations.
+- **Projects and workspaces:** `.tsw` stores projects, scenarios, tests, environments, and results; `.twproj` files are JSON configurations for command-line runs.
 - **Results and baselines:** Inspect individual assertions, compare runs, and review recorded artifacts.
 - **Target preparation:** Diagnose the target and install or repair compatible Workbench Proxy files with explicit user approval.
 

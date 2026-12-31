@@ -40,7 +40,7 @@ public sealed class AssertionValidatorTests
         Assert.Null(s.Reason);
         Assert.True(s.Selectable);
         Assert.True(s.DefaultSelected);
-        Assert.Equal(AssertionSeverity.Warning, s.Spec.Severity);
+        Assert.Equal(spec.Kind is AssertionKinds.MenuDepth or AssertionKinds.ViewExists or AssertionKinds.WithinScreen or AssertionKinds.NotClipped ? AssertionSeverity.Warning : AssertionSeverity.Error, s.Spec.Severity);
         Assert.Equal(spec.Id, s.Id);
         Assert.Null(AssertionJson.Parse([AssertionJson.ToJson(s.Spec)], W, H).Error);
     }
@@ -358,11 +358,19 @@ public sealed class AssertionValidatorTests
     }
 
     [Fact]
-    public void SeverityIsAlwaysWarning()
+    public void SeverityFollowsWhatTheAssertionChecksNotTheCandidate()
     {
         var result = Validate(Evidence(), Ctx(), UiAssert.ScreenContains("a", "Find") with { Severity = AssertionSeverity.Error },
-            UiAssert.AttributeAt("b", 0, 0, 7) with { Severity = "error" }, UiAssert.ScreenContains("c", Secret));
-        Assert.All(result, r => Assert.Equal(AssertionSeverity.Warning, r.Spec.Severity));
+            UiAssert.ScreenContains("b", "Cancel") with { Severity = AssertionSeverity.Warning }, UiAssert.MenuDepth("c", 1),
+            UiAssert.AttributeAt("d", 0, 0, 7));
+        Assert.Equal(["error", "error", "warning", "warning"], result.Select(r => r.Spec.Severity));
+        // Kinds that no rule proposes keep the warning they always had, and geometry counts only for a picked control.
+        foreach (string kind in AssertionSuggestionValidator.AllowedKinds)
+        {
+            bool warning = kind is AssertionKinds.MenuDepth or AssertionKinds.LayoutAudit or AssertionKinds.ViewExists or AssertionKinds.WithinScreen;
+            Assert.Equal(warning ? "warning" : "error", SuggestionSeverity.Default(kind, SuggestionOrigins.Pick));
+            Assert.Equal(warning || kind == AssertionKinds.NotClipped ? "warning" : "error", SuggestionSeverity.Default(kind, SuggestionOrigins.State));
+        }
     }
 
     [Fact]

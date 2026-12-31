@@ -19,6 +19,26 @@ The display driver of the project is preselected when it is a window of this sys
 
 ![Recorder Review with a captured modal checkpoint and assertion suggestions](images/smart-recorder-review.png)
 
+### Menus
+
+Smart Capture proposes a checkpoint for an opened menu and for each title or item on which the selection comes to rest, whether it was reached with F10, the arrow keys or the mouse. Titles and items passed on the way, a return to a state that is already proposed while the menu is open, and closing the menu without a choice are not proposed. Every checkpoint is placed after the input that led to its state.
+
+### Recording into a scenario that has steps
+
+Every recording starts a fresh target. The steps already in the scenario may leave the application in a different state when it is replayed, so the appended steps can meet another screen than the recorded one. **Append** therefore asks before it adds a recording to a scenario with steps; Cancel changes nothing and keeps the recording. **Insert at selection** and **Replace selection** do not ask, although the same applies. Workbench does not restore the recorded start state: record the whole sequence again, or check the first appended steps with a checkpoint.
+
+### Severity of suggested assertions
+
+A new suggestion starts with the severity of what it checks. The rule is the same for automatic suggestions and for picks.
+
+| Suggested check | Default |
+| --- | --- |
+| Dialog, control and its state; content; selected menu item, open submenu, state of a menu item; status line; every check of a picked control or region text | `error` |
+| Depth of the open menus (`menu-depth`) | `warning` |
+| Layout audit (`layout-audit`) | `warning` |
+
+A failed `error` ends the scenario as Failed at that checkpoint. A failed `warning` lets it continue, and it ends as **Passed with warnings**. To change the severity, press Enter on the assertion in Review, or edit it later in the Scenario Editor. Your choice is kept; the defaults apply to new suggestions only and never change assertions that are already in a scenario.
+
 ## Evidence and picking
 
 Smart Capture is enabled by default unless explicitly disabled in preferences or by configuration. A stale Proxy must be updated before Smart Capture can supply evidence. Missing evidence and unsupported proposals remain visible.

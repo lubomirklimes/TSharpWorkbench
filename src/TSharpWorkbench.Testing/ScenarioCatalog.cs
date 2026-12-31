@@ -110,6 +110,31 @@ public static class ScenarioOutcomes
     public const string SkippedPrefix = "Skipped - platform/driver unsupported: ";
 }
 
+/// <summary>The status shown for a result, derived from its stored outcome and assertion results. The stored outcomes
+/// (<see cref="ScenarioOutcomes"/>), the exit code and the run format do not know it: a failed assertion of severity warning never
+/// fails a scenario, but the scenario did not simply pass either. Every other outcome keeps its own name and its precedence.</summary>
+public static class ScenarioStatus
+{
+    /// <summary>Passed, and at least one assertion of severity warning failed.</summary>
+    public const string PassedWithWarnings = "Passed with warnings";
+
+    public static string Of(ScenarioResult result) =>
+        result.Outcome == ScenarioOutcomes.Passed && FailedWarnings(result) > 0 ? PassedWithWarnings : result.Outcome;
+
+    /// <summary>Assertions of severity warning that were evaluated and failed.</summary>
+    public static int FailedWarnings(ScenarioResult result) => result.Checkpoints.Sum(FailedWarnings);
+    public static int FailedWarnings(CheckpointResult checkpoint) => Warnings(checkpoint, AssertionOutcomes.Fail);
+
+    /// <summary>Assertions of severity warning that could not be evaluated: neither passed nor failed.</summary>
+    public static int NotEvaluatedWarnings(ScenarioResult result) => result.Checkpoints.Sum(c => Warnings(c, AssertionOutcomes.Unsupported));
+
+    /// <summary>Executions of a run whose status is <see cref="PassedWithWarnings"/>.</summary>
+    public static int WithWarnings(BatchResult batch) => batch.Results.Count(r => Of(r) == PassedWithWarnings);
+
+    private static int Warnings(CheckpointResult checkpoint, string outcome) =>
+        checkpoint.Assertions.Count(a => a.Severity == AssertionSeverity.Warning && a.Outcome == outcome);
+}
+
 public static class ScenarioSelection
 {
     /// <summary>The standard grids: used when no size is specified.</summary>

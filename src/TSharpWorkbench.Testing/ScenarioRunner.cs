@@ -43,6 +43,9 @@ public sealed class TargetVerificationException(string message, Exception inner,
 public sealed class ScenarioRunner
 {
     /// <summary>Serializer settings of every artifact the runner writes (camelCase, indented, nulls omitted).</summary>
+    /// <summary>Follows the <c>Passed:</c> progress line of an execution that passed with warnings.</summary>
+    internal const string WarningsNote = " - with warnings; failed warning assertions: ";
+
     public static readonly JsonSerializerOptions Json = new() { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
         // Local diagnostic files only; keep '+' and '>' readable in versions and routing strings.
@@ -266,7 +269,8 @@ public sealed class ScenarioRunner
             var (result, seen, lifecycle) = await RunOneAsync(target, scenario, size, runRoot, options, gate, progress, token);
             identity ??= seen; results.Add(result);
             if (lifecycle is not null) nativeLifecycle.Add(lifecycle);
-            progress?.Invoke($"{result.Outcome}: {scenario.Id} / {size}" + (result.Outcome == ScenarioOutcomes.Passed ? "" : " - " + result.Reason));
+            progress?.Invoke($"{result.Outcome}: {scenario.Id} / {size}" + (result.Outcome != ScenarioOutcomes.Passed ? " - " + result.Reason
+                : ScenarioStatus.FailedWarnings(result) is > 0 and int warnings ? WarningsNote + warnings + "." : ""));
         }
         var visual = gate?.Finish(results, selected);
         var batch = new BatchResult(runRoot, results.ToArray()) { Visual = visual, Driver = options.Driver };
@@ -285,6 +289,7 @@ public sealed class ScenarioRunner
             orphanSweep = sweep, began, ended = DateTimeOffset.UtcNow,
             scenarios = selected.Select(s => s with { Steps = s.Steps.Select(x => x.Kind == InputSteps.Text ? x with { Name = "[redacted]" } : SemanticSteps.Redact(x)).ToArray() }), results, nativeLifecycle,
             passed = results.Count(r => r.Outcome == ScenarioOutcomes.Passed), failed = results.Count(r => r.Outcome is not (ScenarioOutcomes.Passed or ScenarioOutcomes.Skipped)),
+            passedWithWarnings = ScenarioStatus.WithWarnings(batch),
             skipped = results.Count(r => r.Outcome == ScenarioOutcomes.Skipped),
             checkpoints = results.Sum(r => r.Checkpoints.Length),
             assertions = new
@@ -292,6 +297,7 @@ public sealed class ScenarioRunner
                 pass = results.Sum(r => r.Checkpoints.Sum(c => c.Assertions.Count(a => a.Outcome == AssertionOutcomes.Pass))),
                 fail = results.Sum(r => r.Checkpoints.Sum(c => c.Assertions.Count(a => a.Outcome == AssertionOutcomes.Fail))),
                 unsupported = results.Sum(r => r.Checkpoints.Sum(c => c.Assertions.Count(a => a.Outcome == AssertionOutcomes.Unsupported))),
+                failedWarnings = results.Sum(ScenarioStatus.FailedWarnings),
             },
             visual = visual is null ? null : VisualReport.Json(visual),
             exitCode = batch.ExitCode,

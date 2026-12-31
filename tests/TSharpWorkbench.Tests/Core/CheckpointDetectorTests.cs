@@ -126,6 +126,118 @@ public sealed class CheckpointDetectorTests
         Assert.Equal((1, 1), (r.Counters.Insignificant - 1, r.Counters.Unchanged)); // highlight move; cancelled dialog (+ baseline)
     }
 
+    // ── menu states reached with the arrow keys (evidence of a real menu: the selection is drawn with attributes only) ────
+
+    private const string MenuBox = "TSharpVision.TMenuBox";
+    private static readonly string[] Bar = ["File", "Edit"], FileItems = ["New", "Open", "Save"], EditItems = ["Undo", "Redo"];
+
+    /// <summary>The cells and the inspection of a menu: the selected title, and the selected item when its drop-down is open.</summary>
+    private static (string Cells, CheckpointInspection Inspection) Menu(string title, string? item = null)
+    {
+        var cells = new TScreenChar[W * H];
+        Array.Fill(cells, new(' ', 0x07));
+        MenuEntry Entry(int index, string text, int x, int y, bool selected)
+        {
+            for (int i = 0; i < text.Length; i++) cells[y * W + x + i] = new(text[i], (byte)(selected ? 0x20 : 0x70));
+            return new(index, text, text, null, 100 + index, true, false, false, false, null, 0, null, 0, selected, new(x, y, text.Length, 1), "match",
+                selected ? 0x20 : 0x70);
+        }
+        MenuViewState Level(int level, string type, string[] items, string selected, string? parent) =>
+            new(level, type, "0/" + level, new(0, level, W, level == 0 ? 1 : items.Length), true, true, Array.IndexOf(items, selected), selected, parent,
+                items.Select((text, i) => Entry(i, text, level == 0 ? i * 6 : 1, level == 0 ? 0 : i + 1, text == selected)).ToArray());
+        var bar = Level(0, MenuBar, Bar, title, null);
+        var open = item is null ? [] : new[] { Level(1, MenuBox, title == "File" ? FileItems : EditItems, item, title) };
+        return (Convert.ToBase64String(new ScreenSnapshot(W, H, cells).Serialize()), Inspect() with { Menu = new(true, open.Length, bar, open) });
+    }
+    private static RetainedSnapshot MenuSnap(long id, long boundary, string reason, ulong hash, long after, string title, string? item = null)
+    {
+        var (cells, inspection) = Menu(title, item);
+        return Snap(id, boundary, reason, hash, after, cells, inspection);
+    }
+    private static RecordInspection MenuLive(ulong hash, long after, string title, string? item = null)
+    {
+        var (cells, inspection) = Menu(title, item);
+        return Live(hash, after, cells, inspection);
+    }
+
+    /// <summary>F10, Right (Edit), Down (drop-down, drawn in two passes), Down (Redo), Left (File, two passes), Right (Edit/Redo again,
+    /// two passes), Esc: the boundaries, snapshots and live samples a prepared console target records for it.</summary>
+    private static DetectorInput ArrowWalk() => In(
+        [Key(1, Keys.kbF10, ms: 0), Key(2, Keys.kbRight, ms: 1000), Key(3, Keys.kbDown, ms: 2000), Key(4, Keys.kbDown, ms: 3000), Key(5, Keys.kbLeft, ms: 4000),
+         Key(6, Keys.kbRight, ms: 5000), Key(7, Keys.kbEsc, ms: 6000)],
+        [Start(), B(2, 1, 2, ms: 5, modal: MenuBar, menu: 1, snap: 1), B(3, 2, 3, ms: 1005, modal: MenuBar, menu: 1),
+         B(4, 3, 4, ms: 2005, modal: MenuBox, menu: 2, snap: 3), B(5, 3, 5, ms: 2007, modal: MenuBox, menu: 2),
+         B(6, 4, 6, ms: 3005, modal: MenuBox, menu: 2), B(7, 5, 7, ms: 4005, modal: MenuBox, menu: 2, snap: 5),
+         B(8, 5, 8, ms: 4006, modal: MenuBox, menu: 2), B(9, 6, 9, ms: 5005, modal: MenuBox, menu: 2, snap: 7),
+         B(10, 6, 6, ms: 5006, modal: MenuBox, menu: 2), B(11, 7, 1, ms: 6005)],
+        [MenuSnap(1, 2, Protocol.SnapshotReasons.MenuOpen, 2, 1, "File"), MenuSnap(2, 3, Protocol.SnapshotReasons.TransientLast, 3, 2, "Edit"),
+         MenuSnap(3, 4, Protocol.SnapshotReasons.MenuChange, 4, 3, "Edit", "Undo"), MenuSnap(4, 6, Protocol.SnapshotReasons.TransientLast, 6, 4, "Edit", "Redo"),
+         MenuSnap(5, 7, Protocol.SnapshotReasons.MenuChange, 7, 5, "File", "New"), MenuSnap(6, 8, Protocol.SnapshotReasons.TransientLast, 8, 5, "File", "New"),
+         MenuSnap(7, 9, Protocol.SnapshotReasons.MenuChange, 9, 6, "Edit", "Redo"), MenuSnap(8, 10, Protocol.SnapshotReasons.TransientLast, 6, 6, "Edit", "Redo")],
+        [MenuLive(5, 3, "Edit", "Undo")]);
+
+    [Fact]
+    public void MenuStatesReachedWithArrowKeysAreFoundOnceOnTheirLastDraw()
+    {
+        var r = Run(ArrowWalk());
+        // The bar title, the opened drop-down, the selected item and the neighbouring drop-down. The first draw of a two-pass
+        // state, the return to an already found state and the cancelled close are not states of their own.
+        Assert.Equal(["c-2", "c-3", "c-5", "c-6", "c-8"], r.Candidates.Select(c => c.Id));
+        Assert.Equal([1L, 2L, 3L, 4L, 5L], r.Candidates.Select(c => c.AfterSequence));
+        Assert.Equal([CandidateKinds.MenuOpen, CandidateKinds.MenuChange, CandidateKinds.MenuChange, CandidateKinds.MenuChange, CandidateKinds.MenuChange],
+            r.Candidates.Select(c => c.Kind));
+        Assert.Equal([1L, 2L, null, 4L, 6L], r.Candidates.Select(c => c.SnapshotId));
+        Assert.Equal(EvidenceLevels.Inspection, r.Candidates[2].Evidence); // the last draw was sampled live, never the first draw's snapshot
+        Assert.All(r.Candidates, c => Assert.Equal(Stabilities.InputEnded, c.Stability));
+        Assert.Equal((3, 2), (r.Counters.Unsettled, r.Counters.Unchanged));
+    }
+
+    [Fact]
+    public void ArrowMenuProposalsKeepStepOrderAndReachReview()
+    {
+        var input = ArrowWalk();
+        var capture = new RecordingCaptureTimeline();
+        capture.Negotiate(Protocol.RecordFeatures.All);
+        capture.Merge(new([.. input.Events], 7, true, false, 0, 0, 0, 0, W, H, "Win32ConsoleDriver")
+            { Boundaries = [.. input.Boundaries], BoundaryNext = 11, Coverage = Full.Coverage });
+        capture.AddSnapshots(new([.. input.Snapshots], 8, 8, Full.Coverage!));
+        foreach (var sample in input.Inspections) capture.AddInspection(sample);
+        var conversion = RecordingConverter.Convert(input.Events, W, H);
+        var analysis = SmartRecordingAnalyzer.Analyze(input.Events, capture, conversion, W, H, true, []);
+        var review = new RecordingReviewModel(analysis, AssertionSuggester.Suggest(analysis, AssertionSuggester.TypedTexts(input.Events, conversion), 80, 25), // the smallest real grid is higher than H
+            conversion, []);
+        Assert.Equal([0, 1, 2, 3, 4], review.Checkpoints.Select(c => c.Proposal.InsertAfterStep)); // each behind the key that led to it
+        Assert.Equal(["File", "Edit", "Undo", "Redo", "New"], review.Checkpoints.Select(c => c.Assertions
+            .Single(a => a.Suggestion.Rule == AssertionProposer.RuleNames.MenuOpenSelected).Suggestion.Spec.Text));
+        Assert.Equal(review.Checkpoints.Count, review.Checkpoints.Select(c => c.CheckpointId).Distinct().Count());
+        // A state seen only by the live sample is offered but not preselected, as for every other proposal.
+        Assert.Equal([true, true, false, true, true], review.Checkpoints.Select(c => c.Accepted));
+    }
+
+    [Theory]
+    [InlineData("Undo", false)] // Down in a menu with nothing else to select: only the hint line or an attribute changed
+    [InlineData("Redo", true)]
+    public void AnArrowKeyIsAMenuStateOnlyWhenTheSelectionChanged(string selected, bool expected)
+    {
+        var r = Run(In([Key(1, Keys.kbAltE), Key(2, Keys.kbDown), Key(3, Keys.kbEsc)],
+            [Start(), B(2, 1, 2, modal: MenuBox, menu: 2, snap: 1), B(3, 2, 3, modal: MenuBox, menu: 2), B(4, 3, 1)],
+            [MenuSnap(1, 2, Protocol.SnapshotReasons.MenuOpen, 2, 1, "Edit", "Undo"), MenuSnap(2, 3, Protocol.SnapshotReasons.TransientLast, 3, 2, "Edit", selected)]));
+        Assert.Equal(expected ? ["c-2", "c-3"] : ["c-2"], r.Candidates.Select(c => c.Id));
+    }
+
+    [Fact]
+    public void ItemsPassedOnTheWayThroughAMenuAreNotStates()
+    {
+        // Down, Down stops at Save: Open was passed (even though it stayed long enough for a live sample).
+        var r = Run(In([Key(1, Keys.kbAltF), Key(2, Keys.kbDown, ms: 1000), Key(3, Keys.kbDown, ms: 2000), Key(4, Keys.kbEsc, ms: 3000)],
+            [Start(), B(2, 1, 2, modal: MenuBox, menu: 2, snap: 1), B(3, 2, 3, ms: 1005, modal: MenuBox, menu: 2),
+             B(4, 3, 4, ms: 2005, modal: MenuBox, menu: 2), B(5, 4, 1, ms: 3005)],
+            [MenuSnap(1, 2, Protocol.SnapshotReasons.MenuOpen, 2, 1, "File", "New"), MenuSnap(2, 4, Protocol.SnapshotReasons.TransientLast, 4, 3, "File", "Save")],
+            [MenuLive(3, 2, "File", "Open")]));
+        Assert.Equal(["c-2", "c-4"], r.Candidates.Select(c => c.Id));
+        Assert.Contains("File > Open -> File > Save", r.Candidates[1].Reason, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void ModalClosedByTheApplicationBeforeSettleStaysATransientWithItsOwnSnapshot()
     {

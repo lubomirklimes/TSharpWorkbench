@@ -145,7 +145,7 @@ internal static class SuggestionStatuses
     internal const string Rejected = "rejected";
 }
 
-/// <summary>A validated suggestion. <see cref="Spec"/> is final: valid unique deterministic Id, Severity <c>warning</c>,
+/// <summary>A validated suggestion. <see cref="Spec"/> is final: valid unique deterministic Id, Severity by <see cref="SuggestionSeverity"/>,
 /// v1-valid fields only (redacted when <see cref="Status"/> is <c>rejected</c> for sensitivity).</summary>
 /// <param name="Outcome">The evaluator's outcome on the captured evidence (PASS / FAIL / UNSUPPORTED), null when not evaluated.</param>
 /// <param name="Reason">Why it is not valid (unsupported/rejected), else null. Never contains the sensitive text.</param>

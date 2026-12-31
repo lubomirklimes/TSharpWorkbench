@@ -14,6 +14,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     {
         internal string[] Arguments { get; init; } = [];
         internal Dictionary<string, string> Environment { get; init; } = [];
+        internal string? ShutdownKey { get; init; }
     }
     private static readonly string[] Capabilities = ["network", "processes", "devices"];
     private readonly TDeskTop desktop;
@@ -23,6 +24,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     private readonly string[] preservedAllow;
     private readonly TInputLine name, executable, runs, store, arguments, processEnvironment;
     private readonly TCheckBoxes allow;
+    private readonly TRadioButtons shutdownKey;
     private readonly Line projectFile, runsNote, storeNote, notice, diagnosticsTop, diagnosticsBody;
     // Target diagnostics of the executable being edited, and the route to the full report (and Verify target).
     private readonly Func<string, TargetReport>? diagnose;
@@ -57,6 +59,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
     internal TInputLine ArgumentsField => arguments;
     internal TInputLine ProcessEnvironmentField => processEnvironment;
     internal TCheckBoxes AllowField => allow;
+    internal TRadioButtons ShutdownKeyField => shutdownKey;
     internal string NoticeText => notice.Current;
     internal string RunsNote => runsNote.Current;
     internal string StoreNote => storeNote.Current;
@@ -71,9 +74,9 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         public override void GetText(out string result) => result = string.Join("\n", Text.Split('\n').Select(l => WorkbenchText.Fit(l, size.x)));
     }
 
-    // 110x33 at every supported Workbench grid (120x36 leaves a 118x34 desktop), limited to the desktop. added the
-    // Target diagnostics group; the groups now follow each other without a blank row so the dialog stays within 34 rows.
-    internal static TRect Bounds(TDeskTop desktop) => new(0, 0, Math.Min(110, desktop.size.x - 2), Math.Min(33, desktop.size.y));
+    // 110x34 at every supported Workbench grid (120x36 leaves a 118x34 desktop), limited to the desktop. The groups
+    // follow each other without a blank row so the dialog stays within 34 rows.
+    internal static TRect Bounds(TDeskTop desktop) => new(0, 0, Math.Min(110, desktop.size.x - 2), Math.Min(34, desktop.size.y));
 
     internal WorkbenchPropertiesDialog(TDeskTop desktop, WorkbenchProject project, string target, string output, string? projectPath, int markedCount,
         Func<string, TargetReport>? diagnose = null, Action<string, bool>? openDiagnostics = null,
@@ -93,7 +96,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         TStaticText Info(int x, int y, int right, string value) => new(new(x, y, right, y + 1), value);
 
         // Insertion order is the Tab order: project, target, runs and baselines, capabilities, OK, Cancel.
-        // Mnemonics are unique in this dialog (n, e, b, a, f, t, d, r, s, m, o, w, p, v).
+        // Mnemonics are unique in this dialog (n, e, b, a, f, t, d, r, s, m, o, w, p, v, g, i, k, c, y).
         ProjectBox = new(new(2, 2, w - 2, 6), "Project");
         name = new(new(field, 1, Math.Min(edit, field + 60), 2), 128); Put(name, project.Name); ProjectBox.Insert(name);
         ProjectBox.Insert(new TLabel(new(1, 1, field, 2), "Project ~n~ame", name));
@@ -102,7 +105,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
 
         Insert(ProjectBox);
 
-        TargetBox = new(new(2, 6, w - 2, 13), "Target application");
+        TargetBox = new(new(2, 6, w - 2, 14), "Target application");
         executable = new(new(field, 1, edit, 2), 32768); Put(executable, target); TargetBox.Insert(executable);
         TargetBox.Insert(new TLabel(new(1, 1, field, 2), "~E~xecutable", executable));
         TargetBox.Insert(new TButton(new(browse, 1, gw - 2, 3), "~B~rowse...", BrowseExecutable, ButtonConstants.bfNormal));
@@ -112,13 +115,18 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         PrepareButton = new TButton(new(browse, 3, gw - 2, 5), "Prep~a~re...", PrepareTarget, ButtonConstants.bfNormal); TargetBox.Insert(PrepareButton);
         processEnvironment = new(new(field, 3, edit, 4), 16384); Put(processEnvironment, System.Text.Json.JsonSerializer.Serialize(project.TargetEnvironment)); TargetBox.Insert(processEnvironment);
         TargetBox.Insert(new TLabel(new(1, 3, field, 4), "Process en~v~ JSON", processEnvironment));
-        TargetBox.Insert(Info(2, 4, field, "Scenario files")); TargetBox.Insert(Info(field + 1, 4, edit, Fit(ScenarioFiles(project), edit - field - 1)));
-        TargetBox.Insert(Info(field + 1, 5, text, "Arguments: [" + "\"arg\"" + "]. Process environment: {" + "\"NAME\":\"value\"" + "}."));
+        TargetBox.Insert(Info(field + 1, 4, edit, "Arguments: [" + "\"arg\"" + "]. Process environment: {" + "\"NAME\":\"value\"" + "}."));
+        // Sent by the normal proxy shutdown only (TargetLaunch.ShutdownKeys); the first choice sends nothing.
+        shutdownKey = new(new(28, 5, 52, 6), Items(["None", .. TargetLaunch.ShutdownKeys])) { value = (uint)(ShutdownKeyIndex(project.ProxyShutdownKey) + 1) };
+        TargetBox.Insert(shutdownKey);
+        TargetBox.Insert(new TLabel(new(1, 5, 28, 6), "Shutdown confirmation ke~y~", shutdownKey));
+        TargetBox.Insert(Info(53, 5, text, "Answers the target's own quit question after a run."));
+        TargetBox.Insert(Info(2, 6, field, "Scenario files")); TargetBox.Insert(Info(field + 1, 6, text, Fit(ScenarioFiles(project), text - field - 1)));
         Insert(TargetBox);
 
         // Compact readiness of the edited executable (static inspection; nothing is started). Details opens the full report,
         // Target Diagnostics, which is the one home of Verify target (no second Verify button here).
-        DiagnosticsBox = new(new(2, 13, w - 2, 18), "Target diagnostics");
+        DiagnosticsBox = new(new(2, 14, w - 2, 19), "Target diagnostics");
         diagnosticsTop = new Line(new(2, 1, gw - 2, 2)); DiagnosticsBox.Insert(diagnosticsTop);
         diagnosticsBody = new Line(new(2, 2, gw - 36, 4)); DiagnosticsBox.Insert(diagnosticsBody);
         // TSW PRODUCT-3: Fix Issues first (the remedy next to the problem), enabled only while there is something it addresses.
@@ -126,7 +134,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         DiagnosticsBox.Insert(new TButton(new(gw - 16, 2, gw - 2, 4), "~D~etails...", TargetDetails, ButtonConstants.bfNormal));
         Insert(DiagnosticsBox);
 
-        RunsBox = new(new(2, 18, w - 2, 24), "Runs and baselines");
+        RunsBox = new(new(2, 19, w - 2, 25), "Runs and baselines");
         runs = new(new(field, 1, edit, 2), 32768); Put(runs, output.Trim().Length == 0 ? automaticRuns : output); RunsBox.Insert(runs);
         RunsBox.Insert(new TLabel(new(1, 1, field, 2), "~R~uns folder", runs));
         RunsBox.Insert(new TButton(new(browse, 1, gw - 2, 3), "Brow~s~e...", BrowseRuns, ButtonConstants.bfNormal));
@@ -137,7 +145,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         storeNote = new Line(new(field + 1, 4, edit, 5)); RunsBox.Insert(storeNote);
         Insert(RunsBox);
 
-        CapabilitiesBox = new(new(2, 24, w - 2, 28), "Capabilities the target may use");
+        CapabilitiesBox = new(new(2, 25, w - 2, 29), "Capabilities the target may use");
         allow = new(new(2, 1, 56, 2), Items("Net~w~ork", "Child ~p~rocesses", "Dev~i~ces"));
         allow.value = (project.Allow.Contains("network") ? 1u : 0u) | (project.Allow.Contains("processes") ? 2u : 0u) | (project.Allow.Contains("devices") ? 4u : 0u);
         CapabilitiesBox.Insert(allow);
@@ -153,6 +161,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
         Refresh();
     }
 
+    private static int ShutdownKeyIndex(string? key) => key is null ? -1 : TargetLaunch.ShutdownKeys.ToList().IndexOf(key);
     internal void FocusExecutable() => Enter(executable);
     // Focus with the whole value selected, so typing replaces it. A field alone in its group box keeps sfSelected while
     // focus is in another group, so the framework's select-on-entry does not run when keyboard focus comes back to it.
@@ -295,7 +304,7 @@ internal sealed class WorkbenchPropertiesDialog : TDialog
             var env = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(processEnvironment.Data) ?? throw new ArgumentException("Process environment must be a JSON object.");
             if (args.Any(a => a is null || a.Contains('\0')) || env.Any(e => string.IsNullOrWhiteSpace(e.Key) || e.Key.Contains('=') || e.Key.Contains('\0') || e.Value is null || e.Value.Contains('\0')))
                 throw new ArgumentException("Arguments and environment must contain valid strings; environment names cannot contain '='.");
-            return new(projectName, exe, folder, baselines, [.. selected, .. preservedAllow]) { Arguments = args, Environment = env };
+            return new(projectName, exe, folder, baselines, [.. selected, .. preservedAllow]) { Arguments = args, Environment = env, ShutdownKey = shutdownKey.value == 0 ? null : TargetLaunch.ShutdownKeys[(int)shutdownKey.value - 1] };
         }
         catch (System.Text.Json.JsonException) { throw new ArgumentException("Use a JSON string array for arguments and a JSON string object for process environment."); }
     }

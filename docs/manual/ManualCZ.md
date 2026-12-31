@@ -120,11 +120,14 @@ Otevřete **Settings → Project…** nebo stiskněte **F4**.
 1. V části **Project** upravte název projektu.
 2. V části **Target application** vyberte přes **Browse…** spustitelný soubor testované aplikace.
 3. Potřebuje-li aplikace argumenty nebo proměnné prostředí procesu, vyplňte **Arguments JSON** a **Process env JSON**.
-4. Zkontrolujte diagnostický souhrn v **Target diagnostics**. **Details…** otevře podrobnosti.
-5. V **Runs and baselines** nastavte adresář běhů a případně manifest referenčních dat.
-6. Potvrďte pomocí **OK**. Po načtení katalogu zkontrolujte dostupnost scénářů.
+4. Ptá-li se aplikace před ukončením na potvrzení, nastavte **Shutdown confirmation key** (Alt+Y) na **kbEnter**. Jinak ponechte **None**.
+5. Zkontrolujte diagnostický souhrn v **Target diagnostics**. **Details…** otevře podrobnosti.
+6. V **Runs and baselines** nastavte adresář běhů a případně manifest referenčních dat.
+7. Potvrďte pomocí **OK**. Po načtení katalogu zkontrolujte dostupnost scénářů.
 
 Argumenty se zadávají jako JSON pole řetězců, například `["--verbose", "--demo"]`. Proměnné procesu mají podobu JSON objektu, například `{"LANG":"cs_CZ"}`. Tato pole nastavují spouštěný proces; profily Environment se spravují samostatně.
+
+**Shutdown confirmation key** se pošle jednou, když Workbench po dokončeném scénáři zavírá aplikaci. Odpoví výchozím tlačítkem na dotaz aplikace, proto klávesu použijte jen tehdy, když toto tlačítko ukončení potvrzuje. Bez ní taková aplikace čeká na odpověď a test skončí jako TimedOut, i když jeho kontroly prošly. Klávesa není krokem scénáře a při neúspěchu scénáře se neposílá; potvrzení, které chcete testovat, patří do scénáře jako krok klávesy s checkpointem. Aplikace, která se neukončí ani s klávesou, se dál hlásí jako TimedOut.
 
 V části **Capabilities the target may use** povolte jen schopnosti potřebné pro daný test, například síť nebo podřízené procesy. **Cancel** ponechá původní nastavení.
 
@@ -351,7 +354,7 @@ Operace s kroky:
 | Výběr více kroků | Shift+↑ / Shift+↓ | Rozšíří výběr souvislého rozsahu. |
 | **Record…** | Tlačítko v editoru | Otevře nahrávání interakce s aplikací. |
 
-Operace s dokumentem jsou na samostatném řádku: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor** a **Close**. **Alt+V** provede validaci; **Ctrl+S** uloží scénář, **Alt+A** otevře Save As a **Alt+L** externí editor.
+Operace s dokumentem jsou na samostatném řádku: **Metadata…**, **Validate**, **Save**, **Save as…**, **External editor** a **Close**. **Alt+V** provede validaci; **Ctrl+S** uloží scénář, **Alt+A** otevře Save As a **Alt+L** externí editor. **Save as…** není dostupné u scénáře spravovaného v projektu; ten uchová v projektu Save.
 
 V **Add Step** vyberte druh kroku a potvrďte **Choose**, Enterem nebo dvojklikem. V editoru kroku **OK** přijme změny, **Cancel** je zahodí. Společné pole **Note** je poznámka pro čtenáře scénáře. **Change kind…** umožní zvolit jiný druh; při změně druhu se zachová poznámka a parametry nového druhu je třeba vyplnit znovu. Mezi oběma sémantickými druhy zůstane i cíl.
 
@@ -480,7 +483,7 @@ Prvek označený **blocked** je za otevřeným dialogem. **Incomplete** znamená
 V editoru Checkpoint zvolte **Add…**, vyberte druh podmínky a vyplňte jeho formulář. Existující assertion otevřete přes **Edit…** nebo Enter. Všechny druhy mají:
 
 - **Assertion ID**: stabilní identifikátor, jedinečný v rámci checkpointu; například `dialog-title`.
-- **Severity**: **error** pro chybu nebo **warning** pro upozornění. Závažnost se zaznamená spolu s výsledkem kontroly.
+- **Severity**: **error** pro chybu nebo **warning** pro upozornění. Závažnost se zaznamená spolu s výsledkem kontroly. Neúspěšná kontrola se závažností error znamená neúspěch testu; neúspěšná kontrola se závažností warning ponechá výsledek **Passed with warnings**. Nové kontroly navržené recorderem mají závažnost error; jen hloubka menu a layout audit mají závažnost warning. Závažnost můžete změnit zde nebo už v dialogu **Review Proposals**; vaše volba zůstane zachována a kontroly, které už ve scénáři jsou, se nemění.
 - Vlastní parametry daného druhu.
 
 **OK** přijme assertion do rozepsaného checkpointu. Poté potvrďte i checkpoint a uložte scénář. **Cancel** v kterékoli vnořené editaci zahodí její rozepsané změny.
@@ -729,7 +732,7 @@ Recorder převede interakci ve skutečném okně targetu na vstupní kroky scén
 | Délka prodlev mezi vstupy | Časové pauzy se nepřevádějí na čekací kroky. Záznam proto neslibuje přehrání stejným tempem. |
 | Checkpointy, assertions a baselines | Smart Capture navrhuje checkpointy a assertions podle zachyceného stavu ke kontrole. Baselines stále vyžadují výslovné schválení. |
 
-Smart Capture je ve výchozím nastavení zapnutý a může navrhnout checkpointy pro zachycené dialogy a další významné stavy. Návrhy zkontrolujte a doplňte kontroly, které chybějí. Při vypnutém Smart Capture přidávejte checkpointy ručně. Pro čekání na požadovaný stav při přehrávání použijte retry checkpointu. Podrobnosti uvádí [průvodce Smart Recorderem](../recorder.md) v angličtině.
+Smart Capture je ve výchozím nastavení zapnutý a může navrhnout checkpointy pro zachycené dialogy a další významné stavy. Návrhy zkontrolujte a doplňte kontroly, které chybějí. V nabídkách navrhuje otevřené menu a každý název nebo položku, na které se výběr zastaví, i při ovládání šipkami; názvy a položky, přes které jen projdete, nenavrhuje. Při vypnutém Smart Capture přidávejte checkpointy ručně. Pro čekání na požadovaný stav při přehrávání použijte retry checkpointu. Podrobnosti uvádí [průvodce Smart Recorderem](../recorder.md) v angličtině.
 
 ### 8.4 Kontrola a vložení do scénáře
 
@@ -741,6 +744,8 @@ V dialogu **Review Proposals** zkontrolujte umístění checkpointů, podklady, 
 | **Insert at selection** | Do místa aktuálního výběru v editoru. |
 | **Replace selection** | Namísto vybraného rozsahu kroků. Před potvrzením zkontrolujte výběr. |
 | **Discard** | Nepoužitý záznam zahodí. |
+
+Každé nahrávání spouští aplikaci znovu. Pokud scénář už kroky má, mohou aplikaci při přehrávání zanechat v jiném stavu, než ve kterém záznam začínal. **Append** na to upozorní a zeptá se, zda pokračovat; **Cancel** nic nezmění a záznam ponechá. Pokud ještě nejsou přijaté některé návrhy, jsou obě upozornění v jednom dialogu. Stejné omezení platí pro **Insert at selection** a **Replace selection**, které se neptají. Workbench výchozí stav záznamu neobnovuje; pokud se stavy liší, nahrajte celý postup znovu.
 
 Pokud záznam obsahuje kroky, které jste dosud nevložili, při zahození se může zobrazit **Discard Recording?**.
 
@@ -866,9 +871,10 @@ Výsledek má několik vrstev. Vždy nejprve zjistěte, **kterou vrstvu daný st
 | Stav v rozhraní | Kde se s ním setkáte | Význam | Doporučený další postup |
 | --- | --- | --- | --- |
 | **Passed / PASS** | Provedení, funkční výsledek nebo jednotlivá assertion | V dané vrstvě je očekávání splněno. U assertions PASS znamená splněnou podmínku. | Zkontrolovat i ostatní vrstvy a případná upozornění; uložit projektové výsledky. |
+| **Passed with warnings** | Provedení, Overall nebo souhrn běhu | Všechny kontroly se závažností error prošly a nejméně jedna se závažností warning neprošla. Test se počítá jako úspěšný. | Otevřít checkpoint označený **warning** a přečíst neúspěšnou kontrolu; odstranit příčinu, opravit kontrolu, nebo změnit její závažnost na error, pokud o testu rozhoduje. |
 | **Failed / FAIL** | Provedení, funkční výsledek nebo assertion | Požadavek nebyl splněn, případně provedení nedopadlo podle očekávání. | Otevřít neúspěšný checkpoint a jeho Expected/Actual, zprávu a evidence; rozlišit chybu aplikace od chybného scénáře. |
 | **Skipped / SKIPPED** | Kombinace test × prostředí nebo položka výsledku | Kombinace či kontrola nebyla provedena; důvod je v detailu. Profil cizího OS je typický příklad. | Přečíst důvod, zvolit podporované prostředí nebo splnit uvedenou podmínku a spustit znovu. Nevybraný pár v konfiguraci není Skipped. |
-| **Unsupported / UNSUPPORTED** | Assertion nebo nepodporovaná kontrola | Podmínku nelze vyhodnotit, například chybí strom prvků nebo požadovaná diagnostická podpora. | Ověřit požadovanou evidence, schopnosti targetu a parametry kontroly. Tento stav není potvrzením správnosti aplikace. |
+| **Unsupported / UNSUPPORTED** | Assertion nebo nepodporovaná kontrola | Podmínku nelze vyhodnotit, například chybí strom prvků nebo požadovaná diagnostická podpora. | Ověřit požadovanou evidence, schopnosti targetu a parametry kontroly. Tento stav není potvrzením správnosti aplikace; Results jej počítá zvlášť, ani jako úspěch, ani jako upozornění. |
 | **Missing / MISSING / BaselineMissing** | Vizuální porovnání | Pro konkrétní slot není použitelná schválená reference. | Ověřit identitu prostředí a úložiště; zachovat a prohlédnout kandidáta a správný stav výslovně schválit. Pak provést nový běh. |
 | **Mismatch / MISMATCH** | Vizuální porovnání | Zachycení se liší od schválené reference ve znacích nebo atributech buněk. | Otevřít Compare, projít Diff/Expected/Actual; chybu opravit, záměrnou změnu po kontrole schválit jako novou referenci. |
 | **Match / MATCH** | Vizuální porovnání | Zachycení odpovídá použité referenci podle pravidel porovnání. | Ještě zkontrolovat Functional a Overall. |
@@ -885,7 +891,7 @@ V příkladu s dialogem může assertion titulku skončit PASS a Functional Pass
 
 <p align="center"><img src="runs-windows/results.png" alt="Results — provedení testu, checkpointy a podrobnosti výsledku" width="1000"></p>
 
-Přepínač **All / Problems only** pomáhá omezit přehled na problémové položky. Enter otevře podrobnosti vybrané položky, Tab přechází mezi panely. Prohlédněte skutečnou a očekávanou hodnotu assertions a zachycené podklady.
+Přepínač **All / Problems only** pomáhá omezit přehled na problémové položky včetně Passed with warnings; položky s čistým výsledkem Passed skryje. Enter otevře podrobnosti vybrané položky, Tab přechází mezi panely. Prohlédněte skutečnou a očekávanou hodnotu assertions a zachycené podklady.
 
 Rozlišujte funkční výsledek, výsledek vizuálního porovnání a celkový **Overall**. Úspěšné provedení kroků při chybějící nebo odlišné vizuální referenci ještě nemusí znamenat Overall Passed. **UNSUPPORTED** znamená nedostatek potřebných podkladů či podpory; **Skipped** znamená neprovedenou kombinaci s uvedeným důvodem.
 
@@ -1052,7 +1058,7 @@ Pokud vytváření scénáře požaduje souborovou cestu, vyberte složku a pone
 
 <p align="center"><img src="file-pickers/WorkbenchDialog-Savescenarioas.png" alt="Save scenario as — jiná cesta nebo kopie dokumentu scénáře" width="1000"></p>
 
-Přes **Save as…** v Scenario Editoru zadejte jiný název či cestu a potvrďte **OK**. Tuto volbu použijte také k uchování rozepsané verze při souběžné změně původního souboru. Zadání jiného názvu souboru samo nemění stabilní ID scénáře; před případným připojením dalšího dokumentu do projektu zkontrolujte jedinečnost jeho ID. Pokud cíl existuje, může následovat potvrzení přepsání.
+U souboru scénáře mimo projekt použijte **Save as…** v Scenario Editoru: zadejte jiný název či cestu a potvrďte **OK**. Tuto volbu použijte také k uchování rozepsané verze při souběžné změně původního souboru. Zadání jiného názvu souboru samo nemění stabilní ID scénáře; před případným připojením dalšího dokumentu do projektu zkontrolujte jedinečnost jeho ID. Pokud cíl existuje, může následovat potvrzení přepsání.
 
 #### Unsaved Project Changes — změny projektu
 
@@ -1077,7 +1083,7 @@ Když se otevřený soubor změní mimo editor, zvolte podle toho, kterou práci
 | Volba | Důsledek |
 | --- | --- |
 | **Reload** | Načte verzi z disku a zahodí rozepsané úpravy v tomto editoru. |
-| **Save as…** | Zachová rozepsané úpravy uložením do jiného souboru. |
+| **Save as…** | Zachová rozepsané úpravy uložením do jiného souboru. U scénáře spravovaného v projektu se nenabízí. |
 | **Cancel** | Přeruší rozhodnutí a vrátí vás do editoru. |
 
 #### Replace File — existující cílový soubor

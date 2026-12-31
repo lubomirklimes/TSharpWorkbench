@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using TSharpVision;
 using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
@@ -556,9 +557,11 @@ internal sealed class WorkbenchRecordingWindow : TWindow
             {
                 case 0: if (owner is TDeskTop desktop) OpenReview(desktop); return;
                 case 1: replaceConfirmed = true; break;
-                default: notifications.Info("Nothing was inserted; the recording and your review decisions are kept."); return;
+                default: notifications.Info(NothingInserted); return;
             }
         }
+        else if (FreshStartApplies(mode) && Choose(AppendTitle, FreshStart + " Continue appending?", ["~A~ppend", "Cancel"], 0) != 0)
+        { notifications.Info(NothingInserted); return; }
         try
         {
             // Accepted proposals only (the converter's steps exactly when nothing was accepted).
@@ -576,7 +579,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
                 if (!m.Ok) { notifications.Warning("Record: " + m.Problems[0] + " Nothing was inserted."); return; }
                 steps = m.Steps;
                 int skipped = r.Checkpoints.Count - r.AcceptedCount;
-                added = $"{m.Checkpoints} accepted checkpoint{(m.Checkpoints == 1 ? "" : "s")} with {m.Assertions} assertion{(m.Assertions == 1 ? "" : "s")} (severity warning) "
+                added = $"{m.Checkpoints} accepted checkpoint{(m.Checkpoints == 1 ? "" : "s")} with {m.Assertions} assertion{(m.Assertions == 1 ? "" : "s")}{Severities(m)} "
                     + "were included; check them before you rely on them." + (m.Renamed.Count > 0 ? " Renamed to avoid duplicate IDs: " + string.Join(", ", m.Renamed) + "." : "")
                     + (skipped > 0 ? $" {skipped} other proposal{(skipped == 1 ? " was" : "s were")} not accepted and not inserted." : "");
             }
@@ -591,6 +594,22 @@ internal sealed class WorkbenchRecordingWindow : TWindow
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException) { notifications.Warning("Record: " + ex.Message); }
     }
+
+    // How many of the inserted assertions fail the scenario and how many only warn, as they were left in Review.
+    private static string Severities(ReviewMaterialization m)
+    {
+        if (m.Assertions == 0) return "";
+        int warnings = m.Steps.Where(s => s.Kind == "checkpoint").SelectMany(s => (s.Node("assertions") as JsonArray ?? []).OfType<JsonObject>())
+            .Count(a => (a["severity"]?.GetValue<string>() ?? ScenarioSchemaV1.DefaultSeverity(a["kind"]!.GetValue<string>())) == AssertionSeverity.Warning);
+        return $" (severity: {m.Assertions - warnings} error, {warnings} warning)";
+    }
+
+    // Every recording starts a new target, so steps before an appended recording may have left another state. This cannot be
+    // checked here, only pointed out: once, in the same dialog as the proposals that were not accepted.
+    private bool FreshStartApplies(RecordedInsertMode mode) => mode == RecordedInsertMode.Append && Editor.Document.Steps.Count > 0;
+    internal const string AppendTitle = "Append Recording";
+    internal const string FreshStart = "This recording started from a fresh target. Earlier scenario steps may leave the application in a different state.";
+    private const string NothingInserted = "Nothing was inserted; the recording and your review decisions are kept.";
 
     internal const string PendingTitle = "Proposals Not Accepted";
     internal static readonly string[] PendingOptions = ["~B~ack to Review", "~I~nsert accepted only"];
@@ -609,6 +628,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
         if (r.UnrepresentableCheckpoints + r.NotInsertableAssertions > 0)
             lines.Add($"Not insertable in any case (not affected by this choice): {N(r.UnrepresentableCheckpoints, "proposal")} that cannot be placed, "
                 + $"{N(r.NotInsertableAssertions, "assertion")} that cannot be checked or were withheld.");
+        if (FreshStartApplies(mode)) lines.Add(FreshStart);
         if (mode == RecordedInsertMode.ReplaceSelection)
             lines.Add($"Replace removes the {N(Editor.Selection.Count, "selected step")} from the editor (nothing is saved until you Save).");
         lines.Add("Back to Review lets you accept them first; Cancel inserts nothing.");

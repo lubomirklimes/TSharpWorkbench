@@ -167,7 +167,17 @@ public sealed class RecorderTests
                 await Shot(bridge, "after", "recording-review");
                 // Apply: Append puts the steps into the editor (never saved) and closes the recording window.
                 int before2 = await Invoke(bridge, () => editor.Document.Steps.Count);
-                await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.AppendCommand));
+                // The scenario has steps: the question about the fresh start comes first. Esc changes nothing, Enter appends.
+                bool Asking() => app.DeskTop!.TopView() is TDialog d && d.title == WorkbenchRecordingWindow.AppendTitle;
+                Task append = bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.AppendCommand));
+                await Until(bridge, Asking);
+                await Shot(bridge, "after", "append-fresh-start");
+                ProjectInformationUxTests.Press(Keys.kbEsc); await append;
+                Assert.Equal(before2, await Invoke(bridge, () => editor.Document.Steps.Count));
+                Assert.Same(window, await Invoke(bridge, () => WorkbenchRecordingWindow.Active));
+                append = bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.AppendCommand));
+                await Until(bridge, Asking);
+                ProjectInformationUxTests.Press(Keys.kbEnter); await append;
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
                 Assert.Equal(before2 + 6, await Invoke(bridge, () => editor.Document.Steps.Count));
                 Assert.True(await Invoke(bridge, () => editor.Document.Dirty));

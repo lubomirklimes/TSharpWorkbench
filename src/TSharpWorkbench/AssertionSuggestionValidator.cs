@@ -40,8 +40,8 @@ internal static partial class AssertionSuggestionValidator
     /// <summary>Kinds decidable on cells alone (allowed when the evidence is not semantic).</summary>
     internal static readonly string[] CellKinds = [AssertionKinds.ScreenContains, AssertionKinds.TextAt];
 
-    /// <summary>Turns raw candidates into final suggestions (valid / unsupported / rejected), deterministic ids, severity
-    /// warning, default selection. Same input → same output. Returns one suggestion per distinct candidate (duplicates dropped).</summary>
+    /// <summary>Turns raw candidates into final suggestions (valid / unsupported / rejected), deterministic ids, default
+    /// severity (<see cref="SuggestionSeverity"/>), default selection. Same input → same output. Returns one suggestion per distinct candidate (duplicates dropped).</summary>
     internal static IReadOnlyList<AssertionSuggestion> Validate(IReadOnlyList<AssertionCandidate> candidates, CheckpointEvidence evidence,
         ValidationContext context)
     {
@@ -69,7 +69,7 @@ internal static partial class AssertionSuggestionValidator
         {
             var findings = sensitive.Inspect(candidate.Spec);
             string id = UniqueId(findings.Count > 0 ? null : candidate.Spec.Id, candidate.Spec.Kind, used);
-            var spec = candidate.Spec with { Id = id, Severity = AssertionSeverity.Warning };
+            var spec = candidate.Spec with { Id = id, Severity = SuggestionSeverity.Default(candidate.Spec.Kind, candidate.Origin) };
             if (findings.Count > 0) spec = Redact(spec);
 
             var (status, reason, outcome, final) = Decide(spec, findings, evidence, context, sensitive);
