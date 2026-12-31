@@ -57,6 +57,8 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     internal static Func<string, bool>? FixIssues { get; set; }
     /// <summary>The same for a display driver (target executable, driver) that the target's deployment does not have.</summary>
     internal static Func<string, string, bool>? FixDriver { get; set; }
+    /// <summary>Test seam: what the desktop is said to offer a driver's window (null = ask this system).</summary>
+    internal static Func<string, string?>? WindowCheck { get; set; }
     /// <summary>The review opened automatically after Stop (once per recording).</summary>
     internal bool AutoReviewed => autoReviewed;
     /// <summary>The user chose to record this session without Smart capture (old target Proxy); the setting is unchanged.</summary>
@@ -373,7 +375,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     private uint shownBackend;
 
     // Why the chosen window cannot open on this desktop; a session of a test needs none.
-    private string? WindowProblem() => SessionFactory is null ? WorkbenchCapabilities.WindowUnavailable(SelectedBackend) : null;
+    private string? WindowProblem() => SessionFactory is null ? (WindowCheck ?? WorkbenchCapabilities.WindowUnavailable)(SelectedBackend) : null;
     // What to know before recording in a console or terminal, whose application gets the mouse and keys first.
     internal static string WindowAdvice(string backend) => backend switch
     {

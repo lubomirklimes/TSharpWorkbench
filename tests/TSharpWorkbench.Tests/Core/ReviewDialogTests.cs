@@ -292,6 +292,42 @@ public sealed class ReviewDialogTests
         });
     }
 
+    // A row is cut with an ellipsis in the last cell beside the scroll bar, and the Evidence column of the rows and of the header
+    // appears at the same width.
+    [Theory]
+    [InlineData(80, 25)]
+    [InlineData(96, 30)]
+    [InlineData(97, 30)]
+    [InlineData(98, 30)]
+    [InlineData(120, 36)]
+    public async Task RowsEndBesideTheScrollBarAndStandBelowTheHeader(int width, int height)
+    {
+        var p = Proposal("rec-a-long-checkpoint-name", 0);
+        var model = Model([new(p, EvidenceOf(p), Enumerable.Range(0, 30).Select(i => Valid(p.Id, "text-" + i, "screen-contains", text: new string('m', 20 + i * 4))).ToArray(), false, null, 80, 25)]);
+        await Run(width, height, async (app, bridge) =>
+        {
+            var s = await Open(app, bridge, model);
+            for (int page = 0; page < 3; page++)
+            {
+                await bridge.Invoke(() =>
+                {
+                    var list = s.Dialog.List; var at = list.MakeGlobal(new TPoint(0, 0)); string[] screen = Rows(); int cells = list.size.x - 1;
+                    bool evidence = screen[at.y - 1].Contains("Evidence", StringComparison.Ordinal);
+                    for (int y = 0; y < Math.Min(list.size.y, list.range - list.topItem); y++)
+                    {
+                        string row = screen[at.y + y].Substring(at.x + 1, cells).TrimEnd(), full = ReviewRowText.Format(s.Dialog.Rows[list.topItem + y], model, evidence ? 90 : 89);
+                        Assert.Equal(full.Length <= cells ? full.TrimEnd() : full[..(cells - 1)] + "…", row);
+                    }
+                    Assert.Equal('▲', screen[at.y][at.x + list.size.x]);
+                });
+                await Capture(bridge, "width-review-" + page);
+                await s.Key(Keys.kbPgDn);
+            }
+            await s.Key(Keys.kbAltC);
+            Assert.False(await s.Closed());
+        });
+    }
+
     // ── cancel semantics ─────────────────────────────────────────────────────────────────────────────────────────────
 
     [Theory]

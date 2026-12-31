@@ -72,7 +72,7 @@ internal sealed class WorkbenchResultsDialog : RememberedWindow
             FocusItemNum(Math.Clamp(focus, 0, Math.Max(0, rows.Length - 1))); DrawView();
         }
         public override string GetText(int item, int maxChars) =>
-            WorkbenchText.Fit(Rows.ElementAtOrDefault(item) ?? (item == 0 && Rows.Length == 0 ? Empty : ""), maxChars);
+            WorkbenchText.Fit(Rows.ElementAtOrDefault(item) ?? (item == 0 && Rows.Length == 0 ? Empty : ""), WorkbenchText.Shown(maxChars));
     }
     private sealed class ExecutionList(TRect bounds, TScrollBar scroll) : TextList(bounds, scroll);
     private sealed class InspectorList(TRect bounds, TScrollBar scroll) : TextList(bounds, scroll)

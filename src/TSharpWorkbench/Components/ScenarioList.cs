@@ -76,10 +76,11 @@ internal sealed class ScenarioList : TListBox
     {
         if (item < 0 || item >= visible.Length) return string.Empty;
         var s = visible[item];
-        var (name, id, note) = Widths(maxChars);
+        int shown = WorkbenchText.Shown(maxChars);
+        var (name, id, note) = Widths(shown + 1); // the list's own width, as in the header
         string text = (marked.Contains(s.Id) ? "[x] " : "[ ] ") + WorkbenchText.Column(s.Name, name) + " " + WorkbenchText.Column(s.Id, id) + " "
             + WorkbenchText.Column(s.Grid.Describe(), Grids) + WorkbenchText.Column(LastResult?.Invoke(s) ?? "-", Last) + WorkbenchText.Fit(Note?.Invoke(s) ?? "", note);
-        return WorkbenchText.Fit(text.TrimEnd(), maxChars);
+        return WorkbenchText.Fit(text.TrimEnd(), shown);
     }
     public override void HandleEvent(ref TEvent ev)
     {

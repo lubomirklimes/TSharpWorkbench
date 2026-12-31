@@ -435,8 +435,8 @@ public sealed class RecorderUxTests
         string root = Temp(), home = Path.Combine(root, "home");
         var previous = WorkbenchScenarioEditorWindow.RecordRequested;
         // Not a matter of this test: whether the machine that runs it has a desktop and a terminal application.
-        var desktop = new Dictionary<string, string?>();
-        if (!OperatingSystem.IsWindows()) foreach (var (name, value) in new[] { ("DISPLAY", ":0"), ("TERMINAL", "/bin/sh") }) { desktop[name] = Environment.GetEnvironmentVariable(name); Environment.SetEnvironmentVariable(name, value); }
+        WorkbenchRecordingWindow.WindowCheck = _ => null;
+        var desktop = new[] { "DISPLAY", "WAYLAND_DISPLAY", "TERMINAL" }.ToDictionary(n => n, Environment.GetEnvironmentVariable);
         try
         {
             string project = SaveProject(root, new WorkbenchProject { Name = "Recorder", Target = TestWorkbenchHostTests.SampleTarget, OutputRoot = Path.Combine(root, "runs"), ProxyBackend = "SDLGpuDriver" });
@@ -476,19 +476,29 @@ public sealed class RecorderUxTests
                 await bridge.Invoke(() => window.ChooseBackendForTesting(WorkbenchRecorder.Backends[0])); await Settle(bridge);
                 Assert.Contains("Pick (Alt+K), then", await Text(bridge, window));
                 await Shot(bridge, "ready-text-window");
-                if (!OperatingSystem.IsWindows())
+                // No desktop: the reason is there before Start, and Start repeats it instead of offering the driver.
+                async Task NoDesktop()
                 {
-                    // No desktop: the reason is there before Start, and Start repeats it.
-                    Environment.SetEnvironmentVariable("DISPLAY", null); string? wayland = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"); Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", null);
-                    try
-                    {
-                        title = null;
-                        Assert.Contains("needs a desktop", (await Text(bridge, window)).ReplaceLineEndings(" "));
-                        await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.StartCommand));
-                        Assert.Null(title); Assert.Contains("needs a desktop", app.Notifications.History[^1].Message);
-                    }
-                    finally { Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", wayland); }
+                    title = null; int before = asked.Count;
+                    Assert.Contains("needs a desktop", (await Text(bridge, window)).ReplaceLineEndings(" "));
+                    await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.StartCommand));
+                    Assert.Null(title); Assert.Contains("needs a desktop", app.Notifications.History[^1].Message);
+                    Assert.Null(await Invoke(bridge, () => window.Session)); Assert.Equal(before, asked.Count);
                 }
+                WorkbenchRecordingWindow.WindowCheck = driver => OwnedTerminalProcess.Unavailable(driver, false, _ => null);
+                await NoDesktop();
+                // This system's own check. Only on Linux do these variables tell of a desktop; without them, Windows and macOS go on to the driver.
+                WorkbenchRecordingWindow.WindowCheck = null;
+                foreach (string name in desktop.Keys) Environment.SetEnvironmentVariable(name, null);
+                if (OperatingSystem.IsLinux())
+                {
+                    await NoDesktop();
+                    Environment.SetEnvironmentVariable("DISPLAY", ":0"); Environment.SetEnvironmentVariable("TERMINAL", "/bin/sh");
+                }
+                title = null; answer = -1;
+                Assert.DoesNotContain("needs a desktop", (await Text(bridge, window)).ReplaceLineEndings(" "));
+                await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.StartCommand));
+                Assert.Equal(WorkbenchRecordingWindow.MissingDriverTitle, title); Assert.Null(await Invoke(bridge, () => window.Session));
                 await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.DiscardCommand));
                 await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
             });
@@ -496,7 +506,7 @@ public sealed class RecorderUxTests
         finally
         {
             foreach (var (name, value) in desktop) Environment.SetEnvironmentVariable(name, value);
-            RecordingProxyProbe.Override = null; WorkbenchRecordingWindow.Chooser = null; WorkbenchRecordingWindow.FixDriver = null;
+            RecordingProxyProbe.Override = null; WorkbenchRecordingWindow.Chooser = null; WorkbenchRecordingWindow.FixDriver = null; WorkbenchRecordingWindow.WindowCheck = null;
             WorkbenchScenarioEditorWindow.RecordRequested = previous; Delete(root);
         }
     }

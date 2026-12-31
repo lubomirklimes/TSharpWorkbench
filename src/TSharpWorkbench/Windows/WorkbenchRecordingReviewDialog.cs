@@ -296,7 +296,7 @@ internal sealed class WorkbenchRecordingReviewDialog : TDialog
     private sealed class ReviewList(WorkbenchRecordingReviewDialog dialog, TRect bounds, TScrollBar scroll) : WorkbenchListBox(bounds, 1, scroll)
     {
         public override string GetText(int item, int maxChars) =>
-            item < dialog.rows.Count ? WorkbenchText.Fit(ReviewRowText.Format(dialog.rows[item], dialog.model, maxChars), maxChars) : "";
+            item < dialog.rows.Count ? WorkbenchText.Fit(ReviewRowText.Format(dialog.rows[item], dialog.model, maxChars - 1), WorkbenchText.Shown(maxChars)) : ""; // columns as in the header: the list's own width
         public override void FocusItem(int item) { base.FocusItem(item); dialog.ShowDetail(); }
         protected override bool IsToggleCell(int x) => x is >= 0 and <= 7;
         protected override void ToggleItem(int index) { FocusItemNum(index); dialog.Toggle(); }

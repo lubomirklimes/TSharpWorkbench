@@ -45,7 +45,7 @@ internal sealed class WorkbenchChoiceList<T>(TRect bounds, TScrollBar scroll, T[
 {
     internal void Reload(T[] items) { choices = items; SetRange(items.Length); DrawView(); }
     public override string GetText(int item, int maxChars) => choices.ElementAtOrDefault(item) is { } value
-        ? WorkbenchText.Fit((marked.Contains(id(value)) ? "[X] " : "[ ] ") + description(value), maxChars) : "";
+        ? WorkbenchText.Fit((marked.Contains(id(value)) ? "[X] " : "[ ] ") + description(value), WorkbenchText.Shown(maxChars)) : "";
     protected override bool IsToggleCell(int x) => activate is null || x is >= 1 and <= 3;
     protected override void ToggleItem(int index)
     {

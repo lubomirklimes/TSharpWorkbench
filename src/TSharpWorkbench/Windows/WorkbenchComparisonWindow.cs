@@ -43,14 +43,14 @@ internal sealed class WorkbenchComparisonWindow : RememberedWindow
     private sealed class DifferenceList(TRect bounds, TScrollBar scroll, (int X, int Y, string Kind)[] rows) : TListBox(bounds, 1, scroll)
     {
         public override string GetText(int item, int maxChars) => item < rows.Length
-            ? WorkbenchText.Fit($"{item + 1,4}  ({rows[item].X},{rows[item].Y})".PadRight(16) + rows[item].Kind, maxChars)
+            ? WorkbenchText.Fit($"{item + 1,4}  ({rows[item].X},{rows[item].Y})".PadRight(16) + rows[item].Kind, WorkbenchText.Shown(maxChars))
             : item == 0 ? "No differences." : "";
     }
     private sealed class EvidenceList(TRect bounds, TScrollBar scroll, EvidenceRow[] rows, string root) : TListBox(bounds, 1, scroll)
     {
         internal EvidenceRow? Current => rows.ElementAtOrDefault(focused);
         public override string GetText(int item, int maxChars) => item < rows.Length
-            ? WorkbenchText.Fit($"{rows[item].Label,-17}{rows[item].File,-44}  {rows[item].Layer}{(ResultText.Exists(root, rows[item].File) ? "" : "   ! missing")}", maxChars)
+            ? WorkbenchText.Fit($"{rows[item].Label,-17}{rows[item].File,-44}  {rows[item].Layer}{(ResultText.Exists(root, rows[item].File) ? "" : "   ! missing")}", WorkbenchText.Shown(maxChars))
             : "";
     }
 

@@ -99,7 +99,7 @@ internal sealed class WorkbenchMessagesWindow : RememberedWindow
         {
             if (Items.ElementAtOrDefault(item) is not { } n) return item == 0 ? "No messages in this session." : "";
             string level = n.Level switch { NoticeLevel.Error => "ERROR", NoticeLevel.Warning => "Warning", _ => "Info" };
-            return WorkbenchText.Fit($"{n.Time.ToLocalTime():HH:mm:ss}  {level,-8}  {n.Message}", maxChars);
+            return WorkbenchText.Fit($"{n.Time.ToLocalTime():HH:mm:ss}  {level,-8}  {n.Message}", WorkbenchText.Shown(maxChars));
         }
     }
 
@@ -208,6 +208,10 @@ internal sealed class WindowLabel(TRect bounds, string text, TView? link) : TLab
 
 internal static class WorkbenchText
 {
+    // The cells that a one-column list shows of a row. It draws the text from its second cell and asks for two characters more
+    // than it shows, so the end of a row fitted to maxChars would be cut off beside the scroll bar. Longer requests
+    // (Automation) stay as long.
+    internal static int Shown(int maxChars) => maxChars - 2;
     // Trailing ellipsis for list columns and single-line captions; full text stays in the Details pane or Messages.
     internal static string Fit(string text, int width)
     {
