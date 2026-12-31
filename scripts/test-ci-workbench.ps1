@@ -34,8 +34,8 @@ Check-Throws { Assert-NoSkippedTests $trx 3 }
 '<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010"><ResultSummary><Counters total="2" executed="1" passed="1" /></ResultSummary></TestRun>' | Set-Content $trx
 Check-Throws { Assert-NoSkippedTests $trx }
 Check-Throws { Assert-PackageFiles $testRoot (Get-NativeRid) }
-Assert-AppVersion '2.0.0-preview.1' 'v2.0.0-preview.1'; $checks++
-if ((Get-PrereleaseFlag '2.0.0-preview.1') -cne 'true' -or (Get-PrereleaseFlag '2.0.0') -cne 'false') { throw 'Preview/stable release flag mismatch.' }; $checks++
+Assert-AppVersion '2.0.0-rc.1' 'v2.0.0-rc.1'; $checks++
+if ((Get-PrereleaseFlag '2.0.0-rc.1') -cne 'true' -or (Get-PrereleaseFlag '2.0.0') -cne 'false') { throw 'Preview/stable release flag mismatch.' }; $checks++
 $sha = 'a' * 40; $peeled = 'b' * 40
 $tags = @("$sha`trefs/tags/v1.9.0", "$sha`trefs/tags/v1.10.0", "$peeled`trefs/tags/v1.10.0^{}",
     "$sha`trefs/tags/v1.11.0-preview.1", "$sha`trefs/tags/v2.0.0", "$sha`trefs/tags/v1.010.0")
@@ -57,6 +57,11 @@ if ($pick.commit -cne $preview -or $pick.policy -cne 'exact-prerelease-dependenc
 $pick = Select-FrameworkFixtureTag @($published + "$stable2`trefs/tags/v2.1.0") '2.0.0-preview.1' '2.0.0-preview.2'
 if ($pick.tag -cne 'v2.1.0' -or $pick.policy -cne 'latest-stable-matching-major') { throw 'Missing prerelease tag did not fall back to the latest stable tag.' }; $checks++
 Check-Throws { Select-FrameworkFixtureTag $published '2.0.0-preview.1' '2.0.0-preview.2' }
+# A release candidate takes its own tag among the earlier previews of the same version, never another prerelease.
+$candidates = @($published + "$sha`trefs/tags/v2.0.0-preview.2" + "$stable2`trefs/tags/v2.0.0-rc.1" + "$peeled`trefs/tags/v2.0.0-rc.1^{}" + "$sha`trefs/tags/v2.0.0-rc.10")
+$pick = Select-FrameworkFixtureTag $candidates '2.0.0-rc.1' '2.0.0-rc.1'
+if ($pick.tag -cne 'v2.0.0-rc.1' -or $pick.commit -cne $peeled -or $pick.policy -cne 'exact-prerelease-dependency') { throw 'The release candidate did not take its exact tag.' }; $checks++
+Check-Throws { Select-FrameworkFixtureTag $published '2.0.0-rc.1' '2.0.0-rc.1' }
 Check-Throws { Select-FrameworkFixtureTag $published '2.0.0' '2.0.0-preview.1' }
 $pick = Select-FrameworkFixtureTag @($published + "$stable2`trefs/tags/v2.10.0" + "$sha`trefs/tags/v2.9.0" + "$sha`trefs/tags/v3.0.0") '2.0.0' '2.0.0'
 if ($pick.tag -cne 'v2.10.0' -or $pick.commit -cne $stable2) { throw 'Stable candidate did not take the numerically latest stable tag of its major.' }; $checks++

@@ -4,7 +4,7 @@
 
 `main` is the canonical branch. [CI](../.github/workflows/ci.yml) runs on pushes to `main`, pull requests targeting `main`, and manual dispatch. CI has read-only repository permissions and never publishes a GitHub Release.
 
-[Application release](../.github/workflows/release.yml) runs on `v*` tags and manual dispatch. A manual candidate must be dispatched from `main` and never publishes. A tag candidate must match the effective application MSBuild `Version` exactly (`vX.Y.Z` or `vX.Y.Z-prerelease`). The central application version is `2.0.0-preview.1` in `Directory.Build.props`. Its matching tag is `v2.0.0-preview.1`, and the GitHub Release is marked prerelease. Change that one `Version` value to `2.0.0-preview.2` for the next preview or `2.0.0` for stable; tag/version validation and the prerelease flag follow automatically. There is no auto-bump. Assembly identity stays `2.0.0.0` within Workbench 2.x, file version is `2.0.0.0`, and informational version includes the product preview plus source revision. The TSharpVision NuGet dependencies are pinned separately by `TSharpVisionVersion` in `Directory.Build.props` (currently `2.0.0-preview.1`), which `Directory.Packages.props` uses for all four packages.
+[Application release](../.github/workflows/release.yml) runs on `v*` tags and manual dispatch. A manual candidate must be dispatched from `main` and never publishes. A tag candidate must match the effective application MSBuild `Version` exactly (`vX.Y.Z` or `vX.Y.Z-prerelease`). The central application version is `2.0.0-rc.1` in `Directory.Build.props`. Its matching tag is `v2.0.0-rc.1`, and the GitHub Release is marked prerelease. Change that one `Version` value to `2.0.0-rc.2` for the next release candidate or `2.0.0` for stable; tag/version validation and the prerelease flag follow automatically. There is no auto-bump. Assembly identity stays `2.0.0.0` within Workbench 2.x, file version is `2.0.0.0`, and informational version includes the product preview plus source revision. The TSharpVision NuGet dependencies are pinned separately by `TSharpVisionVersion` in `Directory.Build.props` (currently `2.0.0-rc.1`), which `Directory.Packages.props` uses for all four packages.
 
 A release commit must be an ancestor of the fetched `origin/main` tip; it need not equal the current tip. Validation requires the checked-out commit to equal the triggering SHA and, for tags, the tag's peeled commit. Non-main manual refs, unrelated tags, missing history and mismatched versions fail. A tag build keeps the tagged commit; it does not switch to main.
 
@@ -34,7 +34,7 @@ Keep the entire extracted directory: apphost, managed dependencies, runtime conf
 Windows:
 
 ```powershell
-Expand-Archive TSharpWorkbench-2.0.0-preview.1-win-x64.zip -DestinationPath workbench
+Expand-Archive TSharpWorkbench-2.0.0-rc.1-win-x64.zip -DestinationPath workbench
 ./workbench/TSharpWorkbench.exe help
 ./workbench/workbench.cmd tui
 ```
@@ -43,7 +43,7 @@ Linux/macOS (use the archive matching the OS and CPU):
 
 ```sh
 mkdir workbench
-tar -xzf TSharpWorkbench-2.0.0-preview.1-linux-x64.tar.gz -C workbench
+tar -xzf TSharpWorkbench-2.0.0-rc.1-linux-x64.tar.gz -C workbench
 ./workbench/TSharpWorkbench help
 ./workbench/workbench.sh tui
 ```
@@ -62,7 +62,7 @@ Workbench 2.x targets TSharpVision 2.x (the major of the framework its Proxy is 
 
 The required Windows release integration is exactly one **real TVDemo** built from one immutable framework tag of the supported major (see below) and one representative About-dialog scenario. It does not require another same-version/different-build fixture, an obsolete-framework fixture, or a Proxy repair matrix. Independent repair/diagnostic tests remain available outside that mandatory fixture gate.
 
-The validation job queries only `https://github.com/lubomirklimes/TSharpVision.git` and reads the product `Version` and the dependency `TSharpVisionVersion` separately; the supported major is that of the dependency. A **prerelease** product whose dependency is itself a prerelease takes the exact public tag `v<TSharpVisionVersion>` (policy `exact-prerelease-dependency`). Without that tag, and for every **stable** product, it takes the latest stable tag of the major (policy `latest-stable-matching-major`): other majors and all prereleases are ignored and versions compare numerically (so 1.10 exceeds 1.9). A stable product never takes a prerelease tag. An annotated tag resolves to its peeled immutable commit. If neither exists the job fails with a readable error. It records repository, tag, commit, discovery UTC, product version, dependency version and policy once per candidate in `fixture-selection.json`. Each native job downloads that same selection and every manifest repeats it; none rediscovers a branch or tag later. Workbench `2.0.0-preview.1` with TSharpVision `2.0.0-preview.1` currently selects `v2.0.0-preview.1` at `830eec17ce6e7936b2e16468ba079fdec9d57192`.
+The validation job queries only `https://github.com/lubomirklimes/TSharpVision.git` and reads the product `Version` and the dependency `TSharpVisionVersion` separately; the supported major is that of the dependency. A **prerelease** product whose dependency is itself a prerelease takes the exact public tag `v<TSharpVisionVersion>` (policy `exact-prerelease-dependency`). Without that tag, and for every **stable** product, it takes the latest stable tag of the major (policy `latest-stable-matching-major`): other majors and all prereleases are ignored and versions compare numerically (so 1.10 exceeds 1.9). A stable product never takes a prerelease tag. An annotated tag resolves to its peeled immutable commit. If neither exists the job fails with a readable error. It records repository, tag, commit, discovery UTC, product version, dependency version and policy once per candidate in `fixture-selection.json`. Each native job downloads that same selection and every manifest repeats it; none rediscovers a branch or tag later. Workbench `2.0.0-rc.1` with TSharpVision `2.0.0-rc.1` currently selects `v2.0.0-rc.1` at `23108b2a8d39f87c1d6c4a002ba39487257e4f61`.
 
 Windows `Fixture` downloads the authoritative source archive by **commit SHA**, records its SHA256, locates the actual unique `TSharpVision.Samples.TVDemo.csproj` in that source, and builds its real project references and dependencies with .NET 10. Source/build outputs stay under ignored candidate artifacts. No developer checkout, fake executable, alternate TVDemo variant or manually installed old framework is required. Source revision is explicitly set to the pinned framework commit rather than inherited from the Workbench parent repository.
 

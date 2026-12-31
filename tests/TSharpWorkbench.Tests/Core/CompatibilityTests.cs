@@ -126,10 +126,10 @@ public sealed class CompatibilityTests
         Assert.False(FrameworkCompatibility.Compare(Facts("2.0.0", new Version(2, 0, 0, 0)), "2.0.0", expected, "1.2.0", "a", "b").Compatible);
         Assert.False(FrameworkCompatibility.Compare(Facts("1.2.0", expected.Version!), "2.0.0", expected, "1.2.0", "a", "b").Compatible);
         // The shipped policy: Workbench 2.x accepts any 2.x framework and refuses every other major.
-        var shipped = Facts("2.0.0-preview.1+reference", new Version(2, 0, 0, 0));
-        foreach (var (version, compatible) in new[] { ("2.0.0", true), ("2.0.1", true), ("2.1.0-preview.3", true), ("2.9.0", true), ("1.0.0", false), ("1.5.0", false), ("3.0.0", false) })
+        var shipped = Facts("2.0.0-rc.1+reference", new Version(2, 0, 0, 0));
+        foreach (var (version, compatible) in new[] { ("2.0.0-preview.1", true), ("2.0.0-preview.2", true), ("2.0.0", true), ("2.0.1", true), ("2.1.0-preview.3", true), ("2.9.0", true), ("1.0.0", false), ("1.5.0", false), ("3.0.0", false) })
         {
-            var comparison = FrameworkCompatibility.Compare(Facts(version, Version.Parse(version.Split('-')[0] + ".0")), version, shipped, "2.0.0-preview.1", "a", "b");
+            var comparison = FrameworkCompatibility.Compare(Facts(version, Version.Parse(version.Split('-')[0] + ".0")), version, shipped, "2.0.0-rc.1", "a", "b");
             Assert.True(comparison.Compatible == compatible, $"{version}: {comparison.Match} {comparison.Reason}");
             Assert.Equal(compatible ? FrameworkMatch.SameMajor : FrameworkMatch.DifferentVersion, comparison.Match);
         }

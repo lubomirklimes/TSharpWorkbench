@@ -83,6 +83,7 @@ $($references -join "`n")
   </ItemGroup>
   <ItemGroup>
     <None Update="Help\tvdemo.hlp;Help\tvdemo.txt;TSharpVision.Samples.TVDemo.cfg" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\TVDemo-*.png" LogicalName="%(Filename)%(Extension)" />
     <EmbeddedResource Include="Unicode\CharacterNames.txt.gz" LogicalName="TSharpVision.Samples.TVDemo.CharacterNames.txt.gz" />
   </ItemGroup>
 </Project>

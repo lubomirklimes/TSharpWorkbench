@@ -4,20 +4,20 @@
     "net10.0": {
       "TSharpVision.Drivers.Console": {
         "type": "Direct",
-        "requested": "[2.0.0-preview.1, )",
-        "resolved": "2.0.0-preview.1",
-        "contentHash": "7CXG2lc2l8O7DI6KqdvUqTlBPVoy6j0LCdlAYdIDpMv6CZ/jXjVKeEM+oa45qsdRYmIKX5DbZgNZbY0P2ZPAfA==",
+        "requested": "[2.0.0-rc.1, )",
+        "resolved": "2.0.0-rc.1",
+        "contentHash": "4DNakql2f+5f8UDmyVLzlehF7s6cBb0UguWWwA8B7u/AdaeIwHOHZdO3+rJxCIve7xatAwrf0fLR1iDPL6kv/g==",
         "dependencies": {
-          "TSharpVision": "[2.0.0-preview.1]"
+          "TSharpVision": "[2.0.0-rc.1]"
         }
       },
       "TSharpVision.Drivers.Terminal": {
         "type": "Direct",
-        "requested": "[2.0.0-preview.1, )",
-        "resolved": "2.0.0-preview.1",
-        "contentHash": "GnyMGpqjtDYCtGEwRMqTF2Cr0/3MA0z2uLqQymM9wP+ireSk5JNXoUHY9CHi2p4x88b3FfI7/CSB72gJ4gRR7g==",
+        "requested": "[2.0.0-rc.1, )",
+        "resolved": "2.0.0-rc.1",
+        "contentHash": "23nX2CIomY1cgrlrAi0easG95dydBHLCvhtW223JDJHMxwCeObLirKAiHDS4XfJKeLGEXhzx6tJJZoWerbLrTg==",
         "dependencies": {
-          "TSharpVision": "[2.0.0-preview.1]"
+          "TSharpVision": "[2.0.0-rc.1]"
         }
       },
       "Microsoft.Data.Sqlite.Core": {
@@ -72,7 +72,7 @@
       "tsharpworkbench.testing": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[2.0.0-preview.1, )"
+          "TSharpVision": "[2.0.0-rc.1, )"
         }
       },
       "Microsoft.Data.Sqlite": {
@@ -88,9 +88,9 @@
       },
       "TSharpVision": {
         "type": "CentralTransitive",
-        "requested": "[2.0.0-preview.1, )",
-        "resolved": "2.0.0-preview.1",
-        "contentHash": "7DZmfqKPrTi5zIiVRULxAbMTrOXNr2SR0MEPqRPTV2uhqpKkN4Tv/t4xISc4s46QJUu9QqDanON1O+Qhc8sSxA=="
+        "requested": "[2.0.0-rc.1, )",
+        "resolved": "2.0.0-rc.1",
+        "contentHash": "T/i0r2GJ3Qe5FKotBqVebqIwV4oWWgLZ7w7rlSscv/ya+vUUHL/zik7O6SXJIfw3CsYmg/B55I30N9HXUYR4sA=="
       }
     }
   }
