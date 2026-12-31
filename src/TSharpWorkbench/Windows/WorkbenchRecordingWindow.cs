@@ -55,6 +55,8 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     /// <summary>Decision 5: opens Fix Issues (existing consent + backup path) for the target executable; false when it
     /// is not available. Installed by <see cref="WorkbenchRecorder.Install"/>.</summary>
     internal static Func<string, bool>? FixIssues { get; set; }
+    /// <summary>The same for a display driver (target executable, driver) that the target's deployment does not have.</summary>
+    internal static Func<string, string, bool>? FixDriver { get; set; }
     /// <summary>The review opened automatically after Stop (once per recording).</summary>
     internal bool AutoReviewed => autoReviewed;
     /// <summary>The user chose to record this session without Smart capture (old target Proxy); the setting is unchanged.</summary>
@@ -64,6 +66,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     internal string Text => string.Join("\n", new[] { targetLine, stateLine, countLine, hintLine, notesLine }.Select(l => l.Current)) + "\n" + string.Join("\n", rows);
     /// <summary>Test seam: builds the session for Start (default: the real owned Proxy session).</summary>
     internal Func<string, RecordingSession>? SessionFactory { get; set; }
+    internal void ChooseBackendForTesting(string backend) { backendChoice.Press(Array.IndexOf(WorkbenchRecorder.Backends, backend)); UpdateView(); }
 
     private sealed class Line(TRect bounds) : TStaticText(bounds, "")
     {
@@ -103,7 +106,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
         targetLine = Row(1);
         Insert(new TStaticText(new(2, 2, 11, 3), "Window"));
         TSItem? chain = null;
-        for (int i = WorkbenchRecorder.BackendLabels.Length - 1; i >= 0; i--) chain = new TSItem(WorkbenchRecorder.BackendLabels[i], chain!);
+        foreach (string backend in WorkbenchRecorder.Backends.Reverse()) chain = new TSItem(WorkbenchCapabilities.WindowName(backend), chain!);
         backendChoice = new TRadioButtons(new(11, 2, Math.Min(w - 2, 70), 3), chain!) { value = (uint)WorkbenchRecorder.DefaultBackend(context) };
         Insert(backendChoice);
         smartBox = new SmartBox(w >= 94 ? new(72, 2, w - 2, 3) : new(Math.Max(42, w - 22), 6, w - 2, 7)) { growMode = Views.gfGrowLoX | Views.gfGrowHiX, value = smart ? 1u : 0u };
@@ -182,8 +185,9 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     {
         var state = State;
         string name = Path.GetFileName(context.TargetPath ?? "");
-        targetLine.Set($"Target   {name}   grid {grid}   (ordinary application, Workbench Proxy)");
-        string window = WorkbenchRecorder.BackendLabels[Array.IndexOf(WorkbenchRecorder.Backends, Session?.Backend ?? SelectedBackend)].ToLowerInvariant();
+        targetLine.Set($"Target   {name}   grid {(Session is { OtherSize: true } own ? $"{own.Width}x{own.Height}, the terminal's own size ({grid} asked)" : grid)}   (ordinary application, Workbench Proxy)");
+        string window = Label(Session?.Backend ?? SelectedBackend).ToLowerInvariant();
+        shownBackend = backendChoice.value;
         stateLine.Set("State    " + state switch
         {
             RecordingState.Ready => "Ready. Choose the target window kind, then Start.",
@@ -315,7 +319,14 @@ internal sealed class WorkbenchRecordingWindow : TWindow
                 }
             }
         }
-        else rows.Add(State == RecordingState.Ready ? "    Steps appear here while you record." : "    (none)");
+        else if (State == RecordingState.Ready)
+        {
+            foreach (string line in WorkbenchText.Wrap(WindowProblem() is { } problem ? "! " + problem : WindowAdvice(SelectedBackend), Math.Max(20, stepList.size.x - 6))) rows.Add("    " + line);
+            rows.Add("    Steps appear here while you record.");
+        }
+        // The state line has room for the beginning of a long reason only.
+        else if (State == RecordingState.Failed && Session?.Failure is { } failure) foreach (string line in WorkbenchText.Wrap(failure, Math.Max(20, stepList.size.x - 6))) rows.Add("    " + line);
+        else rows.Add("    (none)");
         int keep = stepList.focused;
         var lines = new TStringCollection();
         foreach (string row in rows) lines.Insert(WorkbenchText.Fit(row, Math.Max(10, stepList.size.x - 1)));
@@ -357,7 +368,20 @@ internal sealed class WorkbenchRecordingWindow : TWindow
             return;
         }
         base.HandleEvent(ref ev);
+        if (State == RecordingState.Ready && backendChoice.value != shownBackend) UpdateView();   // what is said about the chosen window
     }
+    private uint shownBackend;
+
+    // Why the chosen window cannot open on this desktop; a session of a test needs none.
+    private string? WindowProblem() => SessionFactory is null ? WorkbenchCapabilities.WindowUnavailable(SelectedBackend) : null;
+    // What to know before recording in a console or terminal, whose application gets the mouse and keys first.
+    internal static string WindowAdvice(string backend) => backend switch
+    {
+        TargetDrivers.Console => "To pick a control or a region: Pick (Alt+K), then click or drag. Windows Terminal may keep Ctrl+Shift+click for its own selection.",
+        TargetDrivers.Terminal => "To pick a control or a region: Pick (Alt+K), then click or drag. Ctrl+Shift+click also picks where the terminal passes it on; "
+            + "many keep Shift with the mouse for their own selection. The mouse needs a terminal with mouse reporting.",
+        _ => "To pick a control or a region: Ctrl+Shift+click or drag, or Pick (Alt+K) first."
+    };
 
     internal void Execute(ushort command)
     {
@@ -388,7 +412,31 @@ internal sealed class WorkbenchRecordingWindow : TWindow
             OfferStaleProxy(probe.Detail);
             return;
         }
+        if (WindowProblem() is { } desktopProblem) { notifications.Warning("Record: " + desktopProblem); return; }
+        if (SessionFactory is null && context.TargetPath is { } target && WorkbenchRecorder.DriverMissing(target, SelectedBackend) is { } missing)
+        {
+            OfferDriver(target, SelectedBackend, missing);
+            return;
+        }
         Launch();
+    }
+
+    internal const string MissingDriverTitle = "Display Driver Missing";
+    internal static readonly string[] MissingDriverOptions = ["~F~ix Issues...", "Cancel"];
+
+    // The target has no driver for the chosen window: the user has it added (consent, backup) or chooses another window. It is
+    // never replaced by another driver.
+    private void OfferDriver(string exe, string backend, string problem)
+    {
+        string name = WorkbenchCapabilities.TargetDriverName(backend);
+        string text = $"{Path.GetFileName(exe)} cannot open a {name}: {problem}. Nothing was started.\n\n"
+            + "Fix Issues shows which files would be added to the target folder and asks for your approval first; it also offers a prepared copy, which leaves "
+            + "the original folder as it is. Or Cancel, and choose another window.";
+        if (Choose(MissingDriverTitle, text, MissingDriverOptions, 0) != 0) { notifications.Info("Recording not started."); return; }
+        if (FixDriver?.Invoke(exe, backend) != true) { notifications.Warning("Fix Issues is not available here; open Settings > Target Diagnostics... and use Fix Issues."); return; }
+        TargetDiagnostics.Forget(exe);
+        if (WorkbenchRecorder.DriverMissing(exe, backend) is null) notifications.Info($"The target now has its {name}. Press Start to record.");
+        else notifications.Warning($"{Path.GetFileName(exe)} still has no {name}. If the project now uses a prepared copy, close this window and press Record... again.");
     }
 
     private void Launch()
@@ -568,7 +616,7 @@ internal sealed class WorkbenchRecordingWindow : TWindow
     private bool Confirmed(string text) => ConfirmReplace?.Invoke(text)
         ?? (owner is TDeskTop desktop && WorkbenchDialog.Confirm(desktop, "Replace Selection?", text, "~R~eplace") == Views.cmYes);
 
-    private static string Label(string backend) => WorkbenchRecorder.BackendLabels[Math.Max(0, Array.IndexOf(WorkbenchRecorder.Backends, backend))];
+    private static string Label(string backend) => WorkbenchCapabilities.WindowName(backend);
 
     // Honest capture status for the review (never presented as a successful Smart recording when it was not one).
     private string[] CaptureStatus()
@@ -582,15 +630,17 @@ internal sealed class WorkbenchRecordingWindow : TWindow
         // No backend claim for a recording that had no Smart capture at all.
         if (s.Capture.BoundariesEnabled)
             lines.Add(BackendStatus(s.Backend, OperatingSystem.IsWindows()));
+        if (s.OtherSize) lines.Add($"Recorded in {s.Width}x{s.Height}, the size of the terminal window; choose that size for the test, or mouse steps may meet other cells.");
         return [.. lines];
     }
 
     // Windows Terminal stays supported; it may keep Ctrl+Shift+click for its own selection, so Pick (no modifier) is the
-    // reliable fallback. The console qualification used injected input, not a physical mouse. The SDL windows were verified
-    // with a real mouse and keyboard, on Windows only.
+    // reliable fallback, as in the terminals of Linux and macOS. The console qualification used injected input, not a physical
+    // mouse. The SDL windows were verified with a real mouse and keyboard, on Windows only.
     internal static string BackendStatus(string backend, bool windows) =>
         backend == "Win32ConsoleDriver" ? "Console window: Smart capture and picking are qualified on the Win32 Console "
             + "with injected input. Windows Terminal may take Ctrl+Shift+click for its own selection: use Pick there."
+        : backend == TargetDrivers.Terminal ? "Terminal window: what reaches the target depends on the terminal application; it may keep Ctrl+Shift+click for its own selection: use Pick there. Check every proposal."
         : windows ? $"{Label(backend)}: Smart capture and Ctrl+Shift picking are verified on Windows. Check every proposal."
         : $"{Label(backend)}: Smart capture and picking are not verified on this platform; check every proposal.";
 

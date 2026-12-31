@@ -332,10 +332,15 @@ public sealed class RecorderTests
     // ── physical path: SDL window messages ─────────────────────────────────────────────────────────────────────
 
     [RecorderSdlFact]
-    public async Task SdlRecordingFromWindowMessagesRoundTrips()
+    public Task SdlRecordingFromWindowMessagesRoundTrips() => SdlRoundTrips("SDLDriver", "sdl-roundtrip");
+
+    [RecorderSdlFact]
+    public Task SdlGpuRecordingFromWindowMessagesRoundTrips() => SdlRoundTrips("SDLGpuDriver", "sdl-gpu-roundtrip");
+
+    private static async Task SdlRoundTrips(string driver, string evidence)
     {
         string target = Target!;
-        await using var session = new RecordingSession(target, "SDLDriver", "80x25");
+        await using var session = new RecordingSession(target, driver, "80x25");
         await session.StartAsync();
         Assert.True(session.State == RecordingState.Recording, session.Failure);
         var window = await UntilValueAsync(() => SdlWindow(session.ProcessId!.Value), 20);
@@ -350,9 +355,9 @@ public sealed class RecorderTests
         Assert.True(conversion.Steps.Select(s => s.Step.Name).SequenceEqual(["kbF2", "kbF2", "kbF3", "kbEsc", "kbF2"]),
             string.Join(" ", conversion.Steps.Select(s => s.Step.Name)) + " | " + LastClick + " | " + string.Join(" ", session.Events.Select(RecordingConverter.Describe)));
         var replays = new Dictionary<string, object>();
-        foreach (string backend in new[] { "SDLDriver", "NullDriver" })
+        foreach (string backend in new[] { driver, "NullDriver" })
             replays[backend] = await ReplayAsync(target, conversion, backend, session.EndScreen!);
-        WriteEvidence("sdl-roundtrip", session, conversion, replays);
+        WriteEvidence(evidence, session, conversion, replays);
     }
 
     // ── whole TUI flow: editor -> Record -> physical console input -> Stop -> Append ───────────────────────────

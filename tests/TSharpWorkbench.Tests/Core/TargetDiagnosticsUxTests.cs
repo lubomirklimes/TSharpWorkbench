@@ -396,7 +396,7 @@ public sealed class TargetDiagnosticsUxTests
                     // No group boxes: Basic is plain labels and controls.
                     Assert.DoesNotContain(Children(basic), v => v is TGroupBox);
                     Assert.Contains("1 scenario x 1 size = 1 execution", Flat(basic.SummaryText));
-                    Assert.Contains("Target: TSharpWorkbench.SampleTarget.exe - Ready", Flat(basic.SummaryText));
+                    Assert.Contains($"Target: TSharpWorkbench.SampleTarget{(OperatingSystem.IsWindows() ? ".exe" : "")} - Ready", Flat(basic.SummaryText));
                     Assert.Contains("Driver: headless (NullDriver)", Flat(basic.SummaryText));
                     Assert.Contains("Native diagnostic unavailable", basic.Inline);
                     Assert.False(basic.Mode.ButtonState(2));

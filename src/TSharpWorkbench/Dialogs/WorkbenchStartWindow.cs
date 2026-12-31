@@ -21,9 +21,12 @@ internal sealed class WorkbenchStartWindow : TDialog
         {
             if (Items.Length == 0) return item == 0 ? "No recent projects" : "";
             if (Items.ElementAtOrDefault(item) is not { } entry) return "";
-            int nameWidth = Math.Min(34, Math.Max(10, maxChars / 2 - 2));
+            // A one-column list draws its text from the second cell and asks for two characters more than it shows, so the end
+            // of a row that fills it would be cut off beside the scroll bar. Longer requests (Automation) stay as long.
+            int shown = maxChars - 2;
+            int nameWidth = Math.Min(34, Math.Max(10, shown / 2 - 1));
             string name = entry.Available ? entry.Name : "(missing) " + System.IO.Path.GetFileName(entry.Path);
-            return WorkbenchText.Fit(WorkbenchText.Column(name, nameWidth) + " " + WorkbenchText.Path(entry.Path, maxChars - nameWidth - 2), maxChars);
+            return WorkbenchText.Fit(WorkbenchText.Column(name, nameWidth) + " " + WorkbenchText.Path(entry.Path, shown - nameWidth - 1), shown);
         }
     }
 

@@ -232,7 +232,7 @@ Pomocí **New** vytvoříte profil, **Edit** upraví vybraný profil a **Remove*
 | --- | --- |
 | **Name** | Srozumitelný název, například `Windows SDL 100x30`. |
 | **Operating System** | **Current host** pro právě používaný systém, nebo konkrétní platforma. Profil jiného systému nelze lokálně vykonat. |
-| **Driver** | Požadovaný ovladač, například headless NullDriver nebo dostupný grafický či konzolový ovladač. |
+| **Driver** | Požadovaný ovladač, například headless NullDriver nebo dostupný grafický, konzolový (Windows) či terminálový (Linux a macOS) ovladač. Terminálové okno poskytuje jen logické podklady, ne nativní zachycení. |
 | **Resolution** | Počet sloupců a řádků znakové mřížky, například `80x25`. Vyberte předvolbu nebo zadejte vlastní platný rozměr. |
 | **Capture** | Způsob zachycení obrazu z nabídky dostupné pro zvolený ovladač. |
 | **Enabled** | Zda je profil povolený pro použití. |
@@ -705,7 +705,7 @@ Recorder převede interakci ve skutečném okně targetu na vstupní kroky scén
 1. V projektu nastavte existující target a ověřte jeho připravenost přes **Target Diagnostics**. Nasazená podpora Proxy musí umět nahrávání.
 2. Vytvořte nebo otevřete editovatelný **Black-Box** scénář. Nahrávání je určeno pro běžnou aplikaci přes Proxy; kompilovaná diagnostická fixture ani dokument pouze pro čtení nejsou vhodným cílem.
 3. V Scenario Editoru zvolte **Record…**. Současně může být otevřený jeden záznam.
-4. Zkontrolujte target, počáteční mřížku a viditelný ovladač: **Console window**, **SDL window** nebo **SDL GPU window** podle podpory targetu. Headless NullDriver nemá okno pro ruční vstup. Fyzické nahrávání je v současné implementaci dostupné na Windows.
+4. Zkontrolujte target, počáteční mřížku a viditelný ovladač: **Console window** na Windows nebo **Terminal window** na Linuxu a macOS, **SDL window** nebo **SDL GPU window**. Headless NullDriver nemá okno pro ruční vstup. Pokud targetu chybí balíček pro zvolené okno, Start nabídne **Fix Issues…**. Terminálové okno se otevře v terminálové aplikaci systému a má velikost, kterou mu tato aplikace dá. Pokud si aplikace nechává Ctrl+Shift s myší pro sebe, vybírejte prvky tlačítkem **Pick**.
 
 <p align="center"><img src="runs-windows/record-interaction.png" alt="Record Interaction — stav záznamu a práce se zaznamenanými kroky" width="1000"></p>
 
@@ -1152,7 +1152,7 @@ Postupujte od konkrétní zprávy k příčině. Po opravě opakujte příslušn
 
 #### Nahrávání není dostupné nebo se záznam přehrává jinak
 
-Ověřte editovatelný Black-Box dokument, podporovaný systém, viditelný ovladač a aktuální Proxy s podporou nahrávání. Rozdíl přehrání často způsobí jiná mřížka, změna stavu během Pause nebo chybějící čekání na výsledek operace. Projděte záznam podle [kapitoly Nahrávání scénářů](#nahravani) a doplňte kontrolní body, které ověří stav před dalším vstupem.
+Ověřte editovatelný Black-Box dokument, viditelný ovladač dostupný na tomto systému a aktuální Proxy s podporou nahrávání. Rozdíl přehrání často způsobí jiná mřížka, změna stavu během Pause nebo chybějící čekání na výsledek operace. Projděte záznam podle [kapitoly Nahrávání scénářů](#nahravani) a doplňte kontrolní body, které ověří stav před dalším vstupem.
 
 ### 12.4 Kontextová nápověda
 

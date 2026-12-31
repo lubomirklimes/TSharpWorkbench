@@ -6,9 +6,11 @@
     <PackageReference Include="TSharpVision" />
     <ProjectReference Include="../TSharpWorkbench.Testing/TSharpWorkbench.Testing.csproj" />
     <PackageReference Include="TSharpVision.Drivers.SDL" />
-    <!-- The Windows console backend (Win32ConsoleDriver) is a Proxy backend too; listing it makes the Proxy's
-         deps.json the complete closure Prepare target deploys. The Proxy code itself does not reference it. -->
+    <!-- The text displays are Proxy backends too: the Windows console (Win32ConsoleDriver) and the terminal of Linux and
+         macOS (AnsiTerminalDriver). Listing them makes the Proxy's deps.json the complete closure Prepare target deploys,
+         each on its own system. The Proxy code itself does not reference them. -->
     <PackageReference Include="TSharpVision.Drivers.Console" />
+    <PackageReference Include="TSharpVision.Drivers.Terminal" />
   </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="TSharpWorkbench.Proxy.Tests" /></ItemGroup>
   <!-- Borrowed SDL capture uses the

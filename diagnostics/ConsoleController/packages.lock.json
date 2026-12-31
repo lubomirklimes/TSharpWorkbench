@@ -75,6 +75,7 @@
           "TSharpVision": "[2.0.0-rc.1, )",
           "TSharpVision.Drivers.Console": "[2.0.0-rc.1, )",
           "TSharpVision.Drivers.SDL": "[2.0.0-rc.1, )",
+          "TSharpVision.Drivers.Terminal": "[2.0.0-rc.1, )",
           "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
         }
       },
@@ -108,6 +109,15 @@
           "SDL3-CS.Windows.TTF": "3.2.2.2",
           "TSharpVision": "[2.0.0-rc.1]",
           "TSharpVision.Graphics": "[2.0.0-rc.1]"
+        }
+      },
+      "TSharpVision.Drivers.Terminal": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.0-rc.1, )",
+        "resolved": "2.0.0-rc.1",
+        "contentHash": "23nX2CIomY1cgrlrAi0easG95dydBHLCvhtW223JDJHMxwCeObLirKAiHDS4XfJKeLGEXhzx6tJJZoWerbLrTg==",
+        "dependencies": {
+          "TSharpVision": "[2.0.0-rc.1]"
         }
       }
     }

@@ -92,7 +92,7 @@ without an archive.
 F5 opens the single modal **Run Configuration** dialog (no nested settings dialogs). Its `TGroupBox`
 sections are What to run (marked / current group / all runnable, with counts), Test mode (Functional, Visual
 regression, Native driver), Target screen sizes (80x25, 140x40 and a comma-separated custom list), Target display
-driver (Headless, SDL window, SDL GPU window, Windows console; the native diagnostic backends in Native driver mode),
+driver (Headless, SDL window, SDL GPU window, Windows console on Windows, Terminal window on Linux and macOS; the native diagnostic backends in Native driver mode),
 Native evidence (choices per backend from `ProxyCaptureKinds.ForBackend`), Visual baselines (store state; the store is
 edited in Project Properties) and Limits and inspection. A live Summary lists executions, driver, evidence, baseline
 behaviour, output folder and every problem (`!`); Run is disabled until no problem remains. Run has the default focus,

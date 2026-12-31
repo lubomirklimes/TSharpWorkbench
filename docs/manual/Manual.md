@@ -232,7 +232,7 @@ Open **Settings → Environments…**. Each row represents one profile, which yo
 | --- | --- |
 | **Name** | A descriptive name, for example `Windows SDL 100x30`. |
 | **Operating System** | **Current host** for the system currently in use, or a specific platform. A profile for a different system cannot be executed locally. |
-| **Driver** | The required driver, for example the headless NullDriver or an available graphical or console driver. |
+| **Driver** | The required driver, for example the headless NullDriver or an available graphical, console (Windows), or terminal (Linux and macOS) driver. A terminal window provides logical evidence only, no native capture. |
 | **Resolution** | The number of columns and rows of the character grid, for example `80x25`. Choose a preset or enter your own valid size. |
 | **Capture** | The image capture method from the options available for the selected driver. |
 | **Enabled** | Whether the profile is enabled for use. |
@@ -705,7 +705,7 @@ The recorder converts interaction in the actual target window into scenario inpu
 1. Set an existing target in the project and verify its readiness via **Target Diagnostics**. The deployed Proxy support must support recording.
 2. Create or open an editable **Black-Box** scenario. Recording is intended for a regular application via the Proxy; a compiled diagnostic fixture or a read-only document is not a suitable target.
 3. In Scenario Editor, choose **Record…**. Only one recording can be open at a time.
-4. Check the target, the initial grid, and the visible driver: **Console window**, **SDL window**, or **SDL GPU window** depending on target support. The headless NullDriver has no window for manual input. Physical recording is currently available on Windows.
+4. Check the target, the initial grid, and the visible driver: **Console window** on Windows or **Terminal window** on Linux and macOS, **SDL window**, or **SDL GPU window**. The headless NullDriver has no window for manual input. If the target lacks the package of the chosen window, Start offers **Fix Issues…**. A terminal window opens in the terminal application of the system and has the size that application gives it. If that application keeps Ctrl+Shift with the mouse for itself, select elements with the **Pick** button.
 
 <p align="center"><img src="runs-windows/record-interaction.png" alt="Record Interaction — recording state and work with recorded steps" width="1000"></p>
 
@@ -1152,7 +1152,7 @@ Work from the specific message to the cause. After a fix, repeat the respective 
 
 #### Recording is not available or the recording plays back differently
 
-Verify an editable Black-Box document, a supported system, a visible driver, and a current Proxy with recording support. Playback differences are often caused by a different grid, a state change during Pause, or missing waiting for the result of an operation. Go through the recording according to the [Recording scenarios chapter](#nahravani) and add checkpoints that verify the state before the next input.
+Verify an editable Black-Box document, a visible driver available on this system, and a current Proxy with recording support. Playback differences are often caused by a different grid, a state change during Pause, or missing waiting for the result of an operation. Go through the recording according to the [Recording scenarios chapter](#nahravani) and add checkpoints that verify the state before the next input.
 
 ### 12.4 Context help
 

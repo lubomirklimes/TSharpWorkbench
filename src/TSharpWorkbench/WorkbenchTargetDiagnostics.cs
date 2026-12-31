@@ -554,7 +554,7 @@ internal static class TargetDiagnostics
         // Drivers and native dependencies of the selected display driver (Proxy backend or Native diagnostic mode).
         string? selected = c.NativeMode is { } nm ? NativeExecution.ActualDriver(nm) : c.Proxy ? c.ProxyBackend : null;
         var driverRows = new List<string>();
-        foreach (string backend in WorkbenchCapabilities.ProxyBackends)
+        foreach (string backend in WorkbenchCapabilities.ProxyChoices(selected))
         {
             string? reason = inspectable ? DriverProblem(i, backend) : "not inspected";
             driverRows.Add($"{WorkbenchCapabilities.TargetDriverName(backend),-38} {(reason is null ? "deployed" : "unavailable: " + reason)}");
@@ -564,7 +564,9 @@ internal static class TargetDiagnostics
                 Add(DriverCode(i, backend), DiagnosticSeverity.Error, "Display driver", "Driver unavailable",
                     $"{WorkbenchCapabilities.TargetDriverName(backend)} is not available in the target deployment: {reason}.",
                     "The target's own TSharpVision driver must be deployed with it; the Workbench never substitutes another driver.",
-                    native ? "Deploy the driver with the diagnostic target, or choose another target display." : "Choose another target display, or deploy the driver with the application.",
+                    native ? "Deploy the driver with the diagnostic target, or choose another target display."
+                        : TargetDrivers.Unsupported(backend) is not null ? "Choose a target display of this system in Run Configuration (F5)."
+                        : "Prepare target or Fix Issues adds the driver from this Workbench; or choose another target display.",
                     i.Folder, true);
             }
         }
@@ -608,6 +610,7 @@ internal static class TargetDiagnostics
             var backends = WorkbenchCapabilities.ProxyBackends.Where(b => ProxyCaptureKinds.ForBackend(b).Contains(kind)).ToArray();
             var ok = backends.Where(b => inspectable && DriverProblem(i, b) is null).ToArray();
             captures.Add($"{WorkbenchCapabilities.EvidenceName(kind),-22} " + (!proxyReady ? "unavailable - Proxy deployment not ready"
+                : backends.Length == 0 ? "unavailable - on Windows only"
                 : ok.Length == 0 ? "unavailable - no " + string.Join(" or ", backends.Select(WorkbenchCapabilities.TargetDriverName)) + " deployed"
                 : "with " + string.Join(", ", ok.Select(WorkbenchCapabilities.TargetDriverName))));
         }
@@ -632,7 +635,7 @@ internal static class TargetDiagnostics
     }
 
     private static string DriverCode(TargetInspection i, string backend) =>
-        !Registered(i, backend) ? "DRV001" : DriverAssemblyProblem(i, backend) is not null ? "DRV002" : backend == "Win32ConsoleDriver" ? "DRV005" : "DRV003";
+        !Registered(i, backend) ? "DRV001" : DriverAssemblyProblem(i, backend) is not null ? "DRV002" : backend == TargetDrivers.TextWindow() ? "DRV005" : "DRV003";
     private static bool Registered(TargetInspection i, string backend) => i.Drivers.Any(d => d.Driver == backend && d.Platform == CurrentPlatform);
     private static string? DriverAssemblyProblem(TargetInspection i, string backend)
     {
@@ -647,7 +650,7 @@ internal static class TargetDiagnostics
     // [ScreenDriver] registrations and their references, plus the native libraries SDL loads.
     internal static string? DriverProblem(TargetInspection i, string backend)
     {
-        if (backend == "Win32ConsoleDriver" && !OperatingSystem.IsWindows()) return "Windows only";
+        if (TargetDrivers.Unsupported(backend) is not null) return backend == TargetDrivers.Terminal ? "Linux and macOS only" : "Windows only";
         if (!Registered(i, backend)) return backend == "NullDriver" ? "TSharpVision.dll does not register it" : $"no deployed assembly registers {backend}";
         if (DriverAssemblyProblem(i, backend) is { } problem) return problem;
         if (backend is "SDLDriver" or "SDLGpuDriver" && OperatingSystem.IsWindows())
@@ -774,7 +777,7 @@ internal sealed record StartupFailure(StartupFailureKind Kind, string Title, str
                 "Deploy the native runtime of the selected display driver with the application, or choose another target display.", technical);
         if (text.Contains("Requested backend", StringComparison.Ordinal) && text.Contains("unavailable", StringComparison.Ordinal))
             return new(StartupFailureKind.IncompatibleDeployment, "Display driver unavailable", "The selected target display driver is not deployed with the application; nothing was substituted.",
-                "Choose another target display, or deploy the driver with the application.", technical);
+                "Prepare target or Fix Issues adds a missing driver from this Workbench; or choose another target display.", technical);
         if (text.Contains("protocol schema mismatch", StringComparison.OrdinalIgnoreCase) || text.Contains("Proxy capabilities missing", StringComparison.Ordinal)
             || text.Contains("Target identity missing", StringComparison.Ordinal) || text.Contains("driver/grid mismatch", StringComparison.Ordinal)
             || text.Contains("credentials missing", StringComparison.Ordinal) || text.Contains("did not advertise", StringComparison.Ordinal))

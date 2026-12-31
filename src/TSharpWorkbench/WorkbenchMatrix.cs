@@ -40,8 +40,8 @@ internal static class WorkbenchMatrix
         if (token.IsCancellationRequested) return new(entry, "Aborted", "Cancelled before launch.");
         if (e.OperatingSystem != "host" && !e.OperatingSystem.Equals(LocalOs, StringComparison.OrdinalIgnoreCase))
             return new(entry, "Skipped", $"Requested {e.OperatingSystem}. This runner executes locally on {LocalOs}.");
-        if (e.Driver == "Win32ConsoleDriver" && !OperatingSystem.IsWindows())
-            return new(entry, "Skipped", "Win32ConsoleDriver requires Windows.");
+        if (TargetDrivers.Unsupported(e.Driver) is { } foreign)
+            return new(entry, "Skipped", foreign);
         var scenario = request.Scenarios.FirstOrDefault(s => s.Id == entry.ScenarioId);
         if (scenario is null) return new(entry, "Blocked", "Scenario is unavailable or its fixture is unresolved. Refresh scenarios and check Scenario Manager.");
         string grid = $"{e.Width}x{e.Height}";

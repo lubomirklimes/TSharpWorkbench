@@ -45,10 +45,10 @@ internal sealed partial class WorkbenchDialog
         bool native = p.TestType == "rendering" && diagnostic;
         return new(proxy, diagnostic, proxy ? p.ProxyBackend : null, proxy && !native ? p.ProxyCapture : null, native ? p.Mode : null);
     }
-    internal TargetReport DiagnoseProject(string? exe = null)
+    internal TargetReport DiagnoseProject(string? exe = null, DiagnosticContext? context = null)
     {
         var inspection = TargetDiagnostics.Inspect(exe ?? target.Data);
-        return TargetDiagnostics.Evaluate(inspection, ProjectContext(exe), CatalogFor(inspection.Target), RuntimeFor(inspection));
+        return TargetDiagnostics.Evaluate(inspection, context ?? ProjectContext(exe), CatalogFor(inspection.Target), RuntimeFor(inspection));
     }
     // The selected combination of a run (Run Configuration preflight and the final revalidation before the request).
     internal TargetReport DiagnoseRun(WorkbenchProject p, IEnumerable<ScenarioDescriptor> run)
@@ -120,11 +120,12 @@ internal sealed partial class WorkbenchDialog
     internal const ushort FixIssuesCommand = 0x7d30;
     // Every Fix entry point (Settings > Fix Original Target..., Properties, Target Diagnostics) opens the "Fix the original
     // target" mode; its chooser hands over to "Prepare a copy" (PrepareTarget), which can hand back. One engine underneath.
-    internal void ShowFixIssues(string? exe = null)
+    // driver: a display driver the caller needs (a recording), when it is not the project's own.
+    internal void ShowFixIssues(string? exe = null, string? driver = null)
     {
         string path = (exe ?? target.Data).Trim();
         if (path.Length == 0) { Error("No target executable is set. Set it in Settings > Project... (F4)."); return; }
-        if (FixOriginal(path)) return;
+        if (FixOriginal(path, driver)) return;
         // Prepare a copy chosen: from Project Properties the accepted copy goes into the edited executable field (OK applies
         // it); from the Workspace the project uses it at once, as Settings > Prepare Target Copy... does.
         var properties = desktop.TopView() as WorkbenchPropertiesDialog;
@@ -135,12 +136,13 @@ internal sealed partial class WorkbenchDialog
     }
 
     // The Fix mode window; true when it closed normally, false when the user chose "Prepare a copy" instead.
-    private bool FixOriginal(string path)
+    private bool FixOriginal(string path, string? driver = null)
     {
+        var context = driver is null ? ProjectContext(path) : ProjectContext(path) with { Proxy = true, ProxyBackend = driver, NativeMode = null, ProxyCapture = null };
         var (verify, record, text) = Verification(path);
         var service = new TargetRepairService(TargetDiagnostics.Preparation);
         RepairOutcome? outcome; ushort answer;
-        using (var dialog = new WorkbenchFixIssuesDialog(desktop, service, path, () => DiagnoseProject(path), ProjectContext(path), verify, record,
+        using (var dialog = new WorkbenchFixIssuesDialog(desktop, service, path, () => DiagnoseProject(path, context), context, verify, record,
             () => busy && activeRequest is not null, text))
         {
             answer = desktop.ExecView(dialog);

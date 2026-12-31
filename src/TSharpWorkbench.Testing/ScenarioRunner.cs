@@ -215,7 +215,7 @@ public sealed class ScenarioRunner
         // Supported execution boundary: a bare fixture-only registration is never a run target, whichever caller selected it.
         if (selected.FirstOrDefault(s => s?.IsFixtureOnly == true) is { } fixtureOnly) throw new ArgumentException(ScenarioSelection.NotRunnable(fixtureOnly.Id));
         ValidateCatalog(selected);
-        if (options.ProxyBackend is not ("NullDriver" or "SDLDriver" or "SDLGpuDriver" or "Win32ConsoleDriver")) throw new ArgumentException("Unsupported proxy backend; no fallback.");
+        if (!TargetDrivers.All.Contains(options.ProxyBackend)) throw new ArgumentException("Unsupported proxy backend; no fallback.");
         if (selected.Any(s => s.Backend == "proxy-logical") && options.Driver != "NullDriver") throw new ArgumentException("Proxy logical sessions cannot use native capture providers: existing providers create and own another backend; shared-owner UI/render-thread capture is unavailable.");
         if (!ProxyCaptureKinds.All.Contains(options.ProxyCapture)) throw new ArgumentException("Unsupported proxy capture kind; no fallback.");
         if (options.ProxyCapture != ProxyCaptureKinds.None && (options.Driver != "NullDriver" || selected.Any(s => s.Backend != "proxy-logical")
@@ -357,8 +357,8 @@ public sealed class ScenarioRunner
             // every other refusal below stays Blocked. Nothing runs and there is no fallback either way.
             else if (options.Driver != "NullDriver" && NativeExecution.Refusal(scenario, options.Driver) is { } nativeRefusal)
             { outcome = ScenarioOutcomes.Skipped; reason = ScenarioOutcomes.SkippedPrefix + nativeRefusal + ". Only audited F10, nested menu, mouse menu and Copy here / Rename here cancellation workflows run on native drivers; no logical fallback performed."; }
-            else if (proxy && options.ProxyBackend == "Win32ConsoleDriver" && !OperatingSystem.IsWindows())
-            { outcome = ScenarioOutcomes.Skipped; reason = ScenarioOutcomes.SkippedPrefix + "the Win32ConsoleDriver backend requires Windows; no fallback performed."; }
+            else if (proxy && TargetDrivers.Unsupported(options.ProxyBackend) is { } foreign)
+            { outcome = ScenarioOutcomes.Skipped; reason = ScenarioOutcomes.SkippedPrefix + foreign + " No fallback performed."; }
             else if (!scenario.Grid.Supports(size)) { outcome = ScenarioOutcomes.Blocked; reason = $"Scenario does not support grid {size} (supported {scenario.Grid.Describe()})."; }
             else if (refused.Length > 0)
             {
@@ -543,7 +543,8 @@ public sealed class ScenarioRunner
         var (width, height) = ScenarioSelection.ParseSize(grid);
         // The checkpoint grid is the CURRENT grid (after any resize), checked three ways.
         if (snapshot.Width != width || snapshot.Height != height || capture.Width != width || capture.Height != height)
-            throw new IOException($"Capture grid mismatch: expected {grid}, target reported {capture.Width}x{capture.Height}, cells {snapshot.Width}x{snapshot.Height}.");
+            throw new IOException($"Capture grid mismatch: expected {grid}, target reported {capture.Width}x{capture.Height}, cells {snapshot.Width}x{snapshot.Height}."
+                + (identity.Driver == TargetDrivers.Terminal ? " The terminal application did not give its window the requested size; choose the size it opens with, or another terminal application (TERMINAL variable)." : ""));
         if (evidence.Length > 0 && capture.Inspection is null) throw new IOException("Requested inspection evidence missing.");
         var inspection = capture.Inspection;
         if (inspection is not null && evidence.Any(e => e switch
@@ -849,7 +850,7 @@ internal sealed class TargetSession : IAsyncDisposable
         pipe = new NamedPipeClientStream(".", "tsharp-diagnostics-" + instance, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
         try { await pipe.ConnectAsync(pending.Token); }
         catch (OperationCanceledException) when (ownedTerminal && child.HasExited && !external.IsCancellationRequested && !File.Exists(Path.Combine(Path.GetDirectoryName(target)!, OwnedTerminalProcess.DriverFile)))
-        { throw new TerminalWindowException($"Target exited ({await CodeAsync()}): it has no display driver for a terminal. Add {Path.GetFileNameWithoutExtension(OwnedTerminalProcess.DriverFile)} to the application, or choose an SDL window as its display driver in Run Configuration (F5)."); }
+        { throw new TerminalWindowException($"Target exited ({await CodeAsync()}): it has no display driver for a terminal. Prepare target or Fix Issues adds {Path.GetFileNameWithoutExtension(OwnedTerminalProcess.DriverFile)}; or choose an SDL window as its display driver in Run Configuration (F5)."); }
         catch (OperationCanceledException) when (child.HasExited && !external.IsCancellationRequested)
         { throw new IOException($"Target exited ({await CodeAsync()}) before connecting; {StartupDiagnostics() ?? "verify the explicitly selected automation mode and matching deployment."}"); }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !external.IsCancellationRequested)

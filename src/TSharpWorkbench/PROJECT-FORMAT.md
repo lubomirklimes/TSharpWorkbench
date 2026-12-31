@@ -105,7 +105,7 @@ strict.
 
 For ordinary compatible applications, reference external documents with `backend: "proxy-logical"`
 and no compiled `fixture`. Keep `mode: "NullDriver"` to select logical evidence. Optional
-`proxyBackend: "NullDriver"` (default), `"SDLDriver"`, `"SDLGpuDriver"` or `"Win32ConsoleDriver"`
+`proxyBackend: "NullDriver"` (default), `"SDLDriver"`, `"SDLGpuDriver"`, `"Win32ConsoleDriver"` (Windows only) or `"AnsiTerminalDriver"` (Linux and macOS only)
 selects the requested decorated backend. On Windows, Console uses an isolated new console with owned process-job cleanup.
 Handshake and checkpoint metadata include actual native buffer/window geometry. Optional `proxyCapture` defaults to `"none"`. Supported selections are `"renderer-pixels"` for SDL, `"gpu-completed"` for the active shader GPU path, and `"native-console-cells"` for owned Windows Console sessions. GPU renderer-pixel requests may also observe the actual GPU renderer path. Handshake verifies the actual available kinds; unsupported requests fail without fallback. Logical artifacts remain present beside separately classified native artifacts. See [native capture](../../docs/capture.md#proxy-capture-selection).
 The executable in `target` is reused across these documents. CLI and TUI both preserve this

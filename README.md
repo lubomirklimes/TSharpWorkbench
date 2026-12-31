@@ -82,7 +82,9 @@ TSharpWorkbench is designed around TSharpVision's Windows, macOS, and Linux back
 | Windows / SDL | Renderer, Smart Recorder with real mouse and keyboard, and Ctrl+Shift picking verified. |
 | Windows / SDL GPU | Smart Recorder with real mouse and keyboard, Ctrl+Shift picking and native run evidence verified; Layout Audit has not been recorded in an SDL GPU window. |
 | Windows Terminal | Supported as a console host; some modifier+mouse gestures may be captured by the terminal, so use Pick Mode. |
-| macOS / Linux | Components and builds exist, but the complete Recorder / Layout Audit native workflow is not yet qualified here. |
+| Linux / terminal window | Target preparation, Smart Recorder, picking, layout audit suggestions, review, save and replay verified end to end in a pseudo-terminal; not yet qualified in the terminal applications of a desktop. |
+| Linux / SDL and SDL GPU | Recorder, runs and Inspector offer them; not yet qualified on a Linux desktop. |
+| macOS | The same implementation is built for terminal, SDL and SDL GPU windows; the Recorder / Layout Audit workflow is not yet qualified on a Mac. |
 
 A green headless test suite does not establish native visual or real-input correctness across all platforms. See [packaging and automation](docs/release.md) for publishing from source and running the CLI in CI.
 

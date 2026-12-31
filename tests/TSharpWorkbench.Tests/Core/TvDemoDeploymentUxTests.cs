@@ -200,7 +200,7 @@ public sealed class TvDemoDeploymentUxTests
             Assert.Equal(PreparationManifest.CurrentSchema, manifest.Schema);
             Assert.Equal(exe, manifest.SourceExecutable);
             Assert.Equal(service.Payload!.FrameworkVersion, manifest.FrameworkVersion);
-            Assert.Equal(["proxy", "sdl", "console"], manifest.Capabilities);
+            Assert.Equal(["proxy", "sdl", OperatingSystem.IsWindows() ? "console" : "terminal"], manifest.Capabilities);
             Assert.All(manifest.Files, f => Assert.Equal(f.Sha256, Preparation.FileHash(Path.Combine(plan.Destination, f.Path))));
             Assert.DoesNotContain(Path.GetDirectoryName(exe)!, string.Join("|", Directory.GetFileSystemEntries(Path.Combine(root, "prepared"), "*", SearchOption.AllDirectories)));
             // Identities: the Proxy and Testing are the payload's; the framework stays the application's (identical).

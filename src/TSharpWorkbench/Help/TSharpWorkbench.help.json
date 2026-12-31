@@ -172,10 +172,11 @@
     "Id": 8,
     "Title": "Recorder / Record Interaction",
     "Paragraphs": [
-      "Recording captures input made in the target application own Console or SDL window. Keys pressed in Workbench are not recorded.",
+      "Recording captures input made in the target application's own window: Console, SDL or SDL GPU on Windows; Terminal, SDL or SDL GPU on Linux and macOS. Keys pressed in Workbench or in other applications are not recorded. If the target has no package for the chosen window, Start says so and offers Fix Issues; another window is never chosen for you.",
+      "A terminal window is opened by the terminal application of the system and has the size that application gives it; the recording window shows it. Keys and mouse gestures the terminal application keeps for itself cannot be recorded.",
       "Tab to Start; Alt+A pauses, Alt+U resumes, Alt+O stops and Alt+C cancels. Esc returns to the editor.",
       "Review the recorded sequence before applying it: Alt+N appends, Alt+L inserts at the selection, Alt+E replaces the selection and Alt+D discards. Save the scenario separately after applying.",
-      "Smart capture (check box in the recording window, saved in your Workbench settings) is ON by default; once you turn it off, it stays off. The environment variable TSW_SMART_RECORDER=1 or 0 overrides the setting. With it, Ctrl+Shift+click picks a control and Ctrl+Shift+drag a region in the target; Pick (Alt+K) arms a one-shot pick. Picks are never recorded as input. Windows Terminal may keep Ctrl+Shift+click for its own text selection: use Pick there. Verified on Windows with SDL and SDL GPU windows, and on the Win32 Console window with injected input.",
+      "Smart capture (check box in the recording window, saved in your Workbench settings) is ON by default; once you turn it off, it stays off. The environment variable TSW_SMART_RECORDER=1 or 0 overrides the setting. With it, Ctrl+Shift+click picks a control and Ctrl+Shift+drag a region in the target; Pick (Alt+K) arms a one-shot pick. Picks are never recorded as input. Windows Terminal may keep Ctrl+Shift+click for its own text selection: use Pick there. In a terminal window on Linux and macOS it depends on the terminal application; Pick works with a plain click, drag or key.",
       "Smart capture needs the Workbench Proxy of this Workbench in the target folder. If the deployed Proxy is older, Start asks first: Fix Issues shows what would be replaced and copies it only after your approval (with a backup); Start inputs only records keys and mouse for this recording only; Cancel starts nothing. It never falls back to input only silently.",
       "After Stop, Review... (Alt+V) opens by itself when Smart capture proposed checkpoints (not after Cancel, a failure or when the target ended the recording). It lists the proposed checkpoints and the assertions suggested for each. Safe high-confidence items are preselected; everything else (lower confidence, not checkable, withheld, cannot be placed) is not. You can deselect anything. Nothing is inserted or saved until you choose Append, Insert at selection or Replace selection.",
       "If proposals are still not accepted when you choose Append, Insert at selection or Replace selection, a dialog says what would be left out: Back to Review (the default) lets you accept them, Insert accepted only goes ahead with the inputs and the accepted proposals, and Cancel changes nothing. Items that can never be inserted (not checkable, withheld, cannot be placed) are counted separately. For Replace selection this dialog is also the Replace confirmation.",
@@ -298,7 +299,7 @@
       "  Ctrl+A New semantic action   Ctrl+E New semantic expectation    Ctrl+K Semantic Inspector",
       "  F4 or Alt+Down opens a drop-down list",
       "  Alt+M Metadata   Alt+V Validate   Ctrl+S Save   Alt+A Save as   Alt+L External editor   Esc Close",
-      "  Tab reaches the Problems list when present; Enter selects its affected step. Alt+O Record...  records input you make in the target's own Console/SDL window (Record Interaction window)",
+      "  Tab reaches the Problems list when present; Enter selects its affected step. Alt+O Record...  records input you make in the target's own window (Record Interaction window)",
       "Record Interaction  Start (Tab)  Alt+A Pause  Alt+U Resume  Alt+O Stop  Alt+C Cancel  Esc back to the editor",
       "  Alt+N Append  Alt+L Insert at selection  Alt+E Replace selection  Alt+D Discard; keys pressed in Workbench are never recorded.",
       "  Invalid files open read-only and are never written; a file changed on disk is never overwritten (Reload or Save as).",
@@ -347,8 +348,8 @@
     "Paragraphs": [
       "White-Box Mode (diagnostic-logical) uses diagnostic workflows exposed by a target prepared for that contract. Black-Box Mode (proxy-logical) runs against an ordinary TSharpVision application using the Workbench Proxy. These are execution backends, distinct from functional/visual test type and the display driver.",
       "The stored JSON values remain diagnostic-logical and proxy-logical for compatibility with existing scenarios, projects and tooling. Help uses Black-Box Mode and White-Box Mode.",
-      "Headless (NullDriver) has no target window and captures logical cells. SDL window uses SDLDriver software rendering; SDL GPU window uses SDLGpuDriver; Windows console uses an owned Win32ConsoleDriver console.",
-      "Optional native evidence: renderer pixels for SDL, completed GPU frame for SDL GPU, console cells for Windows console. Every checkpoint keeps logical cells (TVS1), metadata and a logical PNG. A logical PNG is not a native screenshot.",
+      "Headless (NullDriver) has no target window and captures logical cells. SDL window uses SDLDriver software rendering; SDL GPU window uses SDLGpuDriver; Windows console (Windows only) uses an owned Win32ConsoleDriver console; Terminal window (Linux and macOS only) uses AnsiTerminalDriver in a window of the system's terminal.",
+      "Optional native evidence: renderer pixels for SDL, completed GPU frame for SDL GPU, console cells for Windows console. A terminal window has logical evidence only. Every checkpoint keeps logical cells (TVS1), metadata and a logical PNG. A logical PNG is not a native screenshot.",
       "Native driver tests require audited native-capable scenarios; inspect the Scenario Manager and run validation for availability. Target settings do not change the Workbench console driver.",
       "Black-Box Mode uses Proxy to control an ordinary TSharpVision application. White-Box Mode uses an instrumented target with diagnostic fixtures."
     ],

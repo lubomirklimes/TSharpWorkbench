@@ -127,7 +127,7 @@ internal sealed class TargetRepairService(TargetPreparationService preparation)
         if (backend is "SDLDriver" or "SDLGpuDriver") c |= PreparationCapabilities.Sdl;
         if (preparation.Payload is { } p && TargetDiagnostics.ReadAssembly(Path.Combine(p.Directory, TargetDiagnostics.ProxyFile)).References.ContainsKey("TSharpVision.Drivers.SDL"))
             c |= PreparationCapabilities.Sdl;
-        if (backend == "Win32ConsoleDriver" && OperatingSystem.IsWindows()) c |= PreparationCapabilities.Console;
+        if (backend == TargetDrivers.TextWindow()) c |= TargetPreparationService.TextWindowCapability;
         return c;
     }
 
@@ -221,7 +221,8 @@ internal sealed class TargetRepairService(TargetPreparationService preparation)
             switch (e.Action)
             {
                 case PlanAction.Add:
-                    items.Add(new(RepairState.Fix, Code(e), file, e.Component == "proxy" ? "missing - copy from this Workbench" : "missing Proxy dependency (SDL) - copy",
+                    items.Add(new(RepairState.Fix, Code(e), file, e.Component == "proxy" ? "missing - copy from this Workbench"
+                        : e.Component == "sdl" ? "missing Proxy dependency (SDL) - copy" : "missing display driver - copy from this Workbench",
                         e.Source, Expected(e), destination,
                         "none (the file is absent; nothing is overwritten)", probe, "Copy only. " + e.Note));
                     break;

@@ -104,7 +104,7 @@ The text of `setText` is masked in the dialog until **Show** is ticked, and the 
 
 If the target ends, the steps added so far stay in the scenario; **Start target** opens a new one.
 
-On Linux and macOS a terminal window is opened by the terminal application of the system: on Linux the one named in the `TERMINAL` variable, else the first one found (`xdg-terminal-exec`, `x-terminal-emulator`, GNOME Terminal, Ptyxis, Konsole, Xfce and MATE terminals, kitty, foot, Alacritty, xterm); on macOS the application set for `.command` files, normally Terminal. The application needs the package `TSharpVision.Drivers.Terminal` for it. The window has the size its terminal application gives it, which can differ from the screen size of the project. On macOS the window may stay open after the target has ended, as set in the profile of Terminal. A desktop session is needed for any window. Recording stays limited to Windows.
+On Linux and macOS a terminal window is opened by the terminal application of the system: on Linux the one named in the `TERMINAL` variable, else the first one found (`xdg-terminal-exec`, `x-terminal-emulator`, GNOME Terminal, Ptyxis, Konsole, Xfce and MATE terminals, kitty, foot, Alacritty, xterm); on macOS the application set for `.command` files, normally Terminal. The application needs the package `TSharpVision.Drivers.Terminal` for it. The window has the size its terminal application gives it, which can differ from the screen size of the project. On macOS the window may stay open after the target has ended, as set in the profile of Terminal. A desktop session is needed for any window. The Recorder and runs in a terminal window use the same window; see [Smart Recorder](recorder.md#terminal-window).
 
 ## Diagnostic fixtures
 

@@ -1,5 +1,6 @@
 using TSharpVision.Constants;
 using TSharpWorkbench.Storage;
+using TSharpWorkbench.Testing;
 
 internal static class WorkbenchEnvironments
 {
@@ -33,7 +34,7 @@ internal static class WorkbenchEnvironments
         if (!profile.Enabled) return "Disabled";
         string host = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsLinux() ? "linux" : "macos";
         if (profile.OperatingSystem != "host" && profile.OperatingSystem != host) return "Different OS";
-        if (profile.Driver == "Win32ConsoleDriver" && (host == "host" ? LocalOs : host) != "windows") return "Driver unavailable";
+        if (TargetDrivers.Unsupported(profile.Driver, host) is not null) return "Driver unavailable";
         if (!File.Exists(target)) return "Target needed";
         return profile.Driver == "NullDriver" ? "Headless request" : "Driver unverified";
     }
@@ -126,14 +127,15 @@ internal static class WorkbenchEnvironments
             ["Headless (NullDriver)"] = "NullDriver",
             ["SDL software (SDLDriver)"] = "SDLDriver",
             ["SDL GPU (SDLGpuDriver)"] = "SDLGpuDriver",
-            ["Windows Console (Win32ConsoleDriver)"] = "Win32ConsoleDriver"
+            ["Windows Console (Win32ConsoleDriver)"] = "Win32ConsoleDriver",
+            ["Terminal window (AnsiTerminalDriver)"] = TargetDrivers.Terminal
         };
         var driver = Combo("~D~river", drivers.Keys.ToArray(), drivers.FirstOrDefault(d => d.Value == profile.Driver).Key ?? "", 6);
+        string SelectedOs() => os.Text == portable ? LocalOs : os.Text.Trim().ToLowerInvariant();
         void FilterDrivers()
         {
             string previous = driver.Text;
-            bool windows = os.Text == "Windows" || os.Text == portable && LocalOs == "windows";
-            var compatible = drivers.Where(d => windows || d.Value != "Win32ConsoleDriver").Select(d => d.Key).ToArray();
+            var compatible = drivers.Where(d => TargetDrivers.Unsupported(d.Value, SelectedOs()) is null).Select(d => d.Key).ToArray();
             driver.SetItems(compatible);
             driver.Text = compatible.Contains(previous) ? previous : compatible[0];
         }
@@ -166,7 +168,7 @@ internal static class WorkbenchEnvironments
             string captureKind = capture.Text == "None" ? "none" : capture.Text;
             if (string.IsNullOrWhiteSpace(name.Data) || host is not ("host" or "windows" or "linux" or "macos") ||
                 DriverId().Length == 0 || !CaptureValues().Contains(captureKind) ||
-                (DriverId() == "Win32ConsoleDriver" && (host == "host" ? LocalOs : host) != "windows"))
+                TargetDrivers.Unsupported(DriverId(), SelectedOs()) is not null)
             { validation.Show("Enter a name and compatible OS, driver and capture."); continue; }
             if (!TSharpWorkbench.Testing.ScenarioSelection.TryParseSize(grid.Text, out int x, out int y) ||
                 x is < 1 or > 1000 || y is < 1 or > 1000)

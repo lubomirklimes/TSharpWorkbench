@@ -169,7 +169,7 @@ internal sealed class WorkbenchFixIssuesDialog : TDialog
         };
         var lines = new List<string> { $"Compatibility of {Path.GetFileName(Plan.Executable)} with this Workbench's Proxy", $"State        {state}", "" };
         string deps = Path.ChangeExtension(Plan.Install?.Inspection.Report.Inspection.Main?.Path ?? Plan.Executable, ".deps.json");
-        foreach (string file in new[] { "TSharpVision.dll", "TSharpVision.Drivers.SDL.dll", "TSharpVision.Drivers.Console.dll" })
+        foreach (string file in new[] { "TSharpVision.dll", "TSharpVision.Drivers.SDL.dll", OperatingSystem.IsWindows() ? "TSharpVision.Drivers.Console.dll" : TSharpWorkbench.Testing.OwnedTerminalProcess.DriverFile })
         {
             string app = Path.Combine(Plan.Folder, file), own = payload is null ? "" : Path.Combine(payload.Directory, file);
             string origin = PreparationVerdict.ProjectReferenced(deps, Path.GetFileNameWithoutExtension(file)) ? " (project reference: built from source)" : File.Exists(app) ? " (package)" : "";

@@ -180,6 +180,7 @@
           "TSharpVision": "[2.0.0-rc.1, )",
           "TSharpVision.Drivers.Console": "[2.0.0-rc.1, )",
           "TSharpVision.Drivers.SDL": "[2.0.0-rc.1, )",
+          "TSharpVision.Drivers.Terminal": "[2.0.0-rc.1, )",
           "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
         }
       },
@@ -194,6 +195,15 @@
         "requested": "[2.0.0-rc.1, )",
         "resolved": "2.0.0-rc.1",
         "contentHash": "T/i0r2GJ3Qe5FKotBqVebqIwV4oWWgLZ7w7rlSscv/ya+vUUHL/zik7O6SXJIfw3CsYmg/B55I30N9HXUYR4sA=="
+      },
+      "TSharpVision.Drivers.Terminal": {
+        "type": "CentralTransitive",
+        "requested": "[2.0.0-rc.1, )",
+        "resolved": "2.0.0-rc.1",
+        "contentHash": "23nX2CIomY1cgrlrAi0easG95dydBHLCvhtW223JDJHMxwCeObLirKAiHDS4XfJKeLGEXhzx6tJJZoWerbLrTg==",
+        "dependencies": {
+          "TSharpVision": "[2.0.0-rc.1]"
+        }
       }
     }
   }

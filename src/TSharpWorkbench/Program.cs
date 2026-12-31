@@ -179,12 +179,13 @@ internal static class Cli
                 case "--execute": execute = true; break;
                 case "--without":
                     // SDL is always deployed (the Proxy loads TSharpVision.Drivers.SDL on every display driver).
-                    foreach (string c in (++i < args.Length ? args[i] : throw new ArgumentException("--without needs console.")).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+                    foreach (string c in (++i < args.Length ? args[i] : throw new ArgumentException("--without needs console or terminal.")).Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
                         capabilities &= c switch
                         {
                             "console" => ~PreparationCapabilities.Console,
-                            "sdl" => throw new ArgumentException("SDL support is always deployed: the Proxy loads TSharpVision.Drivers.SDL on every display driver. --without takes console."),
-                            _ => throw new ArgumentException("--without takes console.")
+                            "terminal" => ~PreparationCapabilities.Terminal,
+                            "sdl" => throw new ArgumentException("SDL support is always deployed: the Proxy loads TSharpVision.Drivers.SDL on every display driver. --without takes console (Windows) or terminal (Linux, macOS)."),
+                            _ => throw new ArgumentException("--without takes console (Windows) or terminal (Linux, macOS).")
                         };
                     break;
                 default:
@@ -346,7 +347,7 @@ internal static class Cli
           diagnose  [<project>] [--target <exe>] [--proxy-backend <driver>] [--driver <native mode>]
                     static target diagnostics (files and metadata only; the target is not started);
                     exit 0 when nothing blocks the configured run, 2 when something does
-          prepare   [--target] <exe> [--in-place] [--without console] [--root <dir>] [--execute]
+          prepare   [--target] <exe> [--in-place] [--without console|terminal] [--root <dir>] [--execute]
                     plan (and with --execute perform) Prepare target: a prepared copy by default, the original is only read;
                     --in-place modifies the application folder (backup, rollback); exit 0 ok, 2 plan blocked, 1 failed
           baseline status  --baselines <manifest> [--project <p> | --target <t>]
@@ -363,7 +364,8 @@ internal static class Cli
         Run options:
           --legacy-fixture <id,id>         also bind fixture-bound JSON to these ordinary compiled scenarios (legacy
                                            fixtures); by default documents bind only to fixture-only registrations
-          --proxy-backend NullDriver|SDLDriver|SDLGpuDriver|Win32ConsoleDriver  backend for explicitly proxy-logical JSON
+          --proxy-backend NullDriver|SDLDriver|SDLGpuDriver|Win32ConsoleDriver|AnsiTerminalDriver  backend for explicitly
+                                           proxy-logical JSON (Win32ConsoleDriver: Windows; AnsiTerminalDriver: Linux, macOS)
           --proxy-capture none|renderer-pixels|gpu-completed|native-console-cells  opt-in separate native evidence; no fallback
           --size <WxH[,WxH...]|standard>   grids (20x6..200x100); default: each scenario's defaults (standard = 80x25,140x40)
           --inspect declared|all|none      semantic evidence per checkpoint (default declared)

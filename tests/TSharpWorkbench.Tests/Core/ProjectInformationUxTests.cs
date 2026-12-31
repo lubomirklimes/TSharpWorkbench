@@ -146,6 +146,67 @@ public sealed class ProjectInformationUxTests
         finally { Delete(root); }
     }
 
+    // The path column ends beside the scroll bar. The lengths are counted from the column, never from the temporary folder:
+    // the projects do not exist, so only their recorded paths matter. 80x18 has fewer list rows than projects and scrolls.
+    [Theory]
+    [InlineData(140, 40, 8, 50)]
+    [InlineData(80, 18, 8, 37)]
+    [InlineData(140, 40, 1, 50)]
+    [InlineData(80, 25, 1, 37)]
+    public async Task RecentPathsAreShownUpToTheScrollBar(int width, int height, int recents, int column)
+    {
+        string root = Temp(), home = Path.Combine(root, "home");
+        try
+        {
+            string drive = OperatingSystem.IsWindows() ? @"Q:\" : "/"; char separator = Path.DirectorySeparatorChar;
+            string OfLength(int length, string file) => drive + new string('d', length - drive.Length - 1 - file.Length) + separator + file;
+            // Around the width of the column first, then clearly shorter and longer ones, and one with many folders.
+            string[] paths = recents == 1 ? [OfLength(column, "P0.tsw")] :
+                [OfLength(column - 1, "P0.tsw"), OfLength(column, "P1.tsw"), OfLength(column + 1, "P2.tsw"), OfLength(column + 2, "P3.tsw"),
+                 OfLength(20, "P4.tsw"), OfLength(column + 40, "P5.tsw"), drive + string.Join(separator, Enumerable.Repeat("folder", 12)) + separator + "P6.tsw", OfLength(column, "P7.tsw")];
+            WorkbenchPreferences.Update(Path.Combine(root, "settings.json"), p => paths.Reverse().Aggregate(p, (all, path) => all.WithRecent(path)));
+            await Drive(width, height, root, home, async (app, bridge) =>
+            {
+                var start = await Wait(bridge, () => app.Start);
+                await bridge.Invoke(() => app.Notifications.Clear()); await Settle(bridge);
+                await CaptureAs(bridge, $"start-page-paths-{recents}");
+                void Check(int focused, bool bar = true)
+                {
+                    var list = start.Recent; var scroll = Assert.Single(Children(start).OfType<TScrollBar>());
+                    Assert.Equal(paths, start.Entries.Select(e => e.Path));
+                    Assert.Equal(height < 20, list.size.y < recents);
+                    Assert.Equal(paths[focused], start.Selected);
+                    Assert.Equal(focused, scroll.value);
+                    Assert.InRange(focused, list.topItem, list.topItem + list.size.y - 1);
+                    Assert.Equal(list.origin.x + list.size.x, scroll.origin.x);
+                    Assert.Equal((list.origin.y, list.size.y), (scroll.origin.y, scroll.size.y));
+                    string[] rows = Rows(); int left = start.origin.x + list.origin.x, top = start.origin.y + 1 + list.origin.y;
+                    for (int y = 0; y < Math.Min(list.size.y, recents); y++)
+                    {
+                        string path = paths[list.topItem + y], row = rows[top + y].Substring(left, list.size.x);
+                        string shown = row[^column..].TrimEnd();
+                        if (path.Length <= column) Assert.Equal(path, shown);
+                        else { Assert.True(shown.Length <= column); Assert.Contains("...", shown); Assert.EndsWith(path[^7..], shown); }
+                        Assert.StartsWith($" (missing) {Path.GetFileName(path)} ", row);
+                        Assert.Equal(' ', row[^(column + 1)]);
+                    }
+                    // The bar itself, beside the text and not over it. It is hidden while the list has no focus; the text stays the same.
+                    string cells = new(Enumerable.Range(top, list.size.y).Select(y => rows[y][left + list.size.x]).ToArray());
+                    Assert.Equal(bar ? ('▲', '▼') : (' ', ' '), (cells[0], cells[^1])); Assert.DoesNotContain(cells, char.IsLetterOrDigit);
+                }
+                await bridge.Invoke(() => { Assert.Same(start.Recent, start.current); Check(0); });
+                for (int i = 1; i < recents; i++) { Press(Keys.kbDown); await Settle(bridge); int focused = i; await bridge.Invoke(() => Check(focused)); }
+                if (recents > 1) { Press(Keys.kbCtrlPgUp); await Settle(bridge); await bridge.Invoke(() => Check(0)); }
+                Press(Keys.kbTab); await Settle(bridge);
+                await bridge.Invoke(() => { Assert.IsType<TButton>(start.current); Check(0, bar: false); });
+                Press(Keys.kbShiftTab); await Settle(bridge);
+                await bridge.Invoke(() => { Assert.Same(start.Recent, start.current); Check(0); });
+                Press(Keys.kbEsc); await Until(bridge, () => app.Start is null);
+            }, showStart: true);
+        }
+        finally { Delete(root); }
+    }
+
     // ── UX-START-2: F3 Project Information ────────────────────────────────────────────
 
     [Fact]
@@ -356,7 +417,7 @@ public sealed class ProjectInformationUxTests
                 {
                     string screen = string.Join("\n", Rows());
                     Assert.DoesNotContain("SDL window and GPU support", screen);
-                    Assert.Contains("Windows console support", screen);
+                    Assert.Contains(OperatingSystem.IsWindows() ? "Windows console support" : "Terminal window support", screen);
                     Assert.Contains("SDL (window and GPU)", screen);
                     Assert.True(dialog.Capabilities.HasFlag(PreparationCapabilities.Sdl));
                     dialog.Components.value = 0;

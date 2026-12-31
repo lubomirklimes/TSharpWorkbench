@@ -428,6 +428,79 @@ public sealed class RecorderUxTests
         }
     }
 
+    // A target without a driver for the chosen window: named before anything starts, with the way to add it, and never exchanged.
+    [Fact]
+    public async Task AMissingWindowDriverIsOfferedAndNothingIsStarted()
+    {
+        string root = Temp(), home = Path.Combine(root, "home");
+        var previous = WorkbenchScenarioEditorWindow.RecordRequested;
+        // Not a matter of this test: whether the machine that runs it has a desktop and a terminal application.
+        var desktop = new Dictionary<string, string?>();
+        if (!OperatingSystem.IsWindows()) foreach (var (name, value) in new[] { ("DISPLAY", ":0"), ("TERMINAL", "/bin/sh") }) { desktop[name] = Environment.GetEnvironmentVariable(name); Environment.SetEnvironmentVariable(name, value); }
+        try
+        {
+            string project = SaveProject(root, new WorkbenchProject { Name = "Recorder", Target = TestWorkbenchHostTests.SampleTarget, OutputRoot = Path.Combine(root, "runs"), ProxyBackend = "SDLGpuDriver" });
+            await Drive(120, 36, root, home, async (app, bridge) =>
+            {
+                await Wait(bridge, () => app.Project is { Busy: false } p0 && p0.TestList.Strings.Count >= 1 ? p0 : null, 60);
+                await bridge.Invoke(() => app.ActivateProject(WorkbenchProject.Load(project), project));
+                var main = await Wait(bridge, () => app.Project is { Busy: false, ProjectPath: not null } p ? p : null, 60);
+                await bridge.Invoke(() => WorkbenchRecorder.Install(app));
+                var editor = await Invoke(bridge, () => main.OpenScenarioEditor(SavedDocument(root))!);
+                RecordingProxyProbe.Override = _ => new(ProxyCapability.Capable, "test");
+                int answer = -1; string? title = null, text = null; string[]? options = null;
+                WorkbenchRecordingWindow.Chooser = (t, x, o, _) => { title = t; text = x; options = o; return answer; };
+                var asked = new List<(string Exe, string Driver)>();
+                WorkbenchRecordingWindow.FixDriver = (exe, driver) => { asked.Add((exe, driver)); return true; };
+
+                await bridge.Invoke(() => WorkbenchScenarioEditorWindow.RecordRequested!(editor));
+                var window = await Wait(bridge, () => WorkbenchRecordingWindow.Active);
+                Assert.Equal("SDLGpuDriver", await Invoke(bridge, () => window.SelectedBackend));   // the project's own window
+                await Shot(bridge, "ready-window-choice");
+                foreach (string backend in WorkbenchRecorder.Backends)
+                {
+                    title = null; answer = -1; int before = asked.Count;
+                    await bridge.Invoke(() => { window.ChooseBackendForTesting(backend); window.Execute(WorkbenchRecordingWindow.StartCommand); });
+                    Assert.Equal(WorkbenchRecordingWindow.MissingDriverTitle, title); Assert.Equal(WorkbenchRecordingWindow.MissingDriverOptions, options);
+                    Assert.Contains("(" + backend + ")", text); Assert.Contains("Nothing was started", text);
+                    Assert.Null(await Invoke(bridge, () => window.Session)); Assert.Equal(before, asked.Count);
+                    Assert.Contains("Recording not started", app.Notifications.History[^1].Message);
+                    // Fix Issues is asked for this driver; a target that still has none is said to have none.
+                    answer = 0;
+                    await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.StartCommand));
+                    Assert.Equal((TestWorkbenchHostTests.SampleTarget, backend), asked[^1]);
+                    Assert.Contains("still has no", app.Notifications.History[^1].Message);
+                    Assert.Null(await Invoke(bridge, () => window.Session));
+                    Assert.Equal(backend, await Invoke(bridge, () => window.SelectedBackend));
+                }
+                await bridge.Invoke(() => window.ChooseBackendForTesting(WorkbenchRecorder.Backends[0])); await Settle(bridge);
+                Assert.Contains("Pick (Alt+K), then", await Text(bridge, window));
+                await Shot(bridge, "ready-text-window");
+                if (!OperatingSystem.IsWindows())
+                {
+                    // No desktop: the reason is there before Start, and Start repeats it.
+                    Environment.SetEnvironmentVariable("DISPLAY", null); string? wayland = Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"); Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", null);
+                    try
+                    {
+                        title = null;
+                        Assert.Contains("needs a desktop", (await Text(bridge, window)).ReplaceLineEndings(" "));
+                        await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.StartCommand));
+                        Assert.Null(title); Assert.Contains("needs a desktop", app.Notifications.History[^1].Message);
+                    }
+                    finally { Environment.SetEnvironmentVariable("WAYLAND_DISPLAY", wayland); }
+                }
+                await bridge.Invoke(() => window.Execute(WorkbenchRecordingWindow.DiscardCommand));
+                await Until(bridge, () => WorkbenchRecordingWindow.Active is null);
+            });
+        }
+        finally
+        {
+            foreach (var (name, value) in desktop) Environment.SetEnvironmentVariable(name, value);
+            RecordingProxyProbe.Override = null; WorkbenchRecordingWindow.Chooser = null; WorkbenchRecordingWindow.FixDriver = null;
+            WorkbenchScenarioEditorWindow.RecordRequested = previous; Delete(root);
+        }
+    }
+
     [Fact]
     public void CapabilityProbeReadsDeployedMetadataOnly()
     {

@@ -239,25 +239,47 @@ public sealed class ProxyDriverTests : IDisposable
     // The UI event loop must stay on its owning thread while a producer injects concurrently.
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Usage", "xUnit1031", Justification = "Synchronous UI thread affinity; producer is independently bounded.")]
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void IdleWakeAndModalOpenCloseUseRealEventLoop(bool wrapped)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public void IdleWakeAndModalOpenCloseUseRealEventLoop(bool wrapped, bool burst)
     {
-        var inner = new WaitingDriver();
+        // The loop waits again whenever its queue is empty, so the number of waits is only defined when the test decides
+        // what is queued before the wait returns: all three keys (burst, one wait), or one key per wait (three waits).
+        var inner = new WaitingDriver { ReturnWhenReleased = burst };
         WorkbenchProxyDriver? proxy = wrapped ? WorkbenchProxyDriver.Wrap(inner) : null;
         IDriver driver = proxy is null ? inner : proxy;
         driver.Initialize(); TDisplay.driver = driver;
         using var app = new ModalApp(proxy);
         var producer = Task.Run(() =>
         {
-            if (!inner.Entered.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("UI never entered idle wait.");
             // Give an idle interval: an unbounded wait must stay asleep, with no timed polling.
-            Thread.Sleep(150);
-            Assert.Equal(1, Volatile.Read(ref inner.Waits));
-            foreach (var ev in new[] { TestKeys.KeyDown(Keys.kbF3), TestKeys.KeyDown(Keys.kbEsc), TestKeys.KeyDown(Keys.kbF4) })
+            void Idle(int waits)
             {
+                if (!inner.Entered.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException($"UI never entered idle wait {waits}.");
+                Thread.Sleep(150);
+                Assert.Equal(waits, Volatile.Read(ref inner.Waits));
+            }
+            void Send(ushort key)
+            {
+                var ev = TestKeys.KeyDown(key);
                 if (proxy is not null) proxy.Inject(ev); else TEventQueue.Enqueue(ev);
             }
+            Idle(1);
+            Assert.False(app.Opened);
+            if (burst)
+            {
+                foreach (ushort key in new[] { Keys.kbF3, Keys.kbEsc, Keys.kbF4 }) Send(key);
+                inner.Release.Set();
+                return;
+            }
+            // Each key wakes the loop once, has its whole effect, and leaves the loop asleep again.
+            inner.Entered.Reset(); Send(Keys.kbF3); Idle(2);
+            Assert.True(app.Opened); Assert.False(app.Closed);
+            inner.Entered.Reset(); Send(Keys.kbEsc); Idle(3);
+            Assert.True(app.Closed);
+            Send(Keys.kbF4);
         });
         // Independent bounded watchdog prevents a broken wake from hanging qualification.
         using var watchdog = new Timer(_ => TEventQueue.Enqueue(Quit()), null, 6000, Timeout.Infinite);
@@ -267,7 +289,8 @@ public sealed class ProxyDriverTests : IDisposable
         if (producer.Exception is not null) throw producer.Exception;
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5));
         Assert.True(app.Opened); Assert.True(app.Closed);
-        Assert.Equal(1, inner.Waits);
+        Assert.Equal(burst ? 1 : 3, inner.Waits);
+        Assert.Equal([Keys.kbF3, Keys.kbEsc, Keys.kbF4], app.Received);
         Assert.Equal(1, inner.Shutdowns);
         if (wrapped) { Assert.True(app.Checkpoint!.WritesMatchRoot); Assert.True(driver is IIdleWaitDriver); }
     }
@@ -335,8 +358,14 @@ public sealed class ProxyDriverTests : IDisposable
     }
     private sealed class ModalApp(WorkbenchProxyDriver? proxy) : TApplication
     {
-        public bool Opened, Closed;
+        public volatile bool Opened, Closed;
+        public readonly List<ushort> Received = [];
         public ProxyCheckpoint? Checkpoint, ModalCheckpoint;
+        public override void GetEvent(ref TEvent ev)
+        {
+            base.GetEvent(ref ev); // the dialog reads through here as well
+            if (ev.What == Events.evKeyDown) Received.Add(ev.keyDown.keyCode);
+        }
         public override void HandleEvent(ref TEvent ev)
         {
             if (ev.What == Events.evKeyDown && ev.keyDown.keyCode == Keys.kbF3)
@@ -395,15 +424,17 @@ public sealed class ProxyDriverTests : IDisposable
     }
     private sealed class WaitingDriver : RecordingDriver, IIdleWaitDriver
     {
-        public readonly ManualResetEventSlim Entered = new();
+        public readonly ManualResetEventSlim Entered = new(), Release = new();
+        public bool ReturnWhenReleased;
         public int Waits, Shutdowns;
         public void WaitForEvent(int timeoutMilliseconds, WaitHandle wakeSignal)
         {
             Assert.Equal(-1, timeoutMilliseconds);
             Interlocked.Increment(ref Waits); Entered.Set();
             Assert.True(wakeSignal.WaitOne(5000), "Injected input failed to wake UI.");
+            if (ReturnWhenReleased) Assert.True(Release.Wait(5000), "The burst was not finished.");
         }
-        public override void Shutdown() { Shutdowns++; Entered.Dispose(); base.Shutdown(); }
+        public override void Shutdown() { Shutdowns++; Entered.Dispose(); Release.Dispose(); base.Shutdown(); }
     }
 }
 

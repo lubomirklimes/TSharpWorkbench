@@ -28,12 +28,13 @@ internal sealed class SemanticInspectorSession : IInspectorSession
         session = new(context.TargetPath!, null, WorkbenchRecorder.Grid(context), cancel.Token, null, LifetimeSeconds, driver ?? Driver(context), true,
             context.TargetArguments, context.TargetEnvironment, record: true);
 
-    /// <summary>The display driver of a window the person can use: the project's own when it is a window, else a console on Windows and a
-    /// terminal window elsewhere. A project without one runs its scenarios unseen, which is of no use here.</summary>
+    /// <summary>The display driver of a window the person can use: the project's own when it is a window (one of another system is kept
+    /// and refused by name), else a console on Windows and a terminal window elsewhere. A project without one runs its scenarios
+    /// unseen, which is of no use here.</summary>
     internal static string Driver(ScenarioEditorContext context) => Driver(context, OperatingSystem.IsWindows());
-    internal static string Driver(ScenarioEditorContext context, bool windows) => windows ? WorkbenchRecorder.Backends[WorkbenchRecorder.DefaultBackend(context)]
-        : context.ProxyBackend is "SDLDriver" or "SDLGpuDriver" or "Win32ConsoleDriver" ? context.ProxyBackend : OwnedTerminalProcess.Driver;
-    internal static string WindowName(string driver) => driver == OwnedTerminalProcess.Driver ? "Terminal window" : WorkbenchRecorder.BackendLabels[Array.IndexOf(WorkbenchRecorder.Backends, driver)];
+    internal static string Driver(ScenarioEditorContext context, bool windows) => context.ProxyBackend is { } chosen && chosen != TargetDrivers.Headless
+        && TargetDrivers.All.Contains(chosen) ? chosen : TargetDrivers.TextWindow(windows ? "windows" : "linux");
+    internal static string WindowName(string driver) => WorkbenchCapabilities.WindowName(driver);
 
     /// <summary>Why nothing can be inspected for this editor; null when a target can be started.</summary>
     internal static string? Unavailable(ScenarioEditorContext context) =>
@@ -42,7 +43,7 @@ internal sealed class SemanticInspectorSession : IInspectorSession
         : context.TargetPath is not { Length: > 0 } target ? "The project has no target executable; set it in Settings > Project... (F4) first."
         : !File.Exists(target) ? Path.GetFileName(target) + " does not exist; build it, or change it in Settings > Project... (F4)."
         : WorkbenchCapabilities.ProxyUnavailable(Driver(context)) is { } driver ? driver + " Choose another target display driver in Run Configuration (F5)."
-        : OperatingSystem.IsWindows() || SemanticInspectorDialog.SessionFactory is not null ? null : OwnedTerminalProcess.Unavailable(Driver(context));
+        : SemanticInspectorDialog.SessionFactory is not null ? null : WorkbenchCapabilities.WindowUnavailable(Driver(context));
 
     internal int? ProcessId => session.ProcessId;
     internal TargetSession Target => session;

@@ -112,10 +112,9 @@ internal sealed class WorkbenchPrepareTargetDialog : TDialog
 
         // One optional display. Proxy, Testing and the SDL driver with its native libraries are always
         // deployed (the Proxy loads the SDL driver on every display driver), so SDL is not an option.
-        Components = new(new(3, 13, right - 1, 14), RunFields.Items("Windows c~o~nsole support"));
+        Components = new(new(3, 13, right - 1, 14), RunFields.Items(OperatingSystem.IsWindows() ? "Windows c~o~nsole support" : "Terminal wind~o~w support"));
         var wanted = capabilities ?? TargetPreparationService.DefaultCapabilities;
-        Components.value = wanted.HasFlag(PreparationCapabilities.Console) && OperatingSystem.IsWindows() ? 1u : 0u;
-        if (!OperatingSystem.IsWindows()) Components.SetButtonState(1, false);
+        Components.value = wanted.HasFlag(TargetPreparationService.TextWindowCapability) ? 1u : 0u;
         Insert(Components); Insert(new TLabel(new(2, 12, 40, 13), "Optional test ~d~isplay", Components));
         Row(right, 13, w - 2, 2).Set("Proxy, Testing and SDL (window and GPU)\nare always deployed.");
         componentRows = [Row(3, 15, w - 2), Row(3, 16, w - 2), Row(3, 17, w - 2), Row(3, 18, w - 2)];
@@ -137,7 +136,7 @@ internal sealed class WorkbenchPrepareTargetDialog : TDialog
     // This dialog always prepares a copy; the in-place mode is Fix the original target (one in-place policy, not two).
     internal PreparationStrategy Strategy => PreparationStrategy.PreparedCopy;
     internal PreparationCapabilities Capabilities => PreparationCapabilities.Proxy | PreparationCapabilities.Sdl
-        | ((Components.value & 1) != 0 && OperatingSystem.IsWindows() ? PreparationCapabilities.Console : 0);
+        | ((Components.value & 1) != 0 ? TargetPreparationService.TextWindowCapability : 0);
 
     private PreparationPlan Current()
     {
@@ -188,7 +187,7 @@ internal sealed class WorkbenchPrepareTargetDialog : TDialog
             : i.Unsupported is not null ? "Cannot be prepared - see below"
             : i.Report.Findings.FirstOrDefault(f => f.Component == "Proxy" && f.Severity != DiagnosticSeverity.Ok) is { } proxy ? $"{proxy.Short} ({proxy.Code}): {proxy.Message}"
             : "Proxy deployed beside the original (static checks); a prepared copy is optional");
-        string[] order = ["Proxy and Testing", "Framework", "SDL window/GPU", "Windows console"];
+        string[] order = ["Proxy and Testing", "Framework", "SDL window/GPU", TargetPreparationService.TextWindowComponent];
         for (int r = 0; r < componentRows.Length; r++)
         {
             var c = Plan.Components.FirstOrDefault(x => x.Name == order[r]);

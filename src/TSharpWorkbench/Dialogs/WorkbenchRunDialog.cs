@@ -98,7 +98,7 @@ internal sealed class WorkbenchRunDialog : TDialog
     private const int StepDefault = RunFields.StepDefault, ScenarioDefault = RunFields.ScenarioDefault;
     private readonly RunDialogContext context;
     private readonly WorkbenchProject draft;
-    private readonly string[] nativeModes;
+    private readonly string[] nativeModes, proxyBackends;
     private readonly bool ready;
     private string assessed = "";
     // A native driver of the draft (e.g. a Re-run's recorded driver) that this catalog cannot run: reported, never replaced.
@@ -196,10 +196,11 @@ internal sealed class WorkbenchRunDialog : TDialog
         Insert(SizesBox);
 
         DriverBox = new(new(rx, 8, rx + rw, 16), "Target display driver");
-        ProxyDrivers = new(new(2, 1, rw - 2, 5), Items(WorkbenchCapabilities.ProxyBackends.Select(WorkbenchCapabilities.ProxyChoice).ToArray()));
-        ProxyDrivers.SetData(Math.Max(0, Array.IndexOf(WorkbenchCapabilities.ProxyBackends, session.ProxyBackend)));
-        for (int i = 1; i < WorkbenchCapabilities.ProxyBackends.Length; i++)
-            if (!context.CatalogHasProxy || WorkbenchCapabilities.ProxyUnavailable(WorkbenchCapabilities.ProxyBackends[i]) is not null) ProxyDrivers.SetButtonState(1u << i, false);
+        proxyBackends = WorkbenchCapabilities.ProxyChoices(session.ProxyBackend);
+        ProxyDrivers = new(new(2, 1, rw - 2, 1 + proxyBackends.Length), Items(proxyBackends.Select(WorkbenchCapabilities.ProxyChoice).ToArray()));
+        ProxyDrivers.SetData(Math.Max(0, Array.IndexOf(proxyBackends, session.ProxyBackend)));
+        for (int i = 1; i < proxyBackends.Length; i++)
+            if (!context.CatalogHasProxy || WorkbenchCapabilities.ProxyUnavailable(proxyBackends[i]) is not null) ProxyDrivers.SetButtonState(1u << i, false);
         DriverBox.Insert(ProxyDrivers);
         NativeDrivers = new(new(2, 1, rw - 2, 1 + Math.Max(1, nativeModes.Length)),
             Items(nativeModes.Length == 0 ? ["No native driver for this catalog"] : nativeModes.Select(WorkbenchCapabilities.NativeChoice).ToArray()));
@@ -270,7 +271,7 @@ internal sealed class WorkbenchRunDialog : TDialog
 
     private bool NativeMode => Mode.value == 2;
     internal bool RerunSelected => context.Rerun is not null && Scope.value == 3;
-    private string SelectedBackend => WorkbenchCapabilities.ProxyBackends[Math.Clamp((int)ProxyDrivers.value, 0, WorkbenchCapabilities.ProxyBackends.Length - 1)];
+    private string SelectedBackend => proxyBackends[Math.Clamp((int)ProxyDrivers.value, 0, proxyBackends.Length - 1)];
     private string? SelectedNative => nativeModes.Length == 0 ? null : nativeModes[Math.Clamp((int)NativeDrivers.value, 0, nativeModes.Length - 1)];
 
     // Reads the controls into a configuration; values that cannot be parsed keep the session value and are reported.
@@ -376,7 +377,8 @@ internal sealed class WorkbenchRunDialog : TDialog
             : "Window drivers need application (Proxy) scenarios.";
         driverNote.SetText(Inline(RunArea.Driver, driverFallback, rw, 1));
         evidenceNote.SetText(Inline(RunArea.Evidence, native ? "Native driver mode keeps the driver's own native PNG."
-            : backend == "NullDriver" ? "Choose a window driver to collect native evidence." : "Never shown as a logical PNG.", evidenceNote.size.x, 1));
+            : backend == "NullDriver" ? "Choose a window driver to collect native evidence."
+            : ProxyCaptureKinds.ForBackend(backend).Length == 0 ? "A terminal window gives logical cell snapshots only." : "Never shown as a logical PNG.", evidenceNote.size.x, 1));
         storeLine.SetText(WorkbenchText.Fit("Store   " + a.Store, storeLine.size.x));
         storeState.SetText(Inline(RunArea.Baselines, visual ? a.StoreState : "Not used: only Visual regression compares baselines.", storeState.size.x, 1));
         bool stepBad = local.Any(x => x.Text.StartsWith("Step", StringComparison.Ordinal)), scenarioBad = local.Any(x => x.Text.StartsWith("Scenario", StringComparison.Ordinal));

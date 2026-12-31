@@ -5,16 +5,16 @@ using TSharpVision.Constants;
 using TSharpWorkbench.Testing;
 
 // Interaction recorder. The user drives the real target (an ordinary application under the Workbench
-// Proxy, in its own visible console or SDL window); the target's Proxy copies the input its real backend delivered, Workbench
+// Proxy, in its own visible console, terminal or SDL window); the target's Proxy copies the input its real backend delivered, Workbench
 // polls it over the existing authenticated pipe, and the converter turns the raw events into schema-v1 steps the user reviews
 // and inserts into the internal editor. Nothing here infers intent, adds checkpoints/assertions or approves baselines.
 
 /// <summary>Startup wiring (lead patch: one line in WorkbenchApp's constructor).</summary>
 internal static class WorkbenchRecorder
 {
-    /// <summary>Visible backends a person can type into. NullDriver is headless and cannot be recorded.</summary>
-    internal static readonly string[] Backends = ["Win32ConsoleDriver", "SDLDriver", "SDLGpuDriver"];
-    internal static readonly string[] BackendLabels = ["Console window", "SDL window", "SDL GPU window"];
+    /// <summary>This system's drivers with a window a person can type into, the default first. NullDriver is headless and cannot
+    /// be recorded.</summary>
+    internal static readonly string[] Backends = TargetDrivers.Visible();
 
     /// <summary>Smart capture (Ctrl+Shift picks, Pick Mode, live evidence sampling, checkpoint proposals and
     /// assertion suggestions with a review after Stop). Precedence: test seam <see cref="SmartCaptureOverride"/>, then the
@@ -49,6 +49,7 @@ internal static class WorkbenchRecorder
         WorkbenchScenarioEditorWindow.RecordRequested = editor => Open(app, editor);
         // Decision 5: the recording window offers Fix Issues (the existing consent + backup path) for a stale Proxy.
         WorkbenchRecordingWindow.FixIssues ??= exe => { if (app.Project is not { } project) return false; project.ShowFixIssues(exe); return true; };
+        WorkbenchRecordingWindow.FixDriver ??= (exe, driver) => { if (app.Project is not { } project) return false; project.ShowFixIssues(exe, driver); return true; };
     }
 
     /// <summary>Why recording is unavailable for this editor context, or null when it can start.</summary>
@@ -59,7 +60,6 @@ internal static class WorkbenchRecorder
         if (context.ReadOnly) return "This document is read-only; recorded steps cannot be inserted into it.";
         if (context.TargetPath is not { Length: > 0 } target) return "The project has no target executable; set it in Settings > Project... (F4) first.";
         if (!File.Exists(target)) return Path.GetFileName(target) + " does not exist; recording needs the target executable.";
-        if (!OperatingSystem.IsWindows()) return "Physical recording is qualified on Windows only.";
         return null;
     }
 
@@ -71,7 +71,15 @@ internal static class WorkbenchRecorder
         return "80x25";
     }
 
-    /// <summary>The project's Proxy backend when it is a visible one, else the Console window.</summary>
+    /// <summary>Why the target's deployment cannot show a window of this driver, or null. A target whose files cannot be inspected is
+    /// left to the connection.</summary>
+    internal static string? DriverMissing(string targetExecutable, string backend)
+    {
+        var inspection = TargetDiagnostics.Inspect(targetExecutable);
+        return inspection.AccessProblem is null && inspection.Main is { Readable: true } ? TargetDiagnostics.DriverProblem(inspection, backend) : null;
+    }
+
+    /// <summary>The project's Proxy backend when it is a visible one of this system, else the console or terminal window.</summary>
     internal static int DefaultBackend(ScenarioEditorContext context) => Math.Max(0, Array.IndexOf(Backends, context.ProxyBackend));
 
     private static void Open(WorkbenchApp app, WorkbenchScenarioEditorWindow editor)
@@ -127,13 +135,15 @@ internal sealed class RecordingSession : IAsyncDisposable
 
     internal RecordingSession(string target, string backend, string size, string[]? arguments = null, IReadOnlyDictionary<string, string>? environment = null)
     {
-        if (!WorkbenchRecorder.Backends.Contains(backend)) throw new ArgumentException("Recording needs a visible backend (Console, SDL or SDL GPU window).");
+        if (backend == TargetDrivers.Headless || !TargetDrivers.All.Contains(backend)) throw new ArgumentException("Recording needs a visible backend (console, terminal, SDL or SDL GPU window).");
         this.target = target; Backend = backend; this.size = size;
         this.arguments = arguments ?? []; this.environment = environment ?? new Dictionary<string, string>();
         var (w, h) = ScenarioSelection.ParseSize(size); Width = w; Height = h;
     }
 
     internal string Backend { get; }
+    /// <summary>The terminal application gave the window another size than the one asked for.</summary>
+    internal bool OtherSize => StartScreen is { } s && $"{s.Width}x{s.Height}" != size;
     internal int Width { get; private set; }
     internal int Height { get; private set; }
     internal RecordingState State => state;
@@ -194,6 +204,7 @@ internal sealed class RecordingSession : IAsyncDisposable
         state = RecordingState.Starting; Notify();
         try
         {
+            if (TargetDrivers.Unsupported(Backend) is { } foreign) throw new PlatformNotSupportedException(foreign);
             session = new TargetSession(target, null, size, cancel.Token, null, LifetimeSeconds, Backend, true, arguments, environment, record: true);
             var hello = await session.ConnectAsync();
             ProcessId = session.ProcessId;

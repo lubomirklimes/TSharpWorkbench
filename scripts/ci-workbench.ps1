@@ -93,10 +93,14 @@ switch ($Phase) {
     Build { foreach ($project in $testProject, $proxyTestProject, $semanticProject) { Invoke-Checked dotnet (@('build', $project, '-c', 'Release', '--no-restore') + $common) } }
     Test {
         $env:TSWB_PROXY_PAYLOAD = Join-Path $build 'bin/TSharpWorkbench/release/proxy-payload'
-        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests|FullyQualifiedName~UnixAppHostTests' 'headless'
+        Test-Selection 'FullyQualifiedName~CheckpointDetectorTests|FullyQualifiedName~CheckpointPlannerTests|FullyQualifiedName~RecordingConsumptionTests|FullyQualifiedName~InspectionContractTests|FullyQualifiedName~PreferencesAndArtifactNamesTests|FullyQualifiedName~FrameworkLifecycleCompatibilityTests|FullyQualifiedName~CompatibilityTests.MajorDecidesAndBuildMetadataIsInformationOnly|FullyQualifiedName~FixturePackageTests.LoadedFrameworkIsTheQualifiedPackageCandidate|FullyQualifiedName~TargetExitRaceTests|FullyQualifiedName~SemanticStepTests|FullyQualifiedName~UnixAppHostTests|FullyQualifiedName~TargetDriverTests|FullyQualifiedName~RecorderUxTests' 'headless'
         Test-Selection 'FullyQualifiedName~PublishTests.BuildPayloadManifestListsEveryFileWithItsHashAndNuGetOrgProvenance|FullyQualifiedName~PublishTests.LeanPublishedLayoutLoadsForItsRidAndOffersNoNativeAssetsForOthers|FullyQualifiedName~PublishTests.PayloadWithoutManifestIsRefused|FullyQualifiedName~PublishTests.IncompletePayloadIsRefusedNamingTheMissingFile|FullyQualifiedName~PublishTests.TamperedPayloadIsRefusedNamingTheModifiedFile|FullyQualifiedName~PublishTests.ManifestThatOmitsAStagedFileIsRefused' 'payload-integrity'
         # The terminal window of a Unix target, with the pseudo-terminal tool of util-linux in place of a desktop's terminal: Linux only.
-        if ($IsLinux) { Test-Selection 'FullyQualifiedName~OwnedTerminalProcessTests' 'owned-terminal' $testProject 12 }
+        if ($IsLinux) {
+            Test-Selection 'FullyQualifiedName~OwnedTerminalProcessTests' 'owned-terminal' $testProject 12
+            # Recording and replay in it, with the SemanticTarget of the Build phase and the bytes of a terminal as input.
+            Test-Selection 'FullyQualifiedName~TerminalRecorderTests' 'terminal-recorder' $testProject 2
+        }
     }
     Semantic {
         # The real SemanticTarget, prepared with the built Proxy, on NullDriver: the session suite, then the five scenarios, in sequence.

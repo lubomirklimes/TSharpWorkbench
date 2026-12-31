@@ -164,8 +164,10 @@ Check-Throws { Assert-SemanticScenarios $batchFile }
 # The tests that need a Linux pseudo-terminal run in the Linux job, all of them, and in no other.
 $tokens = $null; $errors = $null
 $ciScript = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'ci-workbench.ps1'), [ref]$tokens, [ref]$errors)
-$selections = @($ciScript.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Test-Selection' -and $n.Extent.Text -match 'OwnedTerminalProcessTests' }, $true))
-$condition = $selections | Select-Object -First 1; while ($condition -and $condition -isnot [System.Management.Automation.Language.IfStatementAst]) { $condition = $condition.Parent }
-$tests = [regex]::Matches((Get-Content (Join-Path $PSScriptRoot '../tests/TSharpWorkbench.Tests/Core/OwnedTerminalProcessTests.cs') -Raw), '\[(PseudoTerminalFact|Fact|InlineData\()').Count
-if ($selections.Count -ne 1 -or !$condition -or $condition.Clauses[0].Item1.Extent.Text -cne '$IsLinux' -or $selections[0].Extent.Text -notmatch " $tests$") { throw "The Linux job must require all $tests terminal window tests." }; $checks++
+foreach ($class in 'OwnedTerminalProcessTests', 'TerminalRecorderTests') {
+    $selections = @($ciScript.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Test-Selection' -and $n.Extent.Text -match "~$class'" }, $true))
+    $condition = $selections | Select-Object -First 1; while ($condition -and $condition -isnot [System.Management.Automation.Language.IfStatementAst]) { $condition = $condition.Parent }
+    $tests = [regex]::Matches((Get-Content (Join-Path $PSScriptRoot "../tests/TSharpWorkbench.Tests/Core/$class.cs") -Raw), '\[(PseudoTerminalFact|TerminalRecorderFact|Fact|InlineData\()').Count
+    if ($selections.Count -ne 1 -or !$condition -or $condition.Clauses[0].Item1.Extent.Text -cne '$IsLinux' -or $selections[0].Extent.Text -notmatch " $tests$") { throw "The Linux job must require all $tests tests of $class." }; $checks++
+}
 Write-Output "$checks script checks passed."

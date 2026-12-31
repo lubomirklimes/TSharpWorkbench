@@ -102,12 +102,14 @@ internal sealed partial class WorkbenchDialog
         if (!native)
         {
             if (WorkbenchCapabilities.ProxyUnavailable(p.ProxyBackend) is { } reason) Add(RunArea.Driver, reason);
+            else if (p.ProxyBackend == TargetDrivers.Terminal && WorkbenchCapabilities.WindowUnavailable(p.ProxyBackend) is { } desktop) Add(RunArea.Driver, desktop);
             else if (p.ProxyBackend != "NullDriver" && compiled > 0)
                 Add(RunArea.Driver, $"{WorkbenchCapabilities.TargetDriverName(p.ProxyBackend)} applies only to ordinary application scenarios; {compiled} selected {(compiled == 1 ? "is a compiled diagnostic scenario" : "are compiled diagnostic scenarios")}. Choose Headless, or Native driver.");
             if (p.ProxyCapture != ProxyCaptureKinds.None)
             {
                 if (!ProxyCaptureKinds.ForBackend(p.ProxyBackend).Contains(p.ProxyCapture))
-                    Add(RunArea.Evidence, $"{Capital(WorkbenchCapabilities.EvidenceName(p.ProxyCapture))} {(p.ProxyBackend == "NullDriver" ? "needs a window driver" : "is not available with " + WorkbenchCapabilities.TargetDriverName(p.ProxyBackend))}. Choose None or another driver.");
+                    Add(RunArea.Evidence, $"{Capital(WorkbenchCapabilities.EvidenceName(p.ProxyCapture))} {(p.ProxyBackend == "NullDriver" ? "needs a window driver" : "is not available with " + WorkbenchCapabilities.TargetDriverName(p.ProxyBackend)
+                        + (p.ProxyBackend == TargetDrivers.Terminal ? ", which gives logical cell snapshots only" : ""))}. Choose None or another driver.");
                 else if (compiled > 0) Add(RunArea.Evidence, "Native evidence needs ordinary application scenarios; compiled diagnostics keep logical checkpoints only.");
             }
         }

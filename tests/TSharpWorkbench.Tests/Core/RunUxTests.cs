@@ -650,15 +650,15 @@ public sealed class RunUxTests
                 await bridge.Invoke(() =>
                 {
                     Assert.Same(dialog.RunButton, dialog.current); Assert.Empty(dialog.Problems);
-                    // Ordinary application scenarios: every target display driver is available on Windows; no native-driver scenarios.
-                    Assert.All(Enumerable.Range(0, 4), i => Assert.Equal(i < 3 || OperatingSystem.IsWindows(), dialog.ProxyDrivers.ButtonState(i)));
+                    // Ordinary application scenarios: every target display driver of this system is available; no native-driver scenarios.
+                    Assert.All(Enumerable.Range(0, 4), i => Assert.True(dialog.ProxyDrivers.ButtonState(i)));
                     Assert.False(dialog.Mode.ButtonState(2));
                     Assert.Contains("Target only; never changes the Workbench window.", dialog.Inline);
                 });
                 await Shot(bridge, $"run-configuration-tvdemo-headless-{grid}", state: "TVDemo ordinary application: Headless target, evidence None");
                 if (!run) { Press(Keys.kbEsc); await Until(bridge, () => app.DeskTop!.TopView() is not WorkbenchRunDialog); return; }
                 // Evidence choices follow ProxyCaptureKinds.ForBackend for each target display driver.
-                string[] names = ["headless", "sdl-window", "sdl-gpu-window", "windows-console"];
+                string[] names = ["headless", "sdl-window", "sdl-gpu-window", OperatingSystem.IsWindows() ? "windows-console" : "terminal-window"];
                 for (int backend = 1; backend < 4; backend++)
                 {
                     int b = backend;
@@ -673,7 +673,7 @@ public sealed class RunUxTests
                 }
                 // An evidence kind the chosen driver cannot capture is a visible problem, never a fallback.
                 await bridge.Invoke(() => { dialog.Evidence.Press(2); Nudge(dialog); });
-                await bridge.Invoke(() => Assert.Contains(dialog.Problems, p => p.Area == RunArea.Evidence && p.Text.Contains("not available with Windows console")));
+                await bridge.Invoke(() => Assert.Contains(dialog.Problems, p => p.Area == RunArea.Evidence && p.Text.Contains("not available with " + (OperatingSystem.IsWindows() ? "Windows console" : "terminal window"))));
                 await Shot(bridge, $"run-configuration-tvdemo-evidence-unsupported-{grid}", state: "GPU completed frame with Windows console: inline problem, Run disabled");
                 await bridge.Invoke(() => { dialog.Evidence.Press(0); dialog.ProxyDrivers.Press(0); Nudge(dialog); dialog.RunButton.Select(); });
                 await bridge.Invoke(() => Assert.Empty(dialog.Problems));

@@ -13,7 +13,7 @@ internal sealed class WorkbenchRunBasicDialog : TDialog
     internal const string DialogTitle = "Run Tests";
     internal const ushort TargetCommand = 0x7d9d, PropertiesCommand = 0x7d9e;
     // Target display rows: the target's own driver. Native diagnostic uses the same names (never a different meaning).
-    internal static readonly string[] Displays = ["NullDriver", "SDLDriver", "SDLGpuDriver", "Win32ConsoleDriver"];
+    internal string[] Displays { get; }
     private readonly RunDialogContext context;
     private readonly WorkbenchProject draft;
     private readonly RunDraft? handover;
@@ -79,8 +79,9 @@ internal sealed class WorkbenchRunBasicDialog : TDialog
         Insert(Scope); Insert(new TLabel(new(2, 1, 20, 2), "What to run", Scope));
         scopeCounts = new(new(28, 2, right - 1, 6)); Insert(scopeCounts);
 
-        Display = new(new(right + 1, 2, w - 3, 6), RunFields.Items("~H~eadless (no window)", "SDL ~w~indow", "SDL GP~U~ window", "Windows c~o~nsole"));
         string current = native ? NativeExecution.ActualDriver(session.Mode) : session.ProxyBackend;
+        Displays = WorkbenchCapabilities.ProxyChoices(current);
+        Display = new(new(right + 1, 2, w - 3, 2 + Displays.Length), RunFields.Items(Displays.Select(WorkbenchCapabilities.DisplayChoice).ToArray()));
         initialDisplay = (uint)Math.Max(0, Array.IndexOf(Displays, current));
         Display.SetData((int)initialDisplay);
         Insert(Display); Insert(new TLabel(new(right, 1, w - 3, 2), "Target display", Display));
@@ -182,7 +183,7 @@ internal sealed class WorkbenchRunBasicDialog : TDialog
                 : context.CatalogHasProxy && WorkbenchCapabilities.ProxyUnavailable(Displays[i]) is null;
             if (available) allowed |= 1u << i;
         }
-        Display.SetButtonState(~allowed & 0xfu, false); Display.SetButtonState(allowed, true); Display.DrawView();
+        Display.SetButtonState(~allowed & ((1u << Displays.Length) - 1), false); Display.SetButtonState(allowed, true); Display.DrawView();
 
         int? group = context.ScopeCount("group");
         scopeCounts.SetText($"{Count(context.ScopeCount("selected"))}\n"

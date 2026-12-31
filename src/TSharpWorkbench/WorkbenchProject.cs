@@ -56,7 +56,7 @@ internal sealed record WorkbenchProject
             || LegacyFixtures.Distinct(StringComparer.Ordinal).Count() != LegacyFixtures.Length))
             throw new ArgumentException("Legacy fixtures must be explicit, unique compiled scenario IDs (no wildcards).");
         if (PreferredNativeMode is not null && !NativeExecution.IsMode(PreferredNativeMode)) throw new ArgumentException("Unsupported preferred native driver; no fallback.");
-        if (ProxyBackend is not ("NullDriver" or "SDLDriver" or "SDLGpuDriver" or "Win32ConsoleDriver")) throw new ArgumentException("Unsupported proxy backend; no fallback.");
+        if (!TargetDrivers.All.Contains(ProxyBackend)) throw new ArgumentException("Unsupported proxy backend; no fallback.");
         if (!ProxyCaptureKinds.All.Contains(ProxyCapture) || ProxyCapture != ProxyCaptureKinds.None && !ProxyCaptureKinds.ForBackend(ProxyBackend).Contains(ProxyCapture)) throw new ArgumentException("Unsupported proxy native capture kind for backend; no fallback.");
         if (Mode != "NullDriver" && !NativeExecution.IsMode(Mode)) throw new ArgumentException("Unsupported project driver mode; no fallback.");
         if (RunScope is not ("selected" or "group" or "all")) throw new ArgumentException("Run scope must be selected, group or all.");

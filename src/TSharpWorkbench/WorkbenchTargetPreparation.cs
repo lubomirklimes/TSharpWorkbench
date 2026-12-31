@@ -21,7 +21,7 @@ internal enum OfferKind { None, Prepare, Reprepare, Unavailable }
 
 // Optional testing capabilities. The Proxy core (Proxy + Testing + their closure) is always required.
 [Flags]
-internal enum PreparationCapabilities { Proxy = 1, Sdl = 2, Console = 4 }
+internal enum PreparationCapabilities { Proxy = 1, Sdl = 2, Console = 4, Terminal = 8 }
 
 // One deployable file of the Proxy closure, resolved for one runtime identifier.
 internal sealed record PayloadAsset(string Component, string Package, string Version, string Source, string Destination, bool Native, long Size, string Sha256);
@@ -63,7 +63,7 @@ internal sealed class ProxyPayload
     internal static string ComponentOf(string package) =>
         package == "TSharpVision" ? "framework"
         : package.StartsWith("SDL3-CS", StringComparison.Ordinal) || package == "TSharpVision.Drivers.SDL" ? "sdl"
-        : package == "TSharpVision.Drivers.Console" ? "console" : "proxy";
+        : package == "TSharpVision.Drivers.Console" ? "console" : package == "TSharpVision.Drivers.Terminal" ? "terminal" : "proxy";
 
     private static readonly Dictionary<string, ProxyPayload> cache = new(StringComparer.Ordinal);
     // Reads the closure for one runtime identifier (cached per payload folder state; hashing it costs a few hundred
@@ -820,7 +820,7 @@ internal sealed class TargetPreparationService
         return new(PreparedState.Ready, notes, manifest, folder);
     }
     internal static string[] Names(PreparationCapabilities c) =>
-        new[] { (PreparationCapabilities.Proxy, "proxy"), (PreparationCapabilities.Sdl, "sdl"), (PreparationCapabilities.Console, "console") }
+        new[] { (PreparationCapabilities.Proxy, "proxy"), (PreparationCapabilities.Sdl, "sdl"), (PreparationCapabilities.Console, "console"), (PreparationCapabilities.Terminal, "terminal") }
             .Where(x => c.HasFlag(x.Item1)).Select(x => x.Item2).ToArray();
 
     // The active (last successfully prepared) deployment of an application, if any.
@@ -887,7 +887,10 @@ internal sealed class TargetPreparationService
     internal Task<PreparationPlan> CreatePlanAsync(PreparationInspection inspection, PreparationStrategy strategy, PreparationCapabilities capabilities, CancellationToken token = default)
         => Task.Run(() => CreatePlan(inspection, strategy, capabilities), token);
 
-    internal static PreparationCapabilities DefaultCapabilities => PreparationCapabilities.Proxy | PreparationCapabilities.Sdl | (OperatingSystem.IsWindows() ? PreparationCapabilities.Console : 0);
+    // The optional text display of this system: the console window on Windows, a terminal window on Linux and macOS.
+    internal static PreparationCapabilities TextWindowCapability => OperatingSystem.IsWindows() ? PreparationCapabilities.Console : PreparationCapabilities.Terminal;
+    internal static string TextWindowComponent => OperatingSystem.IsWindows() ? "Windows console" : "Terminal window";
+    internal static PreparationCapabilities DefaultCapabilities => PreparationCapabilities.Proxy | PreparationCapabilities.Sdl | TextWindowCapability;
 
     // destination: the folder the user chose for a prepared copy; null proposes a new folder in the store.
     // Both modes use one framework policy, by version (FrameworkCompatibility); no acknowledgment, no probe.
@@ -897,7 +900,7 @@ internal sealed class TargetPreparationService
         // The SDL component is always part of the Proxy closure: the Proxy's handshake loads
         // TSharpVision.Drivers.SDL on every display driver, headless included (PROXY007 without it).
         capabilities |= PreparationCapabilities.Proxy | PreparationCapabilities.Sdl;
-        if (!OperatingSystem.IsWindows()) capabilities &= ~PreparationCapabilities.Console;
+        capabilities &= DefaultCapabilities;   // the text display of another system is never deployed
         var problems = new List<string>(); var warnings = new List<string>(inspection.Notes); var compatibility = new List<string>();
         var components = new List<ComponentState>(); var entries = new List<PlanEntry>();
         string sourceExe = Path.GetFullPath(inspection.Source);
@@ -984,10 +987,9 @@ internal sealed class TargetPreparationService
                 .Select(a => Classify(a, sourceDir, present, appAssets, appPackages)).Where(r => r.Action == PlanAction.Conflict).ToArray();
             foreach (var row in familyConflicts) problems.Add($"{row.Path}: {row.Note}");
 
-            foreach (var (component, label, flag) in new[] { ("proxy", "Proxy and Testing", PreparationCapabilities.Proxy), ("sdl", "SDL window/GPU", PreparationCapabilities.Sdl), ("console", "Windows console", PreparationCapabilities.Console) })
+            foreach (var (component, label, flag) in new[] { ("proxy", "Proxy and Testing", PreparationCapabilities.Proxy), ("sdl", "SDL window/GPU", PreparationCapabilities.Sdl), (OperatingSystem.IsWindows() ? "console" : "terminal", TextWindowComponent, TextWindowCapability) })
             {
                 var wanted = assets.Where(a => a.Component == component).ToArray();
-                if (component == "console" && !OperatingSystem.IsWindows()) { components.Add(new(label, "Not available", DiagnosticSeverity.Info, "Windows only; Unix terminals are not a Proxy backend.")); continue; }
                 if (component == "sdl" && !wanted.Any(a => a.Native))
                 {
                     components.Add(new(label, "Unsupported", capabilities.HasFlag(flag) ? DiagnosticSeverity.Error : DiagnosticSeverity.Info, $"this Workbench's Proxy payload carries SDL native libraries for {carried} only"));
@@ -1247,7 +1249,7 @@ internal sealed class TargetPreparationService
         var problems = new List<string>();
         var backends = new List<string> { "NullDriver" };
         if (capabilities.HasFlag(PreparationCapabilities.Sdl)) backends.AddRange(["SDLDriver", "SDLGpuDriver"]);
-        if (capabilities.HasFlag(PreparationCapabilities.Console) && OperatingSystem.IsWindows()) backends.Add("Win32ConsoleDriver");
+        if (capabilities.HasFlag(TextWindowCapability)) backends.Add(TargetDrivers.TextWindow());
         foreach (string backend in backends)
         {
             var report = TargetDiagnostics.Evaluate(inspection, new DiagnosticContext(true, false, backend, null, null, Run: true));
@@ -1418,6 +1420,10 @@ internal sealed class TargetPreparationService
         bool inspectable = i.AccessProblem is null && i.Main is { Readable: true };
         var proxy = report.Findings.Where(f => f.Component == "Proxy").ToArray();
         bool needs = proxy.Any(f => f.Code is "PROXY001" or "PROXY002" or "PROXY003" or "PROXY006" or "PROXY007");
+        // The selected window has no driver in the deployment and this Workbench carries it.
+        var driver = report.Findings.FirstOrDefault(f => f.Code == "DRV001" && f.Blocking && report.Context.ProxyBackend == TargetDrivers.TextWindow());
+        if (!needs && driver is not null && inspectable && payload()?.Assets.Any(a => a.Component == Names(TextWindowCapability)[0]) == true)
+            return (OfferKind.Prepare, driver.Short);
         if (!needs) return (OfferKind.None, proxy.Any(f => f.Code == "PROXY000") ? "Proxy deployed"
             : proxy.Any(f => f.Code == "PROXY008") ? "Proxy from another build (Fix Issues)" : "");
         if (!inspectable) return (OfferKind.Unavailable, "Target not inspectable");
