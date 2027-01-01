@@ -52,7 +52,8 @@ internal sealed record ScenarioSaveResult(bool Saved, string? Path, string Messa
 internal static class ScenarioSchemaV1
 {
     internal static readonly string[] HeaderOrder = ["$schema", "schema", "version", "id", "title", "description", "group", "tags", "fixture", "backend", "grid", "expectedOutcome", "steps"];
-    internal static readonly string[] StepKinds = ["key", "text", "mouse", "checkpoint", "keyDown", "keyUp", "modifiers", "release", "resize", "action", SemanticSteps.Perform, SemanticSteps.Expect];
+    internal static readonly string[] StepKinds = ["key", "text", "mouse", "checkpoint", "keyDown", "keyUp", "modifiers", "release", "resize", "action", SemanticSteps.Perform, SemanticSteps.Expect,
+        SessionSteps.Clipboard, SessionSteps.DropFiles, SessionSteps.Restart];
     internal static readonly string[] Evidence = ["view-tree", "menu", "status"];
     internal static readonly string[] Backends = ["diagnostic-logical", "proxy-logical"];
     internal const string ProxyBackend = "proxy-logical";
@@ -64,7 +65,8 @@ internal static class ScenarioSchemaV1
         "mouse" => ["input"], "release" => [], "resize" => ["width", "height"], "action" => ["adapter"],
         "checkpoint" => ["id", "evidence", "assertions", "retry"],
         SemanticSteps.Perform => ["target", "action", "text", "outcome", "identity", "completion"],
-        SemanticSteps.Expect => ["target", "outcome", "value", "states", "modal", "timeoutMilliseconds"], _ => []
+        SemanticSteps.Expect => ["target", "outcome", "value", "states", "items", "modal", "timeoutMilliseconds"],
+        SessionSteps.Clipboard => ["action", "text"], SessionSteps.DropFiles => ["files", "x", "y"], _ => []
     };
     internal static bool IsStepKind(string? kind) => kind is not null && StepKinds.Contains(kind);
     internal static string StepTitle(string kind) => kind switch
@@ -72,10 +74,12 @@ internal static class ScenarioSchemaV1
         "key" => "Key press", "keyDown" => "Key down (hold)", "keyUp" => "Key up (release held key)", "text" => "Type text",
         "modifiers" => "Modifier down/up", "mouse" => "Mouse input", "release" => "Release all held input", "resize" => "Resize grid",
         "action" => "Fixture action (diagnostic callback)", "checkpoint" => "Checkpoint (capture + assertions)",
-        SemanticSteps.Perform => "Semantic action (automation)", SemanticSteps.Expect => "Semantic expectation (automation)", _ => kind
+        SemanticSteps.Perform => "Semantic action (automation)", SemanticSteps.Expect => "Semantic expectation (automation)",
+        SessionSteps.Clipboard => "Isolated clipboard: set, clear or check", SessionSteps.DropFiles => "Drop files on the window (simulated)",
+        SessionSteps.Restart => "End and restart the application", _ => kind
     };
 
-    internal static readonly string[] AssertionKinds = ["screen-contains", "text-at", "attribute-at", "view-exists", "view-absent", "view-visible", "view-focused",
+    internal static readonly string[] AssertionKinds = ["screen-contains", "screen-not-contains", "text-at", "attribute-at", "view-exists", "view-absent", "view-visible", "view-focused",
         "modal", "within-screen", "not-clipped", "within-view", "disjoint", "aligned", "spacing", "shadow", "menu-depth", "menu-selected", "menu-item-state",
         "submenu-open", "status-item", "status-context", "status-hint", "layout-audit"];
 
@@ -86,7 +90,7 @@ internal static class ScenarioSchemaV1
         "within-view" or "disjoint" => ["view", "other"], "aligned" => ["view", "other", "edge"],
         "spacing" => ["view", "other", "edge", "min", "max"], "shadow" => ["view", "value"],
         "menu-depth" or "status-context" => ["value"], "menu-selected" => ["text", "level"],
-        "menu-item-state" => ["text", "state", "level"], "submenu-open" or "status-hint" or "screen-contains" => ["text"],
+        "menu-item-state" => ["text", "state", "level"], "submenu-open" or "status-hint" or "screen-contains" or "screen-not-contains" => ["text"],
         "status-item" => ["text", "state"], "text-at" => ["x", "y", "text"], "attribute-at" => ["x", "y", "width", "value"],
         "layout-audit" => ["view", "profile", "rules", "suppress"],
         _ => []
@@ -130,6 +134,7 @@ internal sealed class ScenarioDocumentStep
         "key" or "keyDown" or "keyUp" => String("key") ?? "", "text" => String("text") ?? "", "modifiers" => (String("modifier") ?? "") + "-" + (String("state") ?? ""),
         "mouse" => String("input") ?? "", "release" => "all", "resize" => (String("width") ?? "?") + "x" + (String("height") ?? "?"), "action" => String("adapter") ?? "",
         SemanticSteps.Perform or SemanticSteps.Expect => Semantic(out _)?.Name ?? "?",
+        SessionSteps.Clipboard or SessionSteps.DropFiles or SessionSteps.Restart => Session(out _)?.Name ?? "?",
         _ => String("id") ?? ""
     };
     /// <summary>A perform or expect step as the runtime reads it; null with the problem when it would not be accepted.</summary>
@@ -137,6 +142,13 @@ internal sealed class ScenarioDocumentStep
     {
         problem = null;
         try { return ExternalScenarios.ParseSemantic(JsonSerializer.SerializeToElement(json), Kind); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException) { problem = ex.Message; return null; }
+    }
+    /// <summary>A clipboard, dropFiles or restart step as the runtime reads it; null with the problem when it would not be accepted.</summary>
+    internal ScenarioStep? Session(out string? problem)
+    {
+        problem = null;
+        try { return ExternalScenarios.ParseSession(JsonSerializer.SerializeToElement(json), Kind); }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException or KeyNotFoundException) { problem = ex.Message; return null; }
     }
     public int AssertionCount => json.TryGetPropertyValue("assertions", out var a) && a is JsonArray array ? array.Count : 0;
@@ -691,6 +703,10 @@ internal sealed class ScenarioDocument
                     foreach (var (path, message) in SemanticStepRules.Problems(s.ToJson(), s.Kind)) Error(path.Length == 0 ? at : at + "." + path, i, message);
                     if (s.Node("timeoutMilliseconds") is JsonValue wait && wait.TryGetValue(out int ms) && ms is > SemanticStepRules.DefaultLongestWait and <= SemanticSteps.MaximumTimeout)
                         problems.Add(new(ScenarioProblemSeverity.Warning, at + ".timeoutMilliseconds", i, $"A run started here waits at most {SemanticStepRules.DefaultLongestWait} ms; longer needs the command line with a larger --timeout."));
+                    break;
+                case SessionSteps.Clipboard or SessionSteps.DropFiles or SessionSteps.Restart:
+                    if (!Proxy) Error(at + ".kind", i, $"A {s.Kind} step needs the backend proxy-logical.");
+                    if (s.Session(out string? wrong) is null) Error(at, i, wrong!);
                     break;
                 case "checkpoint":
                     if (Required("id") is { Length: > 0 } id && !checkpointIds.Add(id)) Error(at + ".id", i, $"Duplicate checkpoint ID '{id}'.");

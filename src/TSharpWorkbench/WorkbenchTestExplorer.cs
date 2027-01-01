@@ -5,7 +5,7 @@ using TSharpWorkbench.Testing;
 internal static class WorkbenchTestExplorer
 {
     internal const ushort Command = 0x7bb5, Context = 0x7bbc;
-    private const ushort Add = 0x7bb6, Edit = 0x7bb7, Delete = 0x7bb8, Filter = 0x7bba, Scenario = 0x7bbb, Run = 0x7b95, MarkAllTests = 0x7bc0, ClearTestMarks = 0x7bc1;
+    private const ushort Add = 0x7bb6, Edit = 0x7bb7, Delete = 0x7bb8, Filter = 0x7bba, Scenario = 0x7bbb, Run = 0x7b95, MarkAllTests = 0x7bc0, ClearTestMarks = 0x7bc1, MarkShownTests = 0x7bc2;
     private sealed class ExplorerDialog(TRect bounds) : TWindow(bounds, "Test Explorer", 7)
     {
         internal Action<ushort>? Dispatch;
@@ -32,7 +32,7 @@ internal static class WorkbenchTestExplorer
             if (ev.What == Events.evKeyDown && ev.keyDown.keyCode == Keys.kbF5)
             { ClearEvent(ref ev); Dispatch?.Invoke(Run); return; }
             base.HandleEvent(ref ev);
-            if (ev.What == Events.evCommand && ev.message.command is Add or Edit or Delete or Filter or Scenario or Run or MarkAllTests or ClearTestMarks or Views.cmCancel)
+            if (ev.What == Events.evCommand && ev.message.command is Add or Edit or Delete or Filter or Scenario or Run or MarkAllTests or ClearTestMarks or MarkShownTests or Views.cmCancel)
             {
                 ushort action = ev.message.command;
                 ClearEvent(ref ev);
@@ -120,7 +120,7 @@ internal static class WorkbenchTestExplorer
                     int x = left, y = height - 3;
                     if (button.Command == Filter) { x = width - 20; y = 2; }
                     else if (button.Command == Views.cmCancel) x = width - 13;
-                    else if (button.Command is MarkAllTests or ClearTestMarks or Run) y -= 2;
+                    else if (button.Command is MarkAllTests or ClearTestMarks or MarkShownTests or Run) y -= 2;
                     button.Locate(new(x, y, x + buttonWidth, y + 2));
                 }
             }
@@ -132,7 +132,7 @@ internal static class WorkbenchTestExplorer
                     actions[command].SetState(Views.sfDisabled, tests.Length == 0);
                 }
                 bool hasTests = session.Tests.Count > 0;
-                foreach (ushort command in new[] { MarkAllTests, ClearTestMarks })
+                foreach (ushort command in new[] { MarkAllTests, ClearTestMarks, MarkShownTests })
                 {
                     if (hasTests) TView.EnableCommand(command); else TView.DisableCommand(command);
                     actions[command].SetState(Views.sfDisabled, !hasTests);
@@ -147,6 +147,7 @@ internal static class WorkbenchTestExplorer
             Button(33, 13, "Con~f~igure", Run);
             Button(3, 12, "~M~ark All", MarkAllTests);
             Button(16, 15, "C~l~ear Marks", ClearTestMarks);
+            Button(47, 14, "Mark ~S~hown", MarkShownTests);
             Button(w - 13, 10, "~C~lose", Views.cmCancel);
             dialog.Layout = Layout;
             Layout();
@@ -158,6 +159,12 @@ internal static class WorkbenchTestExplorer
             {
                 session = project.Native!.Session;
                 if (action == Run) { project.ConfigureMatrix(); return; }
+                if (action == MarkShownTests)   // one group after the other, for example
+                {
+                    marks.UnionWith(tests.Select(t => t.Id));
+                    list.DrawView(); project.Status($"{tests.Length} shown Tests marked; {marks.Count} marked in all.");
+                    return;
+                }
                 if (action is MarkAllTests or ClearTestMarks)
                 {
                     if (session.Tests.Count == 0) return;

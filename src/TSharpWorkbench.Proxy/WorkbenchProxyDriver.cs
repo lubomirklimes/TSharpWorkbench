@@ -19,7 +19,7 @@ public sealed record ProxyCheckpoint(long Revision, ScreenSnapshot Root, ScreenS
 /// <summary>UI-thread driver decorator. Only Inject is callable by background producers.</summary>
 /// <remarks>Owns Shutdown (never also calls backend IDisposable). Native providers must not own the same backend.
 /// Outside a recording, real mouse/resize events bypass this interface. No native presentation guarantee.</remarks>
-public class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
+public partial class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
 {
     private readonly IDriver backend;
     private readonly object lifecycle = new();
@@ -39,6 +39,7 @@ public class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
         bool recording = Recorder.Active;
         if (recording) Boundaries.OnIdle(application);
         session?.OnIdleBoundary(application);
+        (backend as IEventLoopObserver)?.OnIdleBoundary(application); // the framework asks only the active driver, which is this one
         if (!recording && Recorder.Active) Boundaries.OnIdle(application);
     }
     internal void Resize(ushort cols, ushort rows)
@@ -158,6 +159,13 @@ public class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
             try
             {
                 bool activated = Environment.GetEnvironmentVariable("TSHARPVISION_PROXY_SESSION") == "1";
+                if (activated)
+                {
+                    // Before the backend starts: a driver replaces the default clipboard only, never one that was chosen.
+                    NativeClipboard = Environment.GetEnvironmentVariable(SessionSteps.ClipboardVariable) == "native";
+                    if (!NativeClipboard) Clipboard = IsolatedClipboard.Install();
+                    simulatedDrops = Environment.GetEnvironmentVariable(SessionSteps.DropVariable) is { Length: > 0 } folder ? folder : null;
+                }
                 if (activated && backend is IGridSizeDriver sized
                     && Environment.GetEnvironmentVariable(TestTargetHost.SizeVariable) is { } requested)
                 {
@@ -215,8 +223,13 @@ public class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
             Snapshots.Clear(); // Retained recording payloads never outlive the proxy
             session?.Dispose();
             backend.Shutdown();
+            Clipboard?.Remove();
         }
     }
+
+    /// <summary>The clipboard of this session; null when the application has its own or the native one was asked for.</summary>
+    internal IsolatedClipboard? Clipboard { get; private set; }
+    internal bool NativeClipboard { get; private set; }
     public void Dispose() => Shutdown();
     public void Suspend() => backend.Suspend();
     public void Resume() { known = comparable = false; backend.Resume(); }
@@ -285,6 +298,7 @@ public class WorkbenchProxyDriver : IDriver, IDisposable, IEventLoopObserver
     public bool SupportsTrueColor => backend.SupportsTrueColor;
     public bool SupportsGraphics => backend.SupportsGraphics;
     public KeyboardCapabilities KeyboardCapabilities => backend.KeyboardCapabilities;
+    public TextCapabilities TextCapabilities => backend.TextCapabilities;
 
     public void WriteBuf(int x, int y, int w, int h, Span<TScreenChar> buf)
     {

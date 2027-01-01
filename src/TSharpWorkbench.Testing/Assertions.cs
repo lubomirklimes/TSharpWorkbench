@@ -36,7 +36,7 @@ public sealed record AssertionSpec(string Id, string Kind, string Severity = Ass
     /// <summary>Evidence the controller must request for this assertion to be decidable.</summary>
     public string[] RequiredEvidence() => Kind switch
     {
-        AssertionKinds.TextAt or AssertionKinds.ScreenContains or AssertionKinds.AttributeAt => [],
+        AssertionKinds.TextAt or AssertionKinds.ScreenContains or AssertionKinds.ScreenNotContains or AssertionKinds.AttributeAt => [],
         AssertionKinds.MenuDepth or AssertionKinds.MenuSelected or AssertionKinds.MenuItemState or AssertionKinds.SubmenuOpen => [Protocol.EvidenceKinds.Menu],
         AssertionKinds.StatusItem or AssertionKinds.StatusContext or AssertionKinds.StatusHint => [Protocol.EvidenceKinds.Status],
         _ => [Protocol.EvidenceKinds.ViewTree],
@@ -54,12 +54,12 @@ public static class AssertionKinds
         Aligned = "aligned", Spacing = "spacing", Disjoint = "disjoint", Shadow = "shadow",
         MenuDepth = "menu-depth", MenuSelected = "menu-selected", MenuItemState = "menu-item-state", SubmenuOpen = "submenu-open",
         StatusItem = "status-item", StatusContext = "status-context", StatusHint = "status-hint",
-        TextAt = "text-at", ScreenContains = "screen-contains", AttributeAt = "attribute-at",
+        TextAt = "text-at", ScreenContains = "screen-contains", ScreenNotContains = "screen-not-contains", AttributeAt = "attribute-at",
         /// <summary>Composite audit of geometry, text fit and (profile ux/strict) UX heuristics of one state.</summary>
         LayoutAudit = "layout-audit";
     public static readonly string[] All = [ViewExists, ViewAbsent, ViewVisible, ViewFocused, Modal, WithinScreen, WithinView, NotClipped,
         Aligned, Spacing, Disjoint, Shadow, MenuDepth, MenuSelected, MenuItemState, SubmenuOpen, StatusItem, StatusContext, StatusHint,
-        TextAt, ScreenContains, AttributeAt, LayoutAudit];
+        TextAt, ScreenContains, ScreenNotContains, AttributeAt, LayoutAudit];
 }
 
 /// <summary>Result of one assertion at one checkpoint. <see cref="Location"/> names the view path or cell range concerned.</summary>
@@ -108,6 +108,9 @@ public static class UiAssert
     public static AssertionSpec StatusHint(string id, string hint) => new(id, AssertionKinds.StatusHint, Text: hint);
     public static AssertionSpec TextAt(string id, int x, int y, string text) => new(id, AssertionKinds.TextAt, X: x, Y: y, Text: text);
     public static AssertionSpec ScreenContains(string id, string text) => new(id, AssertionKinds.ScreenContains, Text: text);
+    /// <summary>No row of the logical screen contains <paramref name="text"/> when the checkpoint is captured. A retry ends with the first
+    /// capture that holds, so this does not wait for a text that may still appear: assert what must be there beside it.</summary>
+    public static AssertionSpec ScreenNotContains(string id, string text) => new(id, AssertionKinds.ScreenNotContains, Text: text);
     /// <summary>Cells x..x+width-1 on row y carry the logical attribute <paramref name="attribute"/> (background&lt;&lt;4 | foreground).</summary>
     public static AssertionSpec AttributeAt(string id, int x, int y, int attribute, int width = 1) => new(id, AssertionKinds.AttributeAt, X: x, Y: y, Value: attribute, Width: width);
 
@@ -405,15 +408,19 @@ public static class AssertionEvaluator
                 string actual = Inspectors.Row(cells, x, y, s.Text.Length);
                 return R(actual == s.Text ? Pass : Fail, $"\"{s.Text}\"", $"\"{actual}\"", "Logical cell characters compared.", $"({x},{y}) {s.Text.Length} cell(s)");
             }
-            case AssertionKinds.ScreenContains:
+            case AssertionKinds.ScreenContains or AssertionKinds.ScreenNotContains:
             {
-                if (string.IsNullOrEmpty(s.Text)) return R(Unsupported, "screen-contains", null, "Text is required.");
+                if (string.IsNullOrEmpty(s.Text)) return R(Unsupported, s.Kind, null, "Text is required.");
+                bool absent = s.Kind == AssertionKinds.ScreenNotContains;
                 for (int y = 0; y < cells.Height; y++)
                 {
                     int x = Inspectors.Row(cells, 0, y, cells.Width).IndexOf(s.Text, StringComparison.Ordinal);
-                    if (x >= 0) return R(Pass, $"\"{s.Text}\" on screen", $"at ({x},{y})", "Found in the logical cells.", $"({x},{y})");
+                    if (x >= 0) return absent
+                        ? R(Fail, $"\"{s.Text}\" not on screen", $"at ({x},{y})", "A text that must be absent is in the logical cells.", $"({x},{y})")
+                        : R(Pass, $"\"{s.Text}\" on screen", $"at ({x},{y})", "Found in the logical cells.", $"({x},{y})");
                 }
-                return R(Fail, $"\"{s.Text}\" on screen", "not found", "No row of the logical cells contains the text.");
+                return absent ? R(Pass, $"\"{s.Text}\" not on screen", "not found", "No row of the logical cells contains the text.")
+                    : R(Fail, $"\"{s.Text}\" on screen", "not found", "No row of the logical cells contains the text.");
             }
             case AssertionKinds.AttributeAt:
             {

@@ -312,12 +312,12 @@ internal sealed partial class ProxySessionHost : IDisposable
                     InputSteps.Modifier, InputSteps.Mouse, InputSteps.Release], Protocol.EvidenceKinds.All,
                     driver.SupportsResize,
                     "accepted-queue", "empty-input UI boundary after Idle; native completion classified separately", driver.CaptureKinds.Length > 0)
-                    { Semantic = SemanticAdapter.Features, CaptureKinds = driver.CaptureKinds, RecordKinds = record ? ProxyInputRecorder.Kinds : [],
+                    { Semantic = [.. SemanticAdapter.Features, .. driver.NativeClipboard ? [] : new[] { SessionSteps.ClipboardFeature }, .. driver.SimulatesDrops ? new[] { SessionSteps.DropFeature } : []], CaptureKinds = driver.CaptureKinds, RecordKinds = record ? ProxyInputRecorder.Kinds : [],
                       RecordFeatures = record ? [.. Protocol.RecordFeatures.All, .. Protocol.RecordFeatures.Optional] : [] }
             };
         }
         if (!handshaken) throw new InvalidOperationException("Handshake required.");
-        if (driver.Recorder.Active && r.Operation is Protocol.Operations.Input or Protocol.Operations.Checkpoint or Protocol.Operations.Recapture)
+        if (driver.Recorder.Active && r.Operation is Protocol.Operations.Input or Protocol.Operations.Session or Protocol.Operations.Checkpoint or Protocol.Operations.Recapture)
         {
             if (r.Operation == Protocol.Operations.Input) driver.Recorder.RefusedInjection();
             throw new InvalidOperationException("A recording session accepts no scripted input or checkpoints; stop the recording first.");
@@ -361,6 +361,10 @@ internal sealed partial class ProxySessionHost : IDisposable
                 return Response(r, Protocol.States.Routed) with { Interaction = new(step.Kind, step.Name,
                     "WorkbenchProxyDriver -> TEventQueue -> ordinary application event loop", ++sequence,
                     "accepted-queue", "Accepted only; checkpoint uses a subsequent empty-input UI boundary.") };
+            case Protocol.Operations.Session:
+                if (!started || completed || r.Session is not { } around) throw new InvalidOperationException("Session step state.");
+                return Response(r, Protocol.States.Observed) with { Session = around.Kind == SessionSteps.DropFiles ? driver.Drop(around)
+                    : driver.Clipboard?.Execute(around) ?? new(false, SessionSteps.Unavailable, "the application uses a clipboard service of its own") };
             case Protocol.Operations.Checkpoint:
             case Protocol.Operations.Recapture:
                 if (!started || completed || r.Checkpoint is null) throw new InvalidOperationException("Checkpoint state.");

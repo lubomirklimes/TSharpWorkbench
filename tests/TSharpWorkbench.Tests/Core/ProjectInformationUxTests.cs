@@ -124,12 +124,12 @@ public sealed class ProjectInformationUxTests
                     int heading = Enumerable.Range(version + 1, start.size.y - version - 2).First(y => Inner(y).Contains("Recent projects"));
                     Assert.True(heading - version >= 2);
                     if (height >= 25) { Assert.Equal(WorkbenchStartWindow.Gap + 1, heading - version); Assert.True(string.IsNullOrWhiteSpace(Inner(1)), "top margin row"); }
-                    // The list (name and path, scroll bar), then the three buttons; the window fits the desktop.
+                    // The list (name and path, scroll bar), then the four buttons; the window fits the desktop.
                     Assert.Equal(heading + 1, start.Recent.origin.y);
                     Assert.Contains(rows, r => r.Contains(" P1 ") && r.Contains("P1.tsw"));
                     Assert.Contains(Children(start), v => v is TScrollBar);
                     var buttons = Children(start).OfType<TButton>().OrderBy(b => b.origin.x).ToArray();
-                    Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project..."], buttons.Select(b => b.Title).ToArray());
+                    Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project...", "~I~mport..."], buttons.Select(b => b.Title).ToArray());
                     Assert.All(buttons, b => Assert.Equal(start.size.y - 3, b.origin.y));
                     Assert.True(start.Recent.origin.y + start.Recent.size.y < start.size.y - 3, "no empty row above the buttons");
                     Assert.True(start.origin.y >= 0 && start.origin.y + start.size.y <= app.DeskTop!.size.y && start.origin.x + start.size.x <= width);
@@ -277,7 +277,7 @@ public sealed class ProjectInformationUxTests
             var project = Items(app.MenuBar!.Menu!.Items).Single(i => i.Name == "~P~roject").SubMenu!;
             var settings = Items(app.MenuBar!.Menu!.Items).Single(i => i.Name == "Settin~g~s").SubMenu!;
             static string[] Shape(TMenu menu) => Items(menu.Items).Select(i => i.Name is null ? "-" : i.Name + (i.Param is { Length: > 0 } p ? " " + p : "")).ToArray();
-            Assert.Equal(["~N~ew... Ctrl+N", "~O~pen... Ctrl+O", "~S~ave Ctrl+S", "Save ~A~s...", "~C~lose", "-",
+            Assert.Equal(["~N~ew... Ctrl+N", "~O~pen... Ctrl+O", "~I~mport .twproj...", "~S~ave Ctrl+S", "Save ~A~s...", "~C~lose", "-",
                 "~P~roperties... F3", "-", "E~x~it Alt+X"], Shape(project));
             Assert.Equal(["~P~roject... F4", "~E~nvironments...", "-",
                 "Target ~D~iagnostics...", "Prepare Target ~C~opy...", "~F~ix Original Target..."], Shape(settings));

@@ -72,15 +72,25 @@ internal sealed partial class WorkbenchDialog
 
     // TFileDialog navigates only when SetData receives a wildcard. A literal "<project>.tsw" left the dialog in the
     // process directory (the Open Run defect pattern), so start from the project's (or most recent) folder.
+    internal static string? ChooseImport(TDeskTop desktop, string? current)
+    {
+        using var picker = new TFileDialog("*.twproj", "Import project", "Project ~n~ame", FileDialogOptions.fdOpenButton | FileDialogOptions.fdNoLoadDir, 0);
+        picker.fileName!.MaxLen = 32767;
+        picker.helpCtx = 0x7dc4; Widen(picker, desktop);
+        picker.SetData(Path.ChangeExtension(ProjectDialogStart(current), ".twproj"));
+        if (desktop.ExecView(picker) is not (Views.cmFileOpen or Views.cmOK)) return null;
+        picker.GetFileName(out string path);
+        return Path.GetFullPath(path);
+    }
     internal static string ProjectDialogStart(string? current) =>
         Path.Combine(current is null ? Environment.CurrentDirectory : InitialDirectory(current), "*.tsw");
     // An untitled project's Save as lists the nearest existing folder and proposes the suggested file
     // (<Documents>\TSharpWorkbench\<name>\<name>.tsw); Enter accepts it, typing replaces it.
     // The framework file dialog opens 49 columns wide; wider, a long path stays readable (its controls grow with it).
     internal static void Widen(TFileDialog picker, TDeskTop desktop) => picker.GrowTo(Math.Max(picker.size.x, Math.Min(100, desktop.size.x - 4)), picker.size.y);
-    internal static string? ChooseProjectPath(TDeskTop desktop, bool save, string? current, string? suggested = null)
+    internal static string? ChooseProjectPath(TDeskTop desktop, bool save, string? current, string? suggested = null, string? title = null)
     {
-        using var picker = new TFileDialog("*.tsw", save ? "Save project as" : "Open project", "Project ~n~ame",
+        using var picker = new TFileDialog("*.tsw", title ?? (save ? "Save project as" : "Open project"), "Project ~n~ame",
             (ushort)((save ? FileDialogOptions.fdOKButton : FileDialogOptions.fdOpenButton) | FileDialogOptions.fdNoLoadDir), 0);
         picker.fileName!.MaxLen = 32767;
         picker.helpCtx = 0x7dc4; Widen(picker, desktop);

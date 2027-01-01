@@ -9,7 +9,20 @@ TSharpWorkbench tui --project path/to/Project.tsw
 
 The Start Page opens or creates a project. Use Scenario Manager to edit scenario documents, Test Explorer to assign scenarios and environments, and Run Explorer to inspect executions. **F5** opens run configuration, **F6** opens Results, **F10** activates the menu, and **Alt+X** exits. **F1** opens help for the active window.
 
-A native `.tsw` project stores project data and managed artifacts. The interactive workbench opens `.tsw` projects only. A `.twproj` file is a JSON configuration for the command line; see the [version-1 format](../src/TSharpWorkbench/PROJECT-FORMAT.md). Follow the [illustrated manual](manual/Manual.md) for project, test, environment, and baseline workflows.
+A native `.tsw` project stores project data and managed artifacts. The interactive workbench works with `.tsw` projects. A `.twproj` file is a JSON configuration for the command line; see the [version-1 format](../src/TSharpWorkbench/PROJECT-FORMAT.md). Follow the [illustrated manual](manual/Manual.md) for project, test, environment, and baseline workflows.
+
+### Import a `.twproj` project
+
+**Project → Import .twproj…**, or **Import…** on the Start Page, makes a new `.tsw` project from a `.twproj` file. Choose the file and then where to save the new project. Opening a `.twproj` with **Open** does the same.
+
+- Every scenario file becomes a managed copy and gets a test with the same title and group. The `.twproj` and its scenarios are not changed.
+- Test Explorer opens with the tests marked that `run` with only the project would run. Nothing is started.
+- An existing file is never replaced. When something cannot be imported, no project is created and the message names the reason.
+- The target and the results folder stay where the `.twproj` points, as full paths. Prepare the target in the project as usual.
+- The filter, the search, and collapsed groups of the `.twproj` are not taken over.
+- Later changes of the `.twproj` do not reach the project; import it again under another name.
+
+A large suite takes a while: about 10 seconds for 100 scenarios.
 
 ## Command line
 
@@ -30,6 +43,8 @@ TSharpWorkbench run --target path/to/Target.exe --scenario sample/dialog/basic -
 A passed scenario with failed assertions of severity `warning` stays passed: the summary adds `Passed with warnings: 1 of the passed; failed warning assertions: 2 (they do not change the exit code).`, and `--verbose` lists those assertions.
 
 Use IDs actually advertised by your target. Ordinary applications use attached [proxy-logical JSON scenarios](scenarios.md) rather than a compiled scenario catalog. `TSharpWorkbench help` lists command options.
+
+Applications run through the proxy get an [isolated clipboard](scenarios.md#clipboard-dropped-files-and-restart). `--clipboard native` lets them use the clipboard of the computer instead.
 
 ## Shutdown confirmation key
 

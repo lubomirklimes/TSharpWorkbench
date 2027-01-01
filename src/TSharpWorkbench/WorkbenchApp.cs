@@ -56,7 +56,7 @@ internal sealed class WorkbenchApp : TApplication
     }
     internal const ushort NewProject = 0x7d80, OpenProject = 0x7d81, SaveProject = 0x7d82, SaveAsProject = 0x7d83,
         CloseProject = 0x7d84, ProjectWindow = 0x7d85, Shortcuts = 0x7d86, About = 0x7d87, MessagesWindow = 0x7d89,
-        ComparisonWindow = 0x7d8a, TestModes = WorkbenchDialog.Capabilities, LaunchApplication = 0x7d8c, StopApplication = 0x7d8d;
+        ComparisonWindow = 0x7d8a, TestModes = WorkbenchDialog.Capabilities, LaunchApplication = 0x7d8c, StopApplication = 0x7d8d, ImportProject = 0x7d8e;
     internal const ushort NoProjectContext = WorkbenchStartWindow.Context, EmptyDesktopContext = 0x7d8b, DialogContext = 0x7dc4, InspectorContext = 0x7dc7, OverviewContext = 0x7dc8;
     internal WorkbenchNotifications Notifications => notifications;
     internal WorkbenchStartWindow? Start => startWindow;
@@ -70,6 +70,7 @@ internal sealed class WorkbenchApp : TApplication
             new TSubMenu("~P~roject", Keys.kbAltP) +
             new TMenuItem("~N~ew...", NewProject, Keys.kbCtrlN, 0, "Ctrl+N") +
             new TMenuItem("~O~pen...", OpenProject, Keys.kbCtrlO, 0, "Ctrl+O") +
+            new TMenuItem("~I~mport .twproj...", ImportProject, Keys.kbNoKey) +
             new TMenuItem("~S~ave", SaveProject, Keys.kbCtrlS, 0, "Ctrl+S") +
             new TMenuItem("Save ~A~s...", SaveAsProject, Keys.kbNoKey) +
             new TMenuItem("~C~lose", CloseProject, Keys.kbNoKey) +
@@ -384,6 +385,30 @@ internal sealed class WorkbenchApp : TApplication
         }
         catch (Exception ex) { native?.Dispose(); notifications.Warning("Cannot open native project: " + ex.Message); return false; }
     }
+    /// <summary>A .twproj as a new .tsw that the user names; see <see cref="WorkbenchProjectImport"/>. Runs and prepares nothing.</summary>
+    internal bool ImportJsonProject(string source, string? destination = null)
+    {
+        NativeProject? native = null;
+        try
+        {
+            var import = WorkbenchProjectImport.Read(source);
+            destination ??= WorkbenchDialog.ChooseProjectPath(DeskTop!, true, null, ProjectLocation.SuggestedFile(import.Project.Name), "Import as new project");
+            if (destination is null) { notifications.Info("Import cancelled; nothing was created."); return false; }
+            string folder = Path.GetDirectoryName(Path.GetFullPath(destination))!;
+            if (!Directory.Exists(folder) && !File.Exists(destination) && WorkbenchPreferences.SamePath(folder, ProjectLocation.SuggestedFolder(import.Project.Name))) Directory.CreateDirectory(folder);
+            native = import.Create(destination);
+            // Another project is asked about now; until it has closed, nothing is written.
+            if (!ActivateNative(native, () => ImportJsonProject(source, destination), fresh: true)) return false;
+            if (!main!.SaveProject(false)) return true;   // it says why, and the project stays open unsaved
+            notifications.Post(import.UnknownIds.Length > 0 ? NoticeLevel.Warning : NoticeLevel.Info, import.Summary(), import.Details());
+            return true;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or Microsoft.Data.Sqlite.SqliteException)
+        {
+            WorkbenchErrorDialog.Show(DeskTop!, notifications, "Cannot Import Project", ex.Message, ex.ToString(), n => ShowMessages(n));
+            return false;
+        }
+    }
     private bool ActivateNative(NativeProject native, Action retry, bool fresh = false)
     {
         try
@@ -396,7 +421,7 @@ internal sealed class WorkbenchApp : TApplication
             var settings = new WorkbenchPreferences(project.Target, project.OutputRoot, view?.Group, string.Join(',', project.ScreenSizes))
                 { SelectedIds = project.SelectedIds, Search = view?.Search ?? "", StoragePath = preferences.StoragePath };
             CreateProject(project.Target, project.OutputRoot, settings, showWindow: false);
-            main!.ApplyProject(project, path, view); main.Native = native;
+            main!.ApplyProject(project, path, view); main.Native = native; main.MarkDefaultTests(project.SelectedIds);
             AddRecent(path); Post(WorkbenchDialog.ProjectInfo); return true;
         }
         catch { native.Dispose(); throw; }
@@ -440,6 +465,7 @@ internal sealed class WorkbenchApp : TApplication
                 break;
             case OpenProject:
             case NewProject:
+            case ImportProject:
             case Views.cmQuit:
                 Post(choice);
                 break;
@@ -577,7 +603,7 @@ internal sealed class WorkbenchApp : TApplication
             if (WorkbenchHelpContext.IsCommand(command))
             { ClearEvent(ref ev); ShowHelp((HelpTopic)(command - WorkbenchHelpContext.CommandBase)); return; }
             if (command == WorkbenchDialog.ProjectInfo && main?.Native is not null) { ClearEvent(ref ev); ShowOverview(); return; }
-            if (command is WorkbenchTestExplorer.Command or CatalogWindow or Environments or NewProject or OpenProject or SaveProject or SaveAsProject or CloseProject or ProjectWindow or Shortcuts or About
+            if (command is WorkbenchTestExplorer.Command or CatalogWindow or Environments or NewProject or OpenProject or ImportProject or SaveProject or SaveAsProject or CloseProject or ProjectWindow or Shortcuts or About
                 or MessagesWindow or ComparisonWindow or TestModes or WorkbenchDialog.OperationError)
             {
                 ClearEvent(ref ev);
@@ -601,7 +627,7 @@ internal sealed class WorkbenchApp : TApplication
         switch (command)
         {
             // An active run or scenario loading is settled before the file dialog, not after a file has been chosen.
-            case NewProject or OpenProject when main is { Busy: true } && !main.CanReplace(() => Execute(command)):
+            case NewProject or OpenProject or ImportProject when main is { Busy: true } && !main.CanReplace(() => Execute(command)):
                 break;
             case NewProject:
                 string? created = WorkbenchDialog.ChooseProjectPath(DeskTop!, true, null,
@@ -610,7 +636,11 @@ internal sealed class WorkbenchApp : TApplication
                 break;
             case OpenProject:
                 string? path = WorkbenchDialog.ChooseProjectPath(DeskTop!, false, main?.ProjectPath ?? RecentProjects().FirstOrDefault());
-                if (path is not null) OpenNativeProject(path); else returnToStart = false;
+                if (path is not null && Path.GetExtension(path).Equals(".twproj", StringComparison.OrdinalIgnoreCase)) { returnToStart = false; ImportJsonProject(path); }
+                else if (path is not null) OpenNativeProject(path); else returnToStart = false;
+                break;
+            case ImportProject:
+                if (WorkbenchDialog.ChooseImport(DeskTop!, main?.ProjectPath ?? RecentProjects().FirstOrDefault()) is { } source) ImportJsonProject(source);
                 break;
             case WorkbenchTestExplorer.Command:
                 if (main?.Native is not null)

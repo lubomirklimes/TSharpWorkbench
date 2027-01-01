@@ -23,6 +23,7 @@ internal static class SemanticStepRules
             string? wrong = key switch
             {
                 "target" => null,
+                "items" => ItemsProblem(node),
                 "states" => node is JsonArray list && list.All(x => Kind(x) == JsonValueKind.String) ? null : "'states' must be a list of names.",
                 "timeoutMilliseconds" => node is JsonValue n && Kind(n) == JsonValueKind.Number && n.TryGetValue(out int _) ? null : "'timeoutMilliseconds' must be a whole number.",
                 _ => Kind(node) == JsonValueKind.String ? null : $"'{key}' must be text."
@@ -33,6 +34,13 @@ internal static class SemanticStepRules
         if (found.Any(p => !p.Item2.EndsWith(NotAField, StringComparison.Ordinal))) return found;
         if (SemanticSteps.Problem(ExternalScenarios.ReadSemantic(JsonSerializer.SerializeToElement(known), kind), out string field) is { } problem) found.Add((field, problem));
         return found;
+    }
+
+    /// <summary>What is wrong with the 'items' of an expect step, or null.</summary>
+    internal static string? ItemsProblem(JsonNode? node)
+    {
+        try { return SemanticItemRules.Problem(ExternalScenarios.ReadItems(JsonSerializer.SerializeToElement(node)), "items", out _); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or FormatException) { return ex is ArgumentException ? ex.Message : "'items' has a value of the wrong type."; }
     }
 
     internal const string NotAField = "is not a selector property.";
@@ -93,10 +101,30 @@ internal static class SemanticText
                 foreach (var selector in Chain(node)) yield return (level++ == 0 ? "target" : "  within", Level(selector));
             }
             else if (field == "states" && node is JsonArray states) yield return (field, string.Join(", ", states.Select(EditorDialog.Text)));
+            else if (field == "items") yield return (field, Items(node));
             else if (field == "timeoutMilliseconds") yield return ("wait up to", EditorDialog.Text(node) + " ms");
             else if (field == "text") yield return (field, Entered(EditorDialog.Text(node) ?? ""));
             else yield return (field, EditorDialog.Text(node) is { Length: > 0 } text ? text : node is null ? "null" : "(empty)");
         }
+    }
+    /// <summary>What is required of the items: <c>20 in total; among all: 3, 1 x "Berlin"</c>.</summary>
+    internal static string Items(JsonNode? node)
+    {
+        if (SemanticStepRules.ItemsProblem(node) is { } problem) return "(not valid: " + problem + ")";
+        var s = ExternalScenarios.ReadItems(JsonSerializer.SerializeToElement(node));
+        var parts = new List<string>();
+        if (s.Count is { } count) parts.Add(count + " in total");
+        if (s.Scope is { } scope)
+        {
+            var among = new List<string>();
+            if (s.Listed is { } listed) among.Add(listed.ToString());
+            among.AddRange((s.Occurrences ?? []).Select(o => $"{o.Times} x \"{o.Text}\""));
+            if (s.Sequence is { } sequence) among.Add("sequence " + string.Join(", ", sequence.Select(t => "\"" + t + "\"")));
+            parts.Add((scope == SemanticItemRules.All ? "among all: " : "in sight: ") + string.Join(", ", among));
+        }
+        if (s.Focused is not null || s.FocusedIndex is not null) parts.Add("current" + (s.Focused is { } f ? " \"" + f + "\"" : "") + (s.FocusedIndex is { } at ? " at " + at : ""));
+        if (s.Selected is { } selected) parts.Add("selected \"" + selected + "\"");
+        return string.Join("; ", parts);
     }
     private static string Entered(string text) => text.Length == 0 ? "(empty: clears the field)" : $"{text.Length} character{(text.Length == 1 ? "" : "s")}, not shown here";
 }

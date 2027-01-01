@@ -79,8 +79,11 @@ public sealed class StartPageUxTests
                     Assert.Equal(["TSharpWorkbench", "UI Testing & Automation for TSharpVision", "Version " + version], WorkbenchStartWindow.Identity);
                     string screen = string.Join("\n", Rows());
                     foreach (string line in WorkbenchStartWindow.Identity) Assert.Contains(line, screen);
-                    // The version is the Workbench's own assembly version; the framework version is never shown here.
-                    if (framework != version) Assert.DoesNotContain("Version " + framework, screen);
+                    // The version is the Workbench's own assembly version, shown once and complete; the framework version is never shown
+                    // here. Whole words are compared: "2.0.0" is also the start of "2.0.0-rc.1".
+                    string[] shown = System.Text.RegularExpressions.Regex.Matches(screen, @"Version\s+(\S+)").Select(m => m.Groups[1].Value).ToArray();
+                    Assert.Equal([version], shown);
+                    if (framework != version) Assert.DoesNotContain(framework, screen.Split([' ', '\n'], StringSplitOptions.RemoveEmptyEntries));
                     foreach (string removed in new[] { "No project is open", "A project names", "Enter opens", "Esc closes", "Lubomir", "Copyright" })
                         Assert.DoesNotContain(removed, screen);
                     // The Enter / Esc guidance moved to the status line, F-keys first.
@@ -93,7 +96,7 @@ public sealed class StartPageUxTests
                     Assert.Contains(Rows(), r => r.Contains("MyTest2 ") && r.Contains("MyTest2.tsw"));
                     Assert.True(start.origin.y >= 0 && start.origin.y + start.size.y <= app.DeskTop!.size.y && start.origin.x + start.size.x <= width);
                     var buttons = Children(start).OfType<TButton>().ToArray();
-                    Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project..."], buttons.OrderBy(b => b.origin.x).Select(b => b.Title).ToArray());
+                    Assert.Equal(["~O~pen", "Open pro~j~ect...", "~N~ew project...", "~I~mport..."], buttons.OrderBy(b => b.origin.x).Select(b => b.Title).ToArray());
                     Assert.All(buttons, b => Assert.Equal(start.size.y - 3, b.origin.y));
                     Assert.Equal(4, start.Recent.size.y); // one entry: the minimum list height
                 });

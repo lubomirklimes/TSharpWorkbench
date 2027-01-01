@@ -224,14 +224,15 @@ public sealed class ProductQualificationTests
             await Drive(140, 40, root, async (app, bridge) =>
             {
                 await Wait(bridge, () => app.Start);
-                // Ctrl+O opens native projects only: a .twproj file is refused with the reason, and nothing is opened.
+                // Ctrl+O on a .twproj file offers to import it as a new native project; cancelled, nothing is created or opened.
                 Press(Keys.kbCtrlO);
                 var picker = (TFileDialog)await Wait(bridge, () => Modal(app, "Open project"));
                 await bridge.Invoke(() => picker.fileName!.SetData(""));
                 Type(project); Press(Keys.kbEnter);
-                await Until(bridge, () => app.Notifications.History.Any(n => n.Message.Contains("Native projects use the .tsw extension")));
-                await Settle(bridge);
-                await bridge.Invoke(() => { while (app.DeskTop!.TopView() is TDialog d and not WorkbenchStartWindow) { d.EndModal(Views.cmCancel); break; } });
+                await Wait(bridge, () => Modal(app, "Import as new project"));
+                Press(Keys.kbEsc);
+                await Until(bridge, () => app.Notifications.History.Any(n => n.Message.Contains("Import cancelled; nothing was created")));
+                await bridge.Invoke(() => Assert.Empty(Directory.GetFiles(root, "*.tsw", SearchOption.AllDirectories)));
                 await Until(bridge, () => app.DeskTop!.TopView() is not TDialog);
                 await bridge.Invoke(() => Assert.Null(app.Project));
                 // The .twproj session (command line --project) keeps the workspace with its scenario list.

@@ -60,15 +60,16 @@ public sealed class EditorTests
             ["modifiers"] = "\"modifier\":\"shift\",\"state\":\"down\"", ["mouse"] = "\"input\":\"click-left@1,1\"", ["release"] = "", ["resize"] = "\"width\":90,\"height\":30",
             ["action"] = "\"adapter\":\"go\"", ["checkpoint"] = "\"id\":\"c1\"",
             ["perform"] = "\"target\":{\"name\":\"a\"},\"action\":\"setText\",\"text\":\"\",\"outcome\":\"success\",\"identity\":\"exact\",\"completion\":\"settled\"",
-            ["expect"] = "\"target\":{\"name\":\"a\"},\"outcome\":\"found\",\"value\":\"\",\"states\":[\"enabled\"],\"modal\":\"none\",\"timeoutMilliseconds\":0",
+            ["expect"] = "\"target\":{\"name\":\"a\"},\"outcome\":\"found\",\"value\":\"\",\"states\":[\"enabled\"],\"items\":{\"count\":1},\"modal\":\"none\",\"timeoutMilliseconds\":0",
+            ["clipboard"] = "\"action\":\"set\",\"text\":\"\"", ["dropFiles"] = "\"files\":[\"a.txt\"],\"x\":1,\"y\":1", ["restart"] = "",
         };
         Assert.Equal(samples.Keys.Order(), ScenarioSchemaV1.StepKinds.Order());
         foreach (var (kind, fields) in samples)
         {
             string head = "{\"kind\":\"" + kind + "\"" + (fields.Length > 0 ? "," + fields : "");
             string steps = kind switch { "keyUp" => "{\"kind\":\"keyDown\",\"key\":\"kbF10\"}," + head + "}", "modifiers" => head + "},{\"kind\":\"release\"}", _ => head + "}" };
-            // Semantic steps need the proxy backend.
-            bool proxy = SemanticSteps.Kinds.Contains(kind);
+            // Semantic and session steps need the proxy backend.
+            bool proxy = SemanticSteps.Kinds.Contains(kind) || SessionSteps.Kinds.Contains(kind);
             Assert.True(Accepts(Doc(steps, proxy)), kind);
             Assert.True(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"note\":\"n\""), proxy)), kind + " note");
             Assert.False(Accepts(Doc(steps.Replace("{\"kind\":\"" + kind + "\"", "{\"kind\":\"" + kind + "\",\"bogus\":1"), proxy)), kind + " unknown field");

@@ -135,6 +135,14 @@ internal sealed class WorkbenchRunExplorer : TWindow
 internal sealed partial class WorkbenchDialog
 {
     internal HashSet<string> MarkedTests { get; } = new(StringComparer.Ordinal);
+    /// <summary>The Tests of the scenarios that the project selects by default are marked when it opens.</summary>
+    internal void MarkDefaultTests(IEnumerable<string> scenarioIds)
+    {
+        // Loading the scenarios ends early without a target; their files still tell the groups.
+        if (!File.Exists(target.Data)) RecheckScenarioFiles();
+        var ids = scenarioIds.ToHashSet(StringComparer.Ordinal);
+        MarkedTests.UnionWith(Native!.Session.Tests.Where(t => ids.Contains(t.ScenarioId)).Select(t => t.Id));
+    }
     private WorkbenchRunExplorer? matrixWindow;
     private string matrixProgress = "";
     private WorkbenchMatrix.Run? activeMatrix;

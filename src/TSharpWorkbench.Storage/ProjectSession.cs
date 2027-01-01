@@ -278,12 +278,21 @@ public sealed class ProjectSession : IDisposable
                 """, scenario.Id, scenario.ArtifactPath, scenario.FixtureId, scenario.Backend));
         }
     }
-    public void PutTest(TestDefinition test)
+    public void PutTest(TestDefinition test) => PutTests([test]);
+    /// <summary>All of them or, when one is refused, none.</summary>
+    public void PutTests(IReadOnlyList<TestDefinition> tests)
     {
-        ProjectDatabase.RequireId(test.Id, "Test ID");
-        if (test.EnvironmentIds is null || test.EnvironmentIds.Count == 0 || test.EnvironmentIds.Distinct(StringComparer.Ordinal).Count() != test.EnvironmentIds.Count)
-            throw new ArgumentException("A test requires one or more distinct environments.");
+        foreach (var test in tests)
+        {
+            ProjectDatabase.RequireId(test.Id, "Test ID");
+            if (test.EnvironmentIds is null || test.EnvironmentIds.Count == 0 || test.EnvironmentIds.Distinct(StringComparer.Ordinal).Count() != test.EnvironmentIds.Count)
+                throw new ArgumentException("A test requires one or more distinct environments.");
+        }
         Change(db =>
+        {
+            foreach (var test in tests) Put(db, test);
+        });
+        static void Put(SqliteConnection db, TestDefinition test)
         {
             ProjectDatabase.Execute(db, """
                 INSERT INTO Tests VALUES($0,$1,$2,$3,$4) ON CONFLICT(Id) DO UPDATE SET
@@ -292,7 +301,7 @@ public sealed class ProjectSession : IDisposable
             ProjectDatabase.Execute(db, "DELETE FROM TestEnvironments WHERE TestId=$0", test.Id);
             foreach (string environment in test.EnvironmentIds)
                 ProjectDatabase.Execute(db, "INSERT INTO TestEnvironments VALUES($0,$1)", test.Id, environment);
-        });
+        }
     }
     public void PutArtifact(string name, Stream source)
     {

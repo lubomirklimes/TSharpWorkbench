@@ -45,6 +45,9 @@ internal abstract class StepPanel : FieldGroup
         "checkpoint" => new CheckpointStepPanel(step, fixture),
         SemanticSteps.Perform => new PerformStepPanel(step, proxy, element),
         SemanticSteps.Expect => new ExpectStepPanel(step, proxy),
+        SessionSteps.Clipboard => new ClipboardStepPanel(step),
+        SessionSteps.DropFiles => new DropFilesStepPanel(step),
+        SessionSteps.Restart => new RestartStepPanel(step),
         _ => new OtherStepPanel(step)
     };
 

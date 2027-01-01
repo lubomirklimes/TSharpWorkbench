@@ -21,7 +21,7 @@ internal sealed class SemanticAdapter
     internal Task<SemanticTree> LookAsync(SemanticQuery query, CancellationToken token) =>
         throw new SemanticRequestException("This Workbench was built with a TSharpVision that has no automation.");
 #else
-    internal static readonly string[] Features = [SemanticSteps.Feature, SemanticTree.Feature];
+    internal static readonly string[] Features = [SemanticSteps.Feature, SemanticTree.Feature, SemanticItemRules.Feature];
     private readonly TAutomation automation;
     private readonly List<(string Step, Task<AutomationResult> Action)> running = [];
 
@@ -77,7 +77,8 @@ internal sealed class SemanticAdapter
             if (!pending.IsCompleted)
             {
                 await settled.ConfigureAwait(false);
-                await Task.WhenAny(pending, Task.Delay(100, token)).ConfigureAwait(false); // its completion may be on the way
+                // Its completion may be on the way. Where the document expects the action to end, a busy computer gets more time for it.
+                await Task.WhenAny(pending, Task.Delay(step.Completion == SemanticSteps.Settled ? 2000 : 100, token)).ConfigureAwait(false);
                 if (!pending.IsCompleted)
                 {
                     running.Add((step.Describe(), pending));
@@ -119,6 +120,7 @@ internal sealed class SemanticAdapter
             AutomationNode? node = null;
             string outcome = SemanticSteps.Found;
             var wrong = new List<string>();
+            SemanticItemsSeen? seen = null;
             if (selector is not null)
             {
                 AutomationMatch match = ui.Resolve(selector);
@@ -131,14 +133,30 @@ internal sealed class SemanticAdapter
                 string[] states = States(node.States);
                 foreach (string state in step.States ?? [])
                     if (states.Contains(state.TrimStart('!')) == (state[0] == '!')) wrong.Add("state " + state + " does not hold");
+                if (step.Items is { } items) wrong.AddRange(Items(node, items, out seen));
             }
             string? modal = ui.ModalView is { } id ? ui.Find(id) is { } view ? view.AssignedName ?? view.TypeName : "not listed" : null;
             if (step.Modal is { } wanted && wanted == SemanticSteps.None != modal is null) wrong.Add(modal is null ? "no modal view is running" : "modal view " + modal + " is running");
             // What the program loads elsewhere is not covered by settled: look again until the document's own time is over.
             if (wrong.Count == 0 || Environment.TickCount64 >= end)
-                return new(outcome, SemanticSteps.Settled, attempt, wrong.Count == 0, wrong.Count == 0 ? null : string.Join("; ", wrong), Node(node, step.Value is not null && node?.Value == step.Value, KeyOf(step)), modal);
+                return new(outcome, SemanticSteps.Settled, attempt, wrong.Count == 0, wrong.Count == 0 ? null : string.Join("; ", wrong), Node(node, step.Value is not null && node?.Value == step.Value, KeyOf(step)), modal) { Items = seen };
             await Task.Delay(50, token).ConfigureAwait(false);
         }
+    }
+
+    private static readonly AutomationRole[] itemRoles = [AutomationRole.ListItem, AutomationRole.TreeItem, AutomationRole.TableRow, AutomationRole.CheckBox, AutomationRole.RadioButton];
+
+    // Items of a tree are nested; here they count in the order in which they are displayed.
+    internal static List<string> Items(AutomationNode node, SemanticItems wanted, out SemanticItemsSeen? seen)
+    {
+        seen = null;
+        if (node.Id.Item is not null || node.Role is not (AutomationRole.ListBox or AutomationRole.ComboBox or AutomationRole.Tree or AutomationRole.Table
+            or AutomationRole.CheckBoxGroup or AutomationRole.RadioGroup)) return ["a " + node.Role + " has no items; the target must be a list, tree, table, combo box or group"];
+        bool list = node.Role == AutomationRole.ListBox;
+        var items = node.DescendantsAndSelf().Where(n => n.Id.View == node.Id.View && n.Id.Item is not null && itemRoles.Contains(n.Role))
+            .Select(n => new SemanticItem(n.Name, n.Role == AutomationRole.ListItem && int.TryParse(n.Id.Item, out int index) ? index : null,
+                n.Has(AutomationStates.Current), n.Has(AutomationStates.Selected))).ToArray();
+        return SemanticItemRules.Check(wanted, node.ItemCount, items, node.Has(AutomationStates.Truncated), list ? node.Bounds is { } b ? b.b.y - b.a.y : 0 : null, out seen);
     }
 
     private async Task<SemanticResult> DrainAsync(CancellationToken token)

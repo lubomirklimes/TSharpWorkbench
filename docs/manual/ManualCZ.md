@@ -95,6 +95,10 @@ Stejné operace jsou dostupné přes **Project → New…** (**Ctrl+N**) a **Pro
 
 V poli **Project name** přejděte do složky s projektem a vyberte soubor `.tsw`. **Open** jej předá aplikaci k otevření; obsah archivu se následně ověří. Maska `*.tsw` pouze filtruje nabídku souborů. **Cancel** ponechá dosavadní práci bez otevření jiného projektu.
 
+#### Import .twproj — projekt z konfigurace pro příkazovou řádku
+
+**Project → Import .twproj…** nebo **Import…** na Start Page načte konfiguraci `.twproj` a vytvoří z ní nový projekt `.tsw`. Nejprve vyberte soubor `.twproj`, potom název nového projektu; existující soubor se nikdy nepřepíše. Každý scénář se zkopíruje do projektu a dostane test ve stejné skupině. Test Explorer pak zobrazí testy a označí ty, které konfigurace vybírá jako výchozí. Nic se nespustí a původní soubory se nezmění. Testovaná aplikace a složka výsledků zůstávají na původních místech. Zkontrolujte je v **Project Properties**, a není-li aplikace připravená, použijte **Fix Issues**.
+
 ### 2.2 Project Information — přehled projektu
 
 Po otevření nebo vytvoření projektu se zobrazí **Project Information**. Znovu jej otevřete přes **Project → Properties…**, klávesou **F3** nebo **Alt+1**. Jde o informační přehled; vlastní nastavení se upravuje v jiném dialogu, Project Properties.
@@ -458,7 +462,9 @@ Tyto kroky se místo posílání kláves a kliknutí ptají přímo aplikace př
 - **Semantic action**: **Action** je invoke, focus, select, toggle, setText, expand nebo collapse; **Outcome** je výsledek, který musí nastat. **Identity** position působí na to, co je právě na daném místě, proto ji volte jen pro zaškrtávací políčka a prosté řádky seznamu.
 - **Semantic expectation**: zaškrtnutím **Value is** se porovná hodnota (prázdné pole znamená prázdnou hodnotu). Mezerník mění stav z **+** (musí platit) na **!** (nesmí platit) a na prázdno (nekontroluje se). **Modal view** ověří, zda je otevřený dialog. **Wait (ms)** hledá znovu až do vypršení času, v běhu spuštěném zde nejvýše 9000 ms.
 
-Text pro setText je v dialogu skrytý a seznamy ani reporty jej neuvádějí, soubor scénáře ho však obsahuje jako prostý text. Zda aplikace tyto kroky podporuje, se zjistí při spuštění běhu; bez podpory běh selže a žádná klávesa ani kliknutí se náhradou nepošle. Zápis v JSON popisuje dokument [Scenarios](../scenarios.md#semantic-steps).
+Text pro setText je v dialogu skrytý a seznamy ani reporty jej neuvádějí, soubor scénáře ho však obsahuje jako prostý text. **Items…** v očekávání kontroluje seznam: kolik má položek, které texty obsahuje a kolikrát, jejich pořadí a která položka má fokus nebo je vybraná. Viditelné řádky jsou jen částí dlouhého seznamu; volba všech položek je splněna, jen když je aplikace popíše všechny.
+
+Zda aplikace tyto kroky podporuje, se zjistí při spuštění běhu; bez podpory běh selže a žádná klávesa ani kliknutí se náhradou nepošle. Zápis v JSON popisuje dokument [Scenarios](../scenarios.md#semantic-steps).
 
 <a id="semantic-inspector"></a>
 
@@ -473,6 +479,16 @@ Text pro setText je v dialogu skrytý a seznamy ani reporty jej neuvádějí, so
 5. **Close** nebo Esc vás vrátí do editoru, kde je vybraný poslední přidaný krok. Přidané kroky ve scénáři zůstanou. V aplikaci se neprovedly a nejsou ještě uložené: scénář uložte.
 
 Prvek označený **blocked** je za otevřeným dialogem. **Incomplete** znamená, že některé prvky chybějí. Když prvek zmizel nebo se změnil, nic se nevloží: použijte **Refresh** a vyberte jej znovu. Pokud target nelze prohlížet, důvod i náprava jsou pod seznamy; například starší připravenou kopii je třeba připravit znovu.
+
+### 5.15 Clipboard, Drop files a Restart (`clipboard`, `dropFiles`, `restart`)
+
+Tyto kroky vyžadují **Black-Box** scénář a najdete je v **Add Step**.
+
+- **Clipboard** vloží text do schránky testované aplikace, vyprázdní ji, znepřístupní ji, nebo ověří její obsah. Každý běh scénáře má vlastní oddělenou schránku; schránka vašeho počítače se nikdy nepoužije. Konec řádku zapište jako `\n`.
+- **Drop files** předá aplikaci soubory na zadaný sloupec a řádek, jako byste je tam přetáhli. Zadávají se jen názvy; soubory vytvoří Workbench sám.
+- **Restart application** aplikaci ukončí a znovu spustí s tím, co si uložila. Použijte jej k ověření, že se obnoví nastavení nebo pracovní plocha.
+
+Do kroku Clipboard nepište hesla: soubor scénáře obsahuje text v čitelné podobě. Podrobnosti popisuje dokument [Scenarios](../scenarios.md#clipboard-dropped-files-and-restart).
 
 <a id="assertions"></a>
 
@@ -510,6 +526,10 @@ Souřadnice X/Y jsou od nuly a vzdálenosti se udávají v buňkách. Nejprve za
 <p align="center"><img src="editor-dialogs/assertion-screen-contains.png" alt="Assertion screen-contains" width="1000"></p>
 
 Do **Text** napište očekávaný text. Kontrola jej hledá na logické obrazovce bez pevné souřadnice. Použijte například pro ověření názvu otevřeného dialogu nebo hlášení po provedené operaci.
+
+#### screen-not-contains — text není na obrazovce
+
+Do **Text** napište text, který se na logické obrazovce nesmí nikde vyskytovat, například smazaný řádek nebo zavřené hlášení. Přidejte i kontrolu něčeho, co na obrazovce být musí, aby neprošla prázdná obrazovka.
 
 #### text-at — text na konkrétní pozici
 

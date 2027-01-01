@@ -226,10 +226,17 @@ internal sealed class ExpectStepPanel : SemanticStepPanel
     internal TInputLine ValueField => value;
     internal TMultiCheckBoxes StateMarks => states;
     internal TInputLine WaitField => wait;
+    internal const ushort ItemsCommand = 0x7d4c;
+    private readonly TButton itemsButton;
+    private readonly EditorNotice itemsView;
+    private JsonNode? items;
+    internal TButton ItemsButton => itemsButton;
+    internal string ItemsText => itemsView.Current;
+    internal override bool OwnsCommand(ushort command) => command == ItemsCommand || base.OwnsCommand(command);
     private readonly EditorNotice hint;
     internal string HintText => hint.Current;
 
-    public ExpectStepPanel(ScenarioDocumentStep step, bool proxy) : base(step, proxy, 10, true)
+    public ExpectStepPanel(ScenarioDocumentStep step, bool proxy) : base(step, proxy, 11, true)
     {
         outcome = Choice(2, 20, "O~u~tcome", "outcome", SemanticSteps.ExpectOutcomes, SemanticSteps.Found);
         modal = Choice(2, 18, "~M~odal view", "modal", [SemanticSteps.None, SemanticSteps.Any], none: "(not checked)", x: 37, field: 12);
@@ -257,7 +264,22 @@ internal sealed class ExpectStepPanel : SemanticStepPanel
 
         wait = Line(new TRect(F, 9, F + 9, 10), "timeoutMilliseconds");
         Insert(new TLabel(new TRect(0, 9, F - 1, 10), "~W~ait (ms)", wait));
-        Insert(new TStaticText(new TRect(F + 10, 9, W, 10), "Looks again until then; empty: looks once."));
+        Insert(new TStaticText(new TRect(F + 10, 9, W - 16, 10), "Empty: looks only once."));
+        items = Source["items"]?.DeepClone();
+        itemsView = new EditorNotice(new TRect(1, 10, W - 16, 11)); Insert(itemsView);
+        itemsButton = new TButton(new TRect(W - 15, 9, W, 11), "~I~tems...", ItemsCommand, ButtonConstants.bfNormal); Insert(itemsButton);
+    }
+
+    public override void HandleEvent(ref TEvent ev)
+    {
+        bool enter = ev.What == Events.evKeyDown && ev.keyDown.keyCode == Keys.kbEnter && GetState(Views.sfFocused) && ReferenceEquals(current, itemsButton);
+        if (enter || ev.What == Events.evCommand && ev.message.command == ItemsCommand)
+        {
+            ClearEvent(ref ev);
+            if (Observes && WorkbenchItemsDialog.Edit((TDeskTop)owner!.owner!, items as JsonObject, out var edited)) { items = edited; Refresh(); }
+            return;
+        }
+        base.HandleEvent(ref ev);
     }
 
     private bool Observes => HasTarget && outcome.Value == SemanticSteps.Found;
@@ -267,9 +289,10 @@ internal sealed class ExpectStepPanel : SemanticStepPanel
         base.Refresh();
         Enable(outcome.Combo, HasTarget || outcome.Value != SemanticSteps.Found);
         Enable(checkValue, Observes); Enable(value, Observes && (checkValue.value & 1) != 0);
-        Enable(states, Observes); Enable(statesLabel, Observes);
+        Enable(states, Observes); Enable(statesLabel, Observes); Enable(itemsButton, Observes);
+        itemsView.Set(!Observes ? "" : WorkbenchText.Fit("Items: " + (items is null ? "not checked" : SemanticText.Items(items)), W - 17));
         hint.Set(BackendProblem is not null ? "White-Box: semantic steps need Black-Box Mode (Metadata)."
-            : !Observes ? HasTarget ? "Value and states are left out: nothing single is found." : "Value and states need a target."
+            : !Observes ? HasTarget ? "Value, states and items are left out: nothing single is found." : "Value, states and items need a target."
             : statesWrong ? "Names that are not valid here are dropped by OK."
             : "+ must hold   ! must not hold   blank: not checked (Space)");
     }
@@ -280,6 +303,8 @@ internal sealed class ExpectStepPanel : SemanticStepPanel
         if (Observes && (checkValue.value & 1) != 0) WriteText(o, "value", value.Data); else o.Remove("value");
         if (!Observes || states.value == 0) o.Remove("states");
         else if (states.value != initialStates || statesWrong || !o.ContainsKey("states")) o["states"] = Names(o["states"] as JsonArray);
+        if (!Observes || items is null) o.Remove("items");
+        else if (!JsonNode.DeepEquals(o["items"], items)) o["items"] = items.DeepClone();
         modal.Write(o);
         if (Data(wait).Length == 0) o.Remove("timeoutMilliseconds");
         else if (TryNumber(wait, out int? ms)) SetNumber(o, "timeoutMilliseconds", ms);
@@ -295,5 +320,5 @@ internal sealed class ExpectStepPanel : SemanticStepPanel
         return new JsonArray(old.Concat(marked.Keys.Except(old)).Select(n => (JsonNode?)marked[n]).ToArray());
     }
     protected override TView? Control(string field) => field switch
-    { "outcome" => outcome.Combo, "modal" => modal.Combo, "value" => value, "states" => states, "timeoutMilliseconds" => wait, _ => null };
+    { "outcome" => outcome.Combo, "modal" => modal.Combo, "value" => value, "states" => states, "items" => itemsButton, "timeoutMilliseconds" => wait, _ => null };
 }

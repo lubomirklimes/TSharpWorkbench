@@ -141,7 +141,7 @@ public sealed class SemanticEditorUxTests
         await bridge.Invoke(() => { string all = string.Join("\n", Rows()); Assert.Contains("[+] visible", all); Assert.Contains("[!] enabled", all); foreach (string s in SemanticSteps.States) Assert.Contains(s, all); });
         Press(Keys.kbEsc); await keys.Closed();
         Press(Keys.kbIns); var chooser = await keys.Top<WorkbenchStepKindDialog>(); await Capture(bridge, "add-step");
-        await bridge.Invoke(() => Assert.Equal(["perform", "expect"], Enumerable.Range(chooser.Kinds.range - 2, 2).Select(i => chooser.Kinds.GetText(i, 99).Split(' ')[0])));
+        await bridge.Invoke(() => Assert.Equal(["perform", "expect", "clipboard", "dropFiles", "restart"], Enumerable.Range(chooser.Kinds.range - 5, 5).Select(i => chooser.Kinds.GetText(i, 99).Split(' ')[0])));
         Press(Keys.kbEsc); await keys.Closed();
         await bridge.Invoke(() => Assert.False(editor.Document.Dirty));
     });
@@ -257,6 +257,56 @@ public sealed class SemanticEditorUxTests
         Press(Keys.kbAltK); await keys.Closed();
         await bridge.Invoke(() => { Assert.False(editor.Document.Dirty); editor.CloseApproved(); });
         Assert.Equal(saved, File.ReadAllText(path));
+    });
+
+    // Items of a list: written with the keys of their dialog, refused with a reason, kept, and taken away again.
+    [Fact]
+    public Task ItemExpectationsAreWrittenChangedAndRemoved() => Session(80, 25, Head + """
+        {"kind":"expect","target":{"name":"list"}},
+        {"kind":"checkpoint","id":"end"}]}
+        """, async (app, bridge, keys, editor, path) =>
+    {
+        async Task<WorkbenchItemsDialog> Open()
+        {
+            await bridge.Invoke(() => { editor.SelectSteps(0); editor.Steps.Select(); });
+            Press(Keys.kbEnter); await keys.Top<WorkbenchScenarioStepDialog>();
+            Press(Keys.kbAltI); return await keys.Top<WorkbenchItemsDialog>();
+        }
+        var dialog = await Open();
+        Press(Keys.kbAltT); Type("20");
+        Press(Keys.kbAltM); Type("x Berlin"); Press(Keys.kbAltK);
+        await Until(bridge, () => dialog.NoticeText.Contains("1 Berlin"));
+        Press(Keys.kbAltM); Press(Keys.kbCtrlHome); for (int i = 0; i < 8; i++) Press(Keys.kbDel);
+        Type("1 Berlin"); Press(Keys.kbEnter); Type("0 New York");
+        Press(Keys.kbAltK); await Until(bridge, () => dialog.NoticeText.Contains("require 'scope'"));
+        await keys.Choose(dialog.Scope, Keys.kbAltA, "all");
+        Press(Keys.kbAltQ); Type("Oslo"); Press(Keys.kbEnter); Type("Paris");
+        Press(Keys.kbAltP); Type("2");
+        await Capture(bridge, "expect-items");
+        Press(Keys.kbAltK);
+        var step = await keys.Top<WorkbenchScenarioStepDialog>();
+        await Until(bridge, () => ((ExpectStepPanel)step.Panel).ItemsText.StartsWith("Items: 20 in total; among all: 1 x"));
+        await Capture(bridge, "expect-with-items");
+        await keys.Accept();
+        string items = """{"count":20,"focusedIndex":2,"scope":"all","occurrences":[{"text":"Berlin","times":1},{"text":"New York","times":0}],"sequence":["Oslo","Paris"]}""";
+        await bridge.Invoke(() => { Check(["{\"kind\":\"expect\",\"target\":{\"name\":\"list\"},\"items\":" + items + "}"], [editor.Document.Steps[0].ToJson()]); Assert.DoesNotContain(editor.Problems, p => p.Severity == ScenarioProblemSeverity.Error); });
+
+        // Opened and accepted without a change: nothing is dirty after a save.
+        await Save(app, bridge, editor); string saved = File.ReadAllText(path);
+        await Open(); Press(Keys.kbAltK); await keys.Top<WorkbenchScenarioStepDialog>(); await keys.Accept();
+        await bridge.Invoke(() => Assert.False(editor.Document.Dirty)); Assert.Equal(saved, File.ReadAllText(path));
+
+        // Cancelled: kept. Everything cleared: gone.
+        await Open(); Press(Keys.kbAltT); Press(Keys.kbDel); Press(Keys.kbEsc); await keys.Top<WorkbenchScenarioStepDialog>(); await keys.Accept();
+        await bridge.Invoke(() => Assert.False(editor.Document.Dirty));
+        dialog = await Open();
+        await bridge.Invoke(() =>
+        {
+            dialog.Count.SetData(""); dialog.Position.SetData(""); dialog.Scope.SelectedIndex = 0;
+            foreach (var memo in new[] { dialog.Occurrences, dialog.Sequence }) memo.SetData(new TMemoData(0) { length = 0, buffer = [] });
+        });
+        Press(Keys.kbAltK); await keys.Top<WorkbenchScenarioStepDialog>(); await keys.Accept();
+        await bridge.Invoke(() => Check(["""{"kind":"expect","target":{"name":"list"}}"""], [editor.Document.Steps[0].ToJson()]));
     });
 
     // What the schema does not know is shown and kept, also inside the selector; the values it refuses are named by their place.

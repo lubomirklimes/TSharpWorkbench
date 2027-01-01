@@ -45,10 +45,11 @@ internal sealed class NativeProject : IDisposable
         if (settings.Count != existing.Count || settings.Any(p => !existing.TryGetValue(p.Key, out var value) || value != p.Value))
             Session.PutSettings(settings);
         var managed = project.ScenarioFiles.Select(path => (Path: path, Artifact: ArtifactName(path))).ToArray();
+        var stored = Session.Scenarios.Where(s => s.ArtifactPath is not null).DistinctBy(s => s.ArtifactPath).ToDictionary(s => s.ArtifactPath!, StringComparer.Ordinal);   // read once, not for every file
         foreach (var item in managed)
         {
             var info = ScenarioFiles.Inspect(item.Path);
-            var prior = Session.Scenarios.FirstOrDefault(s => s.ArtifactPath == item.Artifact);
+            var prior = stored.GetValueOrDefault(item.Artifact);
             if (info.Document is null)
             {
                 if (prior is null) throw new InvalidDataException("A managed scenario cannot be registered: " + info.Message);

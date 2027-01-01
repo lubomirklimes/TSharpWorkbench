@@ -47,6 +47,7 @@ internal abstract class AssertionPanel : FieldGroup
     internal static AssertionPanel Create(JsonObject a) => (EditorDialog.Text(a["kind"]) ?? "") switch
     {
         "screen-contains" => new ScreenContainsAssertionPanel(a),
+        "screen-not-contains" => new ScreenContainsAssertionPanel(a, "The text is nowhere on the screen at this moment."),
         "text-at" => new TextAtAssertionPanel(a),
         "attribute-at" => new AttributeAtAssertionPanel(a),
         "view-exists" => new ViewAssertionPanel(a, "A view matches the selector."),

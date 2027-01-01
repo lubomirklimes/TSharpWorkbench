@@ -1,12 +1,12 @@
 using System.Text.Json.Nodes;
 using TSharpVision;
 
-/// <summary>screen-contains: the screen contains the text somewhere.</summary>
+/// <summary>screen-contains and screen-not-contains: the screen contains, or must not contain, the text somewhere.</summary>
 internal sealed class ScreenContainsAssertionPanel : AssertionPanel
 {
     private readonly TInputLine text;
 
-    public ScreenContainsAssertionPanel(JsonObject a) : base(a, 7, "The screen contains the text somewhere.")
+    public ScreenContainsAssertionPanel(JsonObject a, string description = "The screen contains the text somewhere.") : base(a, 7, description)
     {
         text = Load(new TInputLine(new TRect(16, 6, Width - 1, 7), 200), "text");
         Insert(text);

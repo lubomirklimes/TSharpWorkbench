@@ -37,7 +37,7 @@ internal static class WorkbenchHelpContext
             var nested = Resolve(child); if (nested != HelpTopic.Index) return nested;
         }
         if (view is SemanticInspectorDialog) return HelpTopic.Inspector;
-        if (view is WorkbenchSelectorDialog or WorkbenchScenarioStepDialog { Panel: SemanticStepPanel }) return HelpTopic.Semantic;
+        if (view is WorkbenchSelectorDialog or WorkbenchItemsDialog or WorkbenchScenarioStepDialog { Panel: SemanticStepPanel }) return HelpTopic.Semantic;
         if (view?.helpCtx == WorkbenchScenariosWindow.Context) return HelpTopic.Scenarios;
         if (view?.helpCtx == WorkbenchRecordingReview.Context) return HelpTopic.Recorder;
         if (view?.helpCtx == WorkbenchScenarioEditorWindow.Context || view is WorkbenchScenarioMetadataDialog or WorkbenchStepKindDialog || view is WorkbenchScenarioStepDialog { CheckpointNoteField: not null }) return HelpTopic.Editor;

@@ -1,6 +1,7 @@
 using TSharpVision;
 using TSharpVision.Automation;
 using TSharpVision.Constants;
+using TSharpVision.Drivers;
 
 // The Workbench owns the TSHARPVISION_ variables of a target, so a run on another GPU backend is asked for by argument.
 if (args is ["--gpu-backend", var backend]) Environment.SetEnvironmentVariable("TSHARPVISION_SDLGPU_BACKEND", backend);
@@ -38,6 +39,7 @@ sealed class OrdersApplication : TApplication
         window.Insert(Named(new DirectButton(new TRect(28, 16, 40, 18), "Fail", () => throw new ArgumentException("private text of the application")), "fail"));
         window.Insert(Named(new DirectButton(new TRect(41, 16, 53, 18), "Leave", () => Environment.Exit(23)), "leave"));
         window.Insert(Named(new DirectButton(new TRect(54, 16, 66, 18), "Busy", Rearm), "busy"));
+        window.Insert(Named(new DirectButton(new TRect(59, 8, 69, 10), "Brief", ShowBriefly), "brief"));
         // Controls of this application's own. It shares the provider of the first with every automation client of the program, the
         // Workbench included; the provider of the second is only for its own use.
         window.Insert(Named(new SharedGauge(new TRect(48, 8, 58, 9)), "gauge"));
@@ -47,11 +49,29 @@ sealed class OrdersApplication : TApplication
         own.Register<PrivateGauge>(new GaugeProvider());
         DeskTop!.Insert(window);
         DisableCommand(cmArchive);
+        // Files dropped on the window, where the driver can receive them, and a mark that a second start of the program finds.
+        if (TDisplay.driver is IFileDropDriver drop)
+            drop.FilesDropped += (_, e) => status.SetText($"Dropped {string.Join(", ", e.Paths.Select(Path.GetFileName))} at {e.Position?.x},{e.Position?.y}");
+        if (Environment.GetEnvironmentVariable("XDG_STATE_HOME") is { Length: > 0 } folder)
+        {
+            string mark = Path.Combine(folder, "semantic-target-started");
+            if (File.Exists(mark)) status.SetText("Started again");
+            else { Directory.CreateDirectory(folder); File.WriteAllText(mark, ""); }
+        }
     }
 
     private static T Named<T>(T view, string name) where T : TView { view.SetAutomationName(name); return view; }
 
     private void Rearm() => Post(Rearm); // never settles
+
+    // The action ends a while after the dialog has settled, without any further input.
+    private void ShowBriefly()
+    {
+        using var dialog = Named(new TDialog(new TRect(20, 6, 50, 13), "Brief"), "brief-dialog");
+        _ = Task.Run(async () => { await Task.Delay(700); Post(() => dialog.EndModal(Views.cmCancel)); });
+        DeskTop!.ExecView(dialog);
+        status.SetText("Brief dialog ended");
+    }
 
     private void ShowDetails()
     {

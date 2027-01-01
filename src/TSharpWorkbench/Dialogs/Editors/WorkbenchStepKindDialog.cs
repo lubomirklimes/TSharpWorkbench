@@ -38,6 +38,8 @@ internal sealed class WorkbenchStepKindDialog : EditorDialog
     public override bool Valid(ushort command)
     {
         if (command == Views.cmOK && SemanticSteps.Kinds.Contains(Selected) && SemanticProblem(proxy) is { } problem) return Refuse(problem);
+        if (command == Views.cmOK && !proxy && SessionSteps.Kinds.Contains(Selected))
+            return Refuse("This step needs Black-Box Mode (proxy-logical): it acts on the process or session around the application. Change Mode in Metadata first.");
         return base.Valid(command);
     }
 

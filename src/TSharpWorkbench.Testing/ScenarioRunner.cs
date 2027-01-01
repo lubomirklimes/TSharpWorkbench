@@ -21,6 +21,9 @@ public sealed record RunOptions(string Output, string[]? Sizes = null, string In
     public string ProxyBackend { get; init; } = "NullDriver";
     public string ProxyCapture { get; init; } = ProxyCaptureKinds.None;
     public string? ProxyShutdownKey { get; init; }
+    /// <summary>False (default): every Proxy session has a clipboard of its own. True leaves the clipboard of the system to the driver,
+    /// for an explicit native check; clipboard steps are then refused, so no step reads or replaces what the user has copied.</summary>
+    public bool NativeClipboard { get; init; }
     public string[] TargetArguments { get; init; } = [];
     public Dictionary<string, string> TargetEnvironment { get; init; } = new();
     public static readonly string[] InspectModes = ["declared", "all", "none"];
@@ -190,6 +193,7 @@ public sealed class ScenarioRunner
                 ScenarioStep.Action => Protocol.IsValidName(step.Name),
                 ScenarioStep.Resize => grid.Supports(step.Name),
                 SemanticSteps.Perform or SemanticSteps.Expect => step.Semantic?.Kind == step.Kind && SemanticSteps.Problem(step.Semantic) is null,
+                SessionSteps.Clipboard or SessionSteps.DropFiles or SessionSteps.Restart => step.Session?.Kind == step.Kind && SessionSteps.Problem(step.Session) is null,
                 ScenarioStep.KeyDown or ScenarioStep.KeyUp or ScenarioStep.Text or ScenarioStep.Modifier or ScenarioStep.Mouse or ScenarioStep.Release
                     => InputSteps.IsValid(step.Kind, step.Name),
                 ScenarioStep.Checkpoint => Protocol.IsValidName(step.Name) && checkpoints.Add(step.Name)
@@ -202,9 +206,10 @@ public sealed class ScenarioRunner
             };
             if (step.Retry is { } retry && (step.Kind != ScenarioStep.Checkpoint || retry.Attempts is < 1 or > 20 || retry.IntervalMilliseconds is < 0 or > 30000)) return false;
             if (step.Semantic is not null && !SemanticSteps.Kinds.Contains(step.Kind)) return false;
+            if (step.Session is not null && !SessionSteps.Kinds.Contains(step.Kind)) return false;
             if (!valid || (step.Kind != ScenarioStep.Checkpoint && (step.Evidence is not null || step.Assertions is not null))) return false;
         }
-        return checkpoints.Count > 0;
+        return checkpoints.Count > 0 && steps.Count(x => x.Kind == SessionSteps.Restart) <= SessionSteps.MaximumRestarts;
     }
 
     /// <summary>Compatibility overload: explicit grids, default options.</summary>
@@ -234,6 +239,9 @@ public sealed class ScenarioRunner
         if (options.OperationMilliseconds is < 100 or > 30000) throw new ArgumentException("Operation timeout must be 100..30000 ms.");
         if (options.ScenarioSeconds is < 5 or > 600) throw new ArgumentException("Scenario timeout must be 5..600 s.");
         if (selected.Any(s => s.Backend != "proxy-logical" && s.Steps.Any(x => x.Semantic is not null))) throw new ArgumentException("Semantic steps require the backend proxy-logical.");
+        if (selected.Any(s => s.Backend != "proxy-logical" && s.Steps.Any(x => x.Session is not null))) throw new ArgumentException("Steps clipboard, dropFiles and restart require the backend proxy-logical.");
+        if (options.NativeClipboard && selected.FirstOrDefault(s => s.Steps.Any(x => x.Kind == SessionSteps.Clipboard)) is { } copied)
+            throw new ArgumentException($"Scenario '{copied.Id}' has clipboard steps, which use only the isolated clipboard; run it without the native clipboard.");
         int longest = Math.Max(0, (options.OperationMilliseconds ?? 10000) - 1000);
         if (selected.SelectMany(s => s.Steps).Any(x => x.Semantic?.TimeoutMilliseconds > longest))
             throw new ArgumentException($"An expect step waits longer than this run allows for one operation (at most {longest} ms); raise the operation timeout.");
@@ -283,7 +291,7 @@ public sealed class ScenarioRunner
             artifactPathBase = "run-root", review = "Unreviewed",
             target = Path.GetFileName(target), targetIdentity = identity,
             controller = new { testingVersion = TestTargetHost.Identity("controller", 0, 0).TestingVersion, environment = Provenance.Environment() },
-            options = new { sizes = options.Sizes ?? ["scenario defaults"], options.Inspect, allow = options.Allow ?? [], options.OperationMilliseconds, options.ScenarioSeconds, options.ProxyBackend, options.ProxyCapture },
+            options = new { sizes = options.Sizes ?? ["scenario defaults"], options.Inspect, allow = options.Allow ?? [], options.OperationMilliseconds, options.ScenarioSeconds, options.ProxyBackend, options.ProxyCapture, clipboard = options.NativeClipboard ? "native" : "isolated" },
             unavailable = options.ProxyCapture != ProxyCaptureKinds.None ? new[] { "swapchain/compositor/physical display capture", "physical input hardware", "native approved baselines" } : options.Driver != "NullDriver" ? new[] { "resize and unaudited mouse scenarios", "monitor/compositor presentation", "physical input hardware", "native approved baselines" } : new[] { "Layer B driver output", "Layer C native pixels", "cursor position",
                 "native input devices (keyboard and mouse are simulated logical TEvents; driver input parity is a later qualification)" },
             orphanSweep = sweep, began, ended = DateTimeOffset.UtcNow,
@@ -374,7 +382,8 @@ public sealed class ScenarioRunner
             }
             else
             {
-                session = new TargetSession(target, scenario.External?.FixtureId ?? scenario.Id, size, token, options.OperationMilliseconds, options.ScenarioSeconds, proxy ? options.ProxyBackend : options.Driver, proxy, options.TargetArguments, options.TargetEnvironment);
+                session = new TargetSession(target, scenario.External?.FixtureId ?? scenario.Id, size, token, options.OperationMilliseconds, options.ScenarioSeconds, proxy ? options.ProxyBackend : options.Driver, proxy, options.TargetArguments, options.TargetEnvironment)
+                { NativeClipboard = options.NativeClipboard, DropFiles = scenario.Steps.SelectMany(x => x.Session?.Files ?? []).Distinct(StringComparer.OrdinalIgnoreCase).ToArray() };
                 Reply hello = await session.ConnectAsync();
                 progress?.Invoke($"  Proxy requested: {options.ProxyBackend}; actual: {hello.Target?.Driver}; host: {hello.Target?.Console?.HostMode ?? "redirected"}; grid: {hello.Target?.Width}x{hello.Target?.Height}; resize: {hello.Capabilities?.Resize}; input: {hello.Capabilities?.InputAcknowledgement}; native capture: {hello.Capabilities?.NativeCapture}");
                 identity = hello.Target;
@@ -394,10 +403,32 @@ public sealed class ScenarioRunner
                     throw new FixtureBindingException(unbound);
                 if (scenario.Steps.Any(x => x.Semantic is not null) && hello.Capabilities?.Semantic.Contains(SemanticSteps.Feature) != true)
                     throw new IOException("Target does not advertise semantic steps (they need TSharpVision 2.0 automation and a matching proxy); no input was substituted.");
+                if (scenario.Steps.Any(x => x.Semantic?.Items is not null) && hello.Capabilities?.Semantic.Contains(SemanticItemRules.Feature) != true)
+                    throw new IOException("Target does not advertise item expectations ('items' of expect); prepare it again with this version of Workbench.");
+                foreach (var (kind, feature) in new[] { (SessionSteps.Clipboard, SessionSteps.ClipboardFeature), (SessionSteps.DropFiles, SessionSteps.DropFeature) })
+                    if (scenario.Steps.Any(x => x.Kind == kind) && hello.Capabilities?.Semantic.Contains(feature) != true)
+                        throw new IOException($"Target does not advertise {kind} steps; prepare it again with this version of Workbench.");
                 baseline = FixtureState(session.Fixture);
                 step = "start";
                 await session.SendAsync(Protocol.Operations.Start, Protocol.States.Started);
-                int index = 0;
+                int index = 0, drained = 0;
+                // Ends the application in the ordinary way; also the first half of a restart. Returns the input it released.
+                async Task<string?> EndAsync(TargetSession ending)
+                {
+                    if (semantic.Skip(drained).Any(x => x.Result.Completion == SemanticSteps.Accepted))
+                    {
+                        // Accepted is not completed: the scenario passes only when every such action has ended successfully.
+                        var drain = new SemanticStep(SemanticSteps.Drain);
+                        var ended = SemanticSteps.Checked(drain, (await ending.SendAsync(Protocol.Operations.Semantic, Protocol.States.Observed, semantic: drain)).Semantic);
+                        semantic.Add(new(index + 1, SemanticSteps.Drain, "accepted actions", SemanticSteps.Success, ended));
+                        if (!ended.Met) throw new ExternalAssertionFailure("Accepted action: " + ended.Detail + ".");
+                    }
+                    string? let = (await ending.SendAsync(Protocol.Operations.Complete, Protocol.States.Completed)).Interaction?.Detail;
+                    await ending.SendAsync(Protocol.Operations.Shutdown, Protocol.States.ShutdownAccepted, input: proxy && options.ProxyShutdownKey is { } key ? new InputStep(ScenarioStep.Key, key) : null);
+                    await ending.WaitForExitAsync();
+                    drained = semantic.Count;
+                    return let;
+                }
                 foreach (var s in scenario.Steps)
                 {
                     step = $"step {++index} ({s.Kind} {(s.Kind == InputSteps.Text ? "[redacted]" : s.Name)})";
@@ -445,6 +476,23 @@ public sealed class ScenarioRunner
                         if (!seen.Met) throw new ExternalAssertionFailure($"{s.Kind} {s.Name}: expected {wanted.Outcome}{(s.Kind == SemanticSteps.Perform ? "/" + wanted.Completion : "")}; "
                             + $"actual {seen.Outcome}{(s.Kind == SemanticSteps.Perform ? "/" + seen.Completion : "")}.{(seen.Detail is null ? "" : " " + seen.Detail.TrimEnd('.') + ".")}");
                     }
+                    else if (s.Kind == SessionSteps.Restart)
+                    {
+                        // The application ends by its ordinary way out and is started again with the same folders and environment.
+                        await EndAsync(session);
+                        var next = session.Successor();
+                        await session.DisposeAsync();
+                        session = next;
+                        hello = await session.ConnectAsync();
+                        if (hello.Target?.Driver != identity!.Driver || hello.Capabilities?.Mode != "proxy-logical") throw new IOException("The restarted target is not the one that was ended.");
+                        await session.SendAsync(Protocol.Operations.Start, Protocol.States.Started);
+                        grid = size;
+                    }
+                    else if (s.Session is { } around)
+                    {
+                        var seen = SessionSteps.Checked((await session.SendAsync(Protocol.Operations.Session, Protocol.States.Observed, sessionStep: around)).Session);
+                        if (!seen.Met) throw new ExternalAssertionFailure($"{s.Kind} {s.Name}: {seen.Outcome}{(seen.Detail is null ? "" : "; " + seen.Detail)}.");
+                    }
                     else
                     {
                         Reply reply = await session.SendAsync(Protocol.Operations.Input, Protocol.States.Routed, input: new InputStep(s.Kind, s.Name));
@@ -455,17 +503,7 @@ public sealed class ScenarioRunner
                     }
                 }
                 step = "completion";
-                if (semantic.Any(x => x.Result.Completion == SemanticSteps.Accepted))
-                {
-                    // Accepted is not completed: the scenario passes only when every such action has ended successfully.
-                    var drain = new SemanticStep(SemanticSteps.Drain);
-                    var ended = SemanticSteps.Checked(drain, (await session.SendAsync(Protocol.Operations.Semantic, Protocol.States.Observed, semantic: drain)).Semantic);
-                    semantic.Add(new(index + 1, SemanticSteps.Drain, "accepted actions", SemanticSteps.Success, ended));
-                    if (!ended.Met) throw new ExternalAssertionFailure("Accepted action: " + ended.Detail + ".");
-                }
-                released = (await session.SendAsync(Protocol.Operations.Complete, Protocol.States.Completed)).Interaction?.Detail;
-                await session.SendAsync(Protocol.Operations.Shutdown, Protocol.States.ShutdownAccepted, input: proxy && options.ProxyShutdownKey is { } key ? new InputStep(ScenarioStep.Key, key) : null);
-                await session.WaitForExitAsync();
+                released = await EndAsync(session);
                 exited = true;
                 integrity = SameFixture(baseline, FixtureState(session.Fixture));
                 if (!integrity) throw new IOException("Fixture changed during the scenario.");
@@ -773,6 +811,9 @@ internal sealed class TargetSession : IAsyncDisposable
     internal int? ProcessId => child?.Id;
     private readonly Dictionary<string, string> launchEnvironment;
     public TargetSession(string target, string? scenario, string size, CancellationToken token, int? operationMs = null, int? lifetimeSeconds = null, string driver = "NullDriver", bool proxy = false, string[]? arguments = null, IReadOnlyDictionary<string, string>? environment = null, bool record = false)
+        : this(target, scenario, size, token, operationMs, lifetimeSeconds, driver, proxy, arguments, environment, record, null) { }
+
+    private TargetSession(string target, string? scenario, string size, CancellationToken token, int? operationMs, int? lifetimeSeconds, string driver, bool proxy, string[]? arguments, IReadOnlyDictionary<string, string>? environment, bool record, string? folder)
     {
         this.record = record;
         TargetLaunch.Validate(arguments ?? [], environment ?? new Dictionary<string, string>());
@@ -785,13 +826,31 @@ internal sealed class TargetSession : IAsyncDisposable
         deadline = new(lifetimeSeconds is { } s ? TimeSpan.FromSeconds(s + 5) : Deadline);
         pending = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, token);
         exchange = CancellationTokenSource.CreateLinkedTokenSource(deadline.Token, token);
-        root = Path.Combine(Path.GetTempPath(), TempRoots.Prefix + Guid.NewGuid().ToString("N"));
+        root = folder ?? Path.Combine(Path.GetTempPath(), TempRoots.Prefix + Guid.NewGuid().ToString("N"));
         Fixture = Path.Combine(root, "fixture");
         state = Path.Combine(root, "state");
         profile = Path.Combine(root, "profile");
+        if (folder is not null) return;
         Directory.CreateDirectory(Fixture); Directory.CreateDirectory(state); Directory.CreateDirectory(profile);
         TempRoots.WriteMarker(root);
     }
+
+    /// <summary>The clipboard of the system stays with the driver (<see cref="RunOptions.NativeClipboard"/>).</summary>
+    internal bool NativeClipboard { get; init; }
+    /// <summary>Files the scenario drops on the application; made before the launch in a folder of this session.</summary>
+    internal string[] DropFiles { get; init; } = [];
+
+    /// <summary>A second start of the same target in the same folders. This session must have ended; it then leaves the folders to the
+    /// new one, whose disposal removes them.</summary>
+    internal TargetSession Successor()
+    {
+        if (disposed || child is not { HasExited: true }) throw new InvalidOperationException("The target is still running.");
+        var next = new TargetSession(target, scenario, size, external, operationMs, lifetimeSeconds, driver, proxy, launchArguments, launchEnvironment, record, root)
+            { NativeClipboard = NativeClipboard, DropFiles = DropFiles, ExitDrain = ExitDrain };
+        handedOver = true;
+        return next;
+    }
+    private bool handedOver;
 
     // Retry gaps share the session lifetime, target-exit and caller-cancellation bound.
     internal Task DelayAsync(int milliseconds) => Task.Delay(milliseconds, pending.Token);
@@ -835,6 +894,14 @@ internal sealed class TargetSession : IAsyncDisposable
             start.Environment["TSHARPVISION_DRIVER_DECORATOR"] = "TSharpWorkbench.Proxy.WorkbenchProxyDriverFactory, TSharpWorkbench.Proxy";
             start.Environment["TSHARPVISION_DRIVER"] = driver;
             start.Environment["TSHARPVISION_PROXY_SESSION"] = "1";
+            if (NativeClipboard) start.Environment[SessionSteps.ClipboardVariable] = "native";
+            if (DropFiles.Length > 0)
+            {
+                string drop = Path.Combine(root, "drop");
+                Directory.CreateDirectory(drop);
+                foreach (string name in DropFiles) await File.WriteAllTextAsync(Path.Combine(drop, name), "A file that TSharpWorkbench made for a scenario.\n", pending.Token);
+                start.Environment[SessionSteps.DropVariable] = drop;
+            }
         }
         if (ownedConsole)
         {
@@ -883,7 +950,7 @@ internal sealed class TargetSession : IAsyncDisposable
         try { exchange.CancelAfter(ExitDrain); pending.Cancel(); } catch (ObjectDisposedException) { }
     }
 
-    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null, SemanticStep? semantic = null, SemanticQuery? query = null)
+    public async Task<Reply> SendAsync(string operation, string expected, string? checkpoint = null, InputStep? input = null, string[]? evidence = null, string? captureKind = null, long? after = null, long? marksAfter = null, string[]? recordOptions = null, SemanticStep? semantic = null, SemanticQuery? query = null, SessionStep? sessionStep = null)
     {
         using var operationDeadline = CancellationTokenSource.CreateLinkedTokenSource(exchange.Token);
         operationDeadline.CancelAfter(operationMs ?? 10000);
@@ -893,7 +960,7 @@ internal sealed class TargetSession : IAsyncDisposable
         try
         {
             await Protocol.WriteAsync(pipe!, new Request(Protocol.Version, Protocol.Schema, instance, id, secret, operation, scenario, checkpoint, input,
-                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null, semantic, query), operationToken);
+                evidence is { Length: > 0 } ? evidence : null, captureKind, after, marksAfter, recordOptions is { Length: > 0 } ? recordOptions : null, semantic, query, sessionStep), operationToken);
             if (BeforeReply is { } hook) await hook(operation);
             reply = await Protocol.ReadAsync<Reply>(pipe!, operationToken);
         }
@@ -1007,7 +1074,8 @@ internal sealed class TargetSession : IAsyncDisposable
         {
             await StopAsync();
             try { await Task.WhenAll(drains).WaitAsync(TimeSpan.FromSeconds(2)); } catch { }
-            if (HasNoLinks(root)) { Directory.Delete(root, true); Cleanup = true; }
+            if (handedOver) Cleanup = true;
+            else if (HasNoLinks(root)) { Directory.Delete(root, true); Cleanup = true; }
         }
         catch (Exception ex) { Cleanup = false; CleanupFailure = ex.ToString(); }
         consoleOwner?.Dispose(); terminalOwner?.Dispose(); child?.Dispose(); pending.Dispose(); exchange.Dispose(); deadline.Dispose();

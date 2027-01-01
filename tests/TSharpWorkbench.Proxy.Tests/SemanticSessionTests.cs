@@ -59,6 +59,14 @@ public sealed class SemanticSessionTests
     }
 
     [SemanticFact]
+    public async Task ActionThatEndsALittleAfterItsDialogHasSettledIsCompleted()
+    {
+        var (result, steps, _) = await Run(8000, Perform("brief"), Step(new(SemanticSteps.Expect, new("status", Text: "Brief dialog ended"), Outcome: SemanticSteps.Found)));
+        Assert.Equal(ScenarioOutcomes.Passed, result.Outcome);
+        Assert.Equal("settled", steps[0].GetProperty("result").GetProperty("completion").GetString());
+    }
+
+    [SemanticFact]
     public async Task AcceptedActionThatNeverEndsFailsTheScenario()
     {
         var (result, steps, _) = await Run(1500, Perform("direct", completion: SemanticSteps.Accepted), Expect("details-dialog"));

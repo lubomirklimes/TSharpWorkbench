@@ -9,13 +9,13 @@ namespace TSharpWorkbench.Testing;
 public sealed record Request(int Version, string Schema, string Instance, string Id, string Secret, string Operation,
     string? Scenario = null, string? Checkpoint = null, InputStep? Input = null, string[]? Evidence = null, string? CaptureKind = null,
     long? After = null, long? MarksAfter = null, string[]? RecordOptions = null, SemanticStep? Semantic = null,
-    SemanticQuery? Query = null);
+    SemanticQuery? Query = null, SessionStep? Session = null);
 
 public sealed record Reply(string Id, string State, string Schema, string? Instance = null, string? Reason = null,
     int ProtocolVersion = Protocol.Version, TargetIdentity? Target = null, ScenarioDescriptor[]? Scenarios = null,
     CheckpointCapture? Capture = null, InteractionRecord? Interaction = null, AutomationCapabilities? Capabilities = null,
     RecordingBatch? Recording = null, RecordInspection? Inspect = null, SnapshotBatch? Snapshots = null,
-    SemanticResult? Semantic = null, SemanticTree? Tree = null);
+    SemanticResult? Semantic = null, SemanticTree? Tree = null, SessionResult? Session = null);
 
 /// <summary>One input event the target's real backend delivered to the application while a
 /// recording was active. <see cref="Origin"/> names where the Proxy observed it: <c>backend-key</c> (returned by the real
@@ -285,6 +285,9 @@ public static class Protocol
         /// <summary>A read-only <see cref="SemanticQuery"/> (additive, nonfatal busy; only a target that advertises
         /// <see cref="Testing.SemanticTree.Feature"/>).</summary>
         public const string SemanticTree = "SemanticTree";
+        /// <summary>A clipboard or dropFiles step (additive; only a target that advertises <see cref="SessionSteps.ClipboardFeature"/>
+        /// or <see cref="SessionSteps.DropFeature"/>). A restart is the controller's own work.</summary>
+        public const string Session = "Session";
     }
 
     public static class States
@@ -419,6 +422,7 @@ public static class Protocol
         && (request.Input is null || (request.Input.Kind is not null && InputKinds.IsValid(request.Input)))
         && (request.Evidence is null || (request.Evidence.Length <= EvidenceKinds.All.Length && request.Evidence.All(EvidenceKinds.All.Contains)))
         && (request.Semantic is null || SemanticSteps.Problem(request.Semantic) is null)
+        && (request.Session is null || (request.Session.Kind != SessionSteps.Restart && SessionSteps.Problem(request.Session) is null))
         && (request.Query is null || SemanticQuery.Problem(request.Query) is null)
         && (request.CaptureKind is null || ProxyCaptureKinds.All.Contains(request.CaptureKind))
         && request.Secret is not null && request.Secret.Length == secret.Length

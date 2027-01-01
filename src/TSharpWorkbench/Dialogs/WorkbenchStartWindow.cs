@@ -3,7 +3,7 @@ using TSharpVision.Constants;
 
 internal sealed class WorkbenchStartWindow : TDialog
 {
-    internal const ushort Context = 0x7d88, OpenRecent = 0x7d98, OpenOther = 0x7d99, CreateNew = 0x7d9a;
+    internal const ushort Context = 0x7d88, OpenRecent = 0x7d98, OpenOther = 0x7d99, CreateNew = 0x7d9a, Import = 0x7d8f;
     internal sealed record RecentEntry(string Path, string Name, bool Available);
     internal sealed class RecentProject(string path) : IInfo { internal string Path { get; } = path; }
     private readonly RecentList list;
@@ -61,6 +61,7 @@ internal sealed class WorkbenchStartWindow : TDialog
         open = new TButton(new(3, h - 3, 15, h - 1), "~O~pen", OpenRecent, ButtonConstants.bfDefault); Insert(open);
         Insert(new TButton(new(16, h - 3, 37, h - 1), "Open pro~j~ect...", OpenOther, ButtonConstants.bfNormal));
         Insert(new TButton(new(38, h - 3, 57, h - 1), "~N~ew project...", CreateNew, ButtonConstants.bfNormal));
+        Insert(new TButton(new(58, h - 3, 73, h - 1), "~I~mport...", Import, ButtonConstants.bfNormal));
         Reload(recent);
         int index = Array.FindIndex(list.Items, item => WorkbenchPreferences.SamePath(item.Path, selected));
         if (index > 0) list.FocusItemNum(index);
@@ -133,6 +134,10 @@ internal sealed class WorkbenchStartWindow : TDialog
             case CreateNew:
             case WorkbenchApp.NewProject:
                 EndModal(WorkbenchApp.NewProject);
+                break;
+            case Import:
+            case WorkbenchApp.ImportProject:
+                EndModal(WorkbenchApp.ImportProject);
                 break;
             case Views.cmCancel:
             case Views.cmQuit:

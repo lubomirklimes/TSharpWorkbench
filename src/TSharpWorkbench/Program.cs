@@ -11,7 +11,7 @@ internal static class Cli
 {
     private static readonly string[] Flags = ["--all", "--verbose", "--include-expected-failures", "--replace"];
     private static readonly string[] Options = ["--project", "--target", "--scenario", "--group", "--driver", "--size", "--output", "--timeout",
-        "--scenario-timeout", "--proxy-backend", "--proxy-capture", "--inspect", "--allow", "--results", "--baselines", "--run", "--candidate", "--confirm", "--legacy-fixture"];
+        "--scenario-timeout", "--clipboard", "--proxy-backend", "--proxy-capture", "--inspect", "--allow", "--results", "--baselines", "--run", "--candidate", "--confirm", "--legacy-fixture"];
     private static readonly string[] BaselineOnly = ["--run", "--candidate", "--confirm", "--replace"];
 
     internal static async Task<int> RunAsync(string[] args, TextWriter? stdout = null, TextWriter? stderr = null)
@@ -56,7 +56,7 @@ internal static class Cli
             string[]? sizes = values.TryGetValue("--size", out string? sizeText) ? ScenarioSelection.ParseSizes(sizeText) : null;
             var options = new RunOptions(values.GetValueOrDefault("--output", ""), sizes, values.GetValueOrDefault("--inspect", "declared"),
                 values.TryGetValue("--allow", out string? allow) ? allow.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : null,
-                Number(values, "--timeout"), Number(values, "--scenario-timeout"), values.GetValueOrDefault("--baselines")) { Driver = values.GetValueOrDefault("--driver", "NullDriver"), ProxyBackend = values.GetValueOrDefault("--proxy-backend", "NullDriver"), ProxyCapture = values.GetValueOrDefault("--proxy-capture", "none"), ProxyShutdownKey = project?.ProxyShutdownKey, TargetArguments = project?.TargetArguments ?? [], TargetEnvironment = project?.TargetEnvironment ?? new() };
+                Number(values, "--timeout"), Number(values, "--scenario-timeout"), values.GetValueOrDefault("--baselines")) { Driver = values.GetValueOrDefault("--driver", "NullDriver"), ProxyBackend = values.GetValueOrDefault("--proxy-backend", "NullDriver"), ProxyCapture = values.GetValueOrDefault("--proxy-capture", "none"), ProxyShutdownKey = project?.ProxyShutdownKey, NativeClipboard = values.GetValueOrDefault("--clipboard", "isolated") switch { "native" => true, "isolated" => false, _ => throw new ArgumentException("--clipboard is isolated or native.") }, TargetArguments = project?.TargetArguments ?? [], TargetEnvironment = project?.TargetEnvironment ?? new() };
             if (args[0] == "run")
             {
                 if (!values.ContainsKey("--output")) throw new ArgumentException("--output <directory> is required for run.");
@@ -377,6 +377,7 @@ internal static class Cli
                                            proxy-logical JSON (Win32ConsoleDriver: Windows; AnsiTerminalDriver: Linux, macOS)
           --proxy-capture none|renderer-pixels|gpu-completed|native-console-cells  opt-in separate native evidence; no fallback
           --size <WxH[,WxH...]|standard>   grids (20x6..200x100); default: each scenario's defaults (standard = 80x25,140x40)
+          --clipboard isolated|native      clipboard of a proxy target (default isolated: never the one of this computer)
           --inspect declared|all|none      semantic evidence per checkpoint (default declared)
           --timeout <ms>                   bound for one target operation, 100..30000 (default 10000)
           --scenario-timeout <s>           bound for one scenario execution, 5..600 (default 40)

@@ -57,6 +57,29 @@ public sealed class SemanticTreeLimitTests : IDisposable
         return (nodes, answer.Incomplete);
     }
 
+    // A real list box: the total is the control's, the texts are those it lists.
+    [Fact]
+    public void ItemsOfARealListAreCheckedAgainstWhatItLists()
+    {
+        var bar = new TScrollBar(new TRect(40, 2, 41, 7)); window.Insert(bar);
+        var list = new TListBox(new TRect(2, 2, 40, 7), 1, bar); list.SetAutomationName("list"); window.Insert(list);
+        void Fill(int n) { var c = new TStringCollection(); for (int i = 0; i < n; i++) c.Insert($"item {i:00}"); list.NewList(c); }
+        List<string> Wrong(SemanticItems wanted) => SemanticAdapter.Items(new TAutomation(app).Capture().Root.DescendantsAndSelf().Single(n => n.AssignedName == "list"), wanted, out _);
+
+        Fill(4); list.FocusItem(2);
+        Assert.Empty(Wrong(new(4, "all", 4, [new("item 03", 1), new("item 04", 0)], ["item 00", "item 01"], "item 02", 2)));
+        Assert.Contains("instead of 5", Assert.Single(Wrong(new(Count: 5))));
+        Fill(20);
+        Assert.Empty(Wrong(new(20, "visible", 5, [new("item 09", 0)], ["item 03", "item 04"])));
+        Assert.Contains("lists 5 of 20", Assert.Single(Wrong(new(Scope: "all", Occurrences: [new("item 09", 1)]))));
+        list.FocusItem(19);
+        Assert.Empty(Wrong(new(20, "visible", 5, [new("item 00", 0)], ["item 15", "item 16", "item 17", "item 18", "item 19"], "item 19", 19)));
+        Fill(0);
+        Assert.Empty(Wrong(new(0, "all", 0)));
+        var text = new TStaticText(new TRect(2, 10, 20, 11), "x"); text.SetAutomationName("text"); window.Insert(text);
+        Assert.Contains("has no items", Assert.Single(SemanticAdapter.Items(new TAutomation(app).Capture().Root.DescendantsAndSelf().Single(n => n.AssignedName == "text"), new(Count: 0), out _)));
+    }
+
     [Fact]
     public void SecretsAreNotTold()
     {

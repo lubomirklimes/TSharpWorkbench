@@ -56,6 +56,8 @@ internal static class EditorDialogCapture
             ["kind"] = kind, ["id"] = "main-menu", ["evidence"] = new JsonArray("view-tree"),
             ["assertions"] = new JsonArray(new JsonObject { ["kind"] = "screen-contains", ["id"] = "title", ["text"] = "File" })
         },
+        "clipboard" => new() { ["kind"] = kind, ["action"] = "set", ["text"] = "Ada\nLovelace" },
+        "dropFiles" => new() { ["kind"] = kind, ["files"] = new JsonArray("notes.txt", "photo.png"), ["x"] = 20, ["y"] = 8 },
         _ => new() { ["kind"] = kind }
     };
 

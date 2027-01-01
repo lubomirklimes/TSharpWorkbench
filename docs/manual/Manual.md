@@ -95,6 +95,10 @@ The same operations are available via **Project → New…** (**Ctrl+N**) and **
 
 In the **Project name** field, navigate to the folder containing the project and select the `.tsw` file. **Open** passes it to the application to open; the archive contents are then validated. The `*.tsw` mask only filters the offered files. **Cancel** keeps your current work without opening another project.
 
+#### Import .twproj — making a project from a command-line configuration
+
+**Project → Import .twproj…** or **Import…** on the Start Page reads a `.twproj` configuration and creates a new `.tsw` project from it. First choose the `.twproj`, then the name of the new project; an existing file is never replaced. Each scenario is copied into the project and gets a test in the same group. Test Explorer then shows the tests with those marked that the configuration selects by default. Nothing is run, and the original files are not changed. The application and the results folder stay at their original places. Check them in **Project Properties** and use **Fix Issues** if the application is not prepared yet.
+
 ### 2.2 Project Information — project overview
 
 After opening or creating a project, **Project Information** is displayed. Reopen it via **Project → Properties…**, **F3**, or **Alt+1**. It is an informational overview; the actual settings are edited in a different dialog, Project Properties.
@@ -458,7 +462,9 @@ These steps ask the application itself, through the automation of TSharpVision 2
 - **Semantic action**: **Action** is invoke, focus, select, toggle, setText, expand, or collapse; **Outcome** is what must happen. **Identity** position acts on whatever is in that place, so choose it only for check boxes and plain list rows.
 - **Semantic expectation**: tick **Value is** to compare the value (empty means an empty value). Space changes a state from **+** (must hold) to **!** (must not hold) to blank (not checked). **Modal view** checks whether a dialog is open. **Wait (ms)** looks again until the time is over, at most 9000 ms in a run started here.
 
-The text of setText is masked in the dialog and left out of lists and reports, but the scenario file keeps it as plain text. Whether the application supports these steps is checked when a run starts; without support the run fails and no key or click is sent instead. The JSON form is described in [Scenarios](../scenarios.md#semantic-steps).
+The text of setText is masked in the dialog and left out of lists and reports, but the scenario file keeps it as plain text. **Items…** in an expectation checks a list: how many items it has, which texts are in it and how often, their order, and the focused or selected one. Visible rows are a part of a long list; All items is met only when the application describes every one.
+
+Whether the application supports these steps is checked when a run starts; without support the run fails and no key or click is sent instead. The JSON form is described in [Scenarios](../scenarios.md#semantic-steps).
 
 <a id="semantic-inspector"></a>
 
@@ -473,6 +479,16 @@ The text of setText is masked in the dialog and left out of lists and reports, b
 5. **Close** or Esc returns to the editor, with the last added step selected. The added steps stay in the scenario. They have not been carried out in the application and are not saved yet: save the scenario.
 
 An element that is **blocked** is behind an open dialog. **Incomplete** means that some elements were left out. When an element is gone or has changed, nothing is inserted: use **Refresh** and select it again. If the target cannot be inspected, the reason and the remedy are shown below the lists; an older prepared copy, for example, has to be prepared again.
+
+### 5.15 Clipboard, Drop files, and Restart (`clipboard`, `dropFiles`, `restart`)
+
+These steps need a **Black-Box** scenario and are in **Add Step**.
+
+- **Clipboard** puts a text into the clipboard of the tested application, empties it, makes it unavailable, or checks what it holds. It is a separate clipboard for each run of a scenario; the clipboard of your computer is never used. Write `\n` for a line end.
+- **Drop files** delivers files to the given column and row as if you had dropped them there. Enter only their names; Workbench creates the files itself.
+- **Restart application** ends the application and starts it again with what it has saved. Use it to check that settings or a desktop are restored.
+
+Do not write passwords into a Clipboard step: the scenario file keeps the text readable. Details are in [Scenarios](../scenarios.md#clipboard-dropped-files-and-restart).
 
 <a id="assertions"></a>
 
@@ -510,6 +526,10 @@ X/Y coordinates are zero-based and distances are given in cells. First capture t
 <p align="center"><img src="editor-dialogs/assertion-screen-contains.png" alt="Assertion screen-contains" width="1000"></p>
 
 In **Text**, write the expected text. The check searches for it on the logical screen without a fixed coordinate. Use it, for example, to verify the title of an opened dialog or a message after an operation.
+
+#### screen-not-contains — text is not on the screen
+
+In **Text**, write a text that must not be anywhere on the logical screen, for example a row that was deleted or a closed message. Add a check of something that must be there as well, so that an empty screen does not pass.
 
 #### text-at — text at a specific position
 

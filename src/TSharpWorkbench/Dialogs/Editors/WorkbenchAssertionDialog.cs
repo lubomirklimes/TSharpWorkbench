@@ -64,7 +64,7 @@ internal sealed class WorkbenchAssertionDialog : EditorDialog
 
     private static string Describe(string kind) => kind switch
     {
-        "screen-contains" => "The screen contains the text somewhere.", "text-at" => "The text appears at cell (x,y).", "attribute-at" => "Cells from (x,y) have the attribute value.",
+        "screen-contains" => "The screen contains the text somewhere.", "screen-not-contains" => "The text is nowhere on the screen at this moment.", "text-at" => "The text appears at cell (x,y).", "attribute-at" => "Cells from (x,y) have the attribute value.",
         "modal" => "A modal view matches the selector (or, with no view, no modal is open).", "view-absent" => "No view matches the selector.",
         "menu-depth" => "Exactly this many menu levels are open.", "status-hint" => "The status line hint contains the text.",
         "layout-audit" => "Audits geometry and text fit of a scope (ux/strict: UX heuristics too).", _ => "Fields follow schema v1 for " + kind + "."

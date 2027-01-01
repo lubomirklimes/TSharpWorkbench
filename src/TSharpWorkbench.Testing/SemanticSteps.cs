@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace TSharpWorkbench.Testing;
@@ -30,6 +31,10 @@ public sealed record SemanticStep(string Kind, SemanticSelector? Target = null, 
     string Outcome = "", string Identity = SemanticSteps.Exact, string Completion = SemanticSteps.Settled,
     string? Value = null, string[]? States = null, string? Modal = null, int TimeoutMilliseconds = 0)
 {
+    /// <summary>What must hold of the items of the target (expect only). A target that does not advertise
+    /// <see cref="SemanticItemRules.Feature"/> is refused, because it would ignore this.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SemanticItems? Items { get; init; }
+
     public string Describe() => Kind == SemanticSteps.Perform ? Action + " " + Target!.Describe()
         : string.Join(' ', new[] { Target?.Describe(), Modal is null ? null : "modal:" + Modal }.OfType<string>());
 }
@@ -39,7 +44,11 @@ public sealed record SemanticStep(string Kind, SemanticSelector? Target = null, 
 /// <param name="Attempts">Captures used. For focus and select, a stale target is captured and resolved again once.</param>
 /// <param name="Met">Whether the step's expectation held.</param>
 public sealed record SemanticResult(string Outcome, string Completion, int Attempts, bool Met, string? Detail = null,
-    SemanticNode? Node = null, string? Modal = null);
+    SemanticNode? Node = null, string? Modal = null)
+{
+    /// <summary>What was seen of the items, when the step asked about them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public SemanticItemsSeen? Items { get; init; }
+}
 
 /// <summary>The node a step used. Bounds are logical cells of the screen, never pixels.</summary>
 public sealed record SemanticNode(string Role, string? Name, string? Text, string? Value, string Type, string? Key,
@@ -92,14 +101,15 @@ public static class SemanticSteps
             if (!PerformOutcomes.Contains(s.Outcome)) { field = "outcome"; return "outcome must be " + string.Join(", ", PerformOutcomes); }
             if (s.Identity is not (Exact or Position)) { field = "identity"; return "identity must be exact or position"; }
             if (s.Completion is not (Settled or Accepted)) { field = "completion"; return "completion must be settled or accepted"; }
-            return s.Value is null && s.States is null && s.Modal is null && s.TimeoutMilliseconds == 0 ? null : "perform does not observe; use expect";
+            return s.Value is null && s.States is null && s.Modal is null && s.Items is null && s.TimeoutMilliseconds == 0 ? null : "perform does not observe; use expect";
         }
         if (s.Action is not null || s.Text is not null || s.Identity != Exact || s.Completion != Settled) return "expect does not act; use perform";
         if (s.Target is null && s.Modal is null) { field = "target"; return "expect requires 'target' or 'modal'"; }
         if (s.Modal is not (null or None or Any)) { field = "modal"; return "modal must be none or any"; }
         if (!ExpectOutcomes.Contains(s.Outcome)) { field = "outcome"; return "outcome must be " + string.Join(", ", ExpectOutcomes); }
-        if (s.Target is null && (s.Outcome != Found || s.Value is not null || s.States is not null)) { field = "target"; return "'outcome', 'value' and 'states' require 'target'"; }
-        if (s.Outcome != Found && (s.Value is not null || s.States is not null)) { field = "outcome"; return "'value' and 'states' require the outcome found"; }
+        if (s.Target is null && (s.Outcome != Found || s.Value is not null || s.States is not null || s.Items is not null)) { field = "target"; return "'outcome', 'value', 'states' and 'items' require 'target'"; }
+        if (s.Outcome != Found && (s.Value is not null || s.States is not null || s.Items is not null)) { field = "outcome"; return "'value', 'states' and 'items' require the outcome found"; }
+        if (s.Items is { } items && SemanticItemRules.Problem(items, "items", out field) is { } bad) return bad;
         if (s.Value is { Length: > MaximumText }) { field = "value"; return $"'value' has more than {MaximumText} characters"; }
         if (s.States is { } states && (states.Length is 0 or > 16 || states.Any(x => x is null || !States.Contains(x.TrimStart('!')) || x.StartsWith("!!", StringComparison.Ordinal))
             || states.Select(x => x.TrimStart('!')).Distinct(StringComparer.Ordinal).Count() != states.Length)) { field = "states"; return "states must be different names, each optionally after '!': " + string.Join(", ", States); }
@@ -140,5 +150,6 @@ public static class SemanticSteps
 
     /// <summary>Entered text never reaches a report.</summary>
     internal static ScenarioStep Redact(ScenarioStep step) => step.Semantic is { Text: not null } s
-        ? step with { Semantic = s with { Text = "[redacted]" } } : step;
+        ? step with { Semantic = s with { Text = "[redacted]" } }
+        : step.Session is { Text: not null } c ? step with { Session = c with { Text = "[redacted]" } } : step;
 }

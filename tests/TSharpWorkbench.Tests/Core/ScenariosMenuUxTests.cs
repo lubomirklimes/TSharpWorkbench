@@ -87,7 +87,7 @@ public sealed class ScenariosMenuUxTests
             Assert.Equal(Bar.Select(b => b.Key), top.Select(i => i.KeyCode));
             string[][] expected =
             [
-                ["New...|Ctrl+N", "Open...|Ctrl+O", "Save|Ctrl+S", "Save As...", "Close", "-", "Properties...|F3", "-", "Exit|Alt+X"],
+                ["New...|Ctrl+N", "Open...|Ctrl+O", "Import .twproj...", "Save|Ctrl+S", "Save As...", "Close", "-", "Properties...|F3", "-", "Exit|Alt+X"],
                 ["Test Explorer...", "-", "Scenario Manager..."],
                 ["Run Explorer...", "-", "New Run...|F5", "Cancel Run", "-", "Launch Application|Ctrl+F9", "Stop Application|Ctrl+F2", "-", "Results...|F6", "History...", "-", "Open Output Folder"],
                 ["Baseline Explorer...", "-", "Review Candidates...", "Compare..."],
@@ -102,7 +102,8 @@ public sealed class ScenariosMenuUxTests
             var help = Items(top[^1].SubMenu!.Items).Where(item => item.Name is not null).ToArray();
             Assert.Equal("Index", help[0].Name!.Replace("~", ""));
             Assert.Equal("About TSharpWorkbench", help[^1].Name!.Replace("~", ""));
-            Assert.Equal(WorkbenchDialog.ProjectInfo, Commands(0).ElementAt(5));
+            Assert.Equal(WorkbenchApp.ImportProject, Commands(0).ElementAt(2));
+            Assert.Equal(WorkbenchDialog.ProjectInfo, Commands(0).ElementAt(6));
             Assert.Equal([WorkbenchTestExplorer.Command, WorkbenchDialog.ManageScenarios], Commands(1));
             Assert.Equal([WorkbenchDialog.ProgressWindow, WorkbenchDialog.Run, WorkbenchDialog.CancelRun, WorkbenchApp.LaunchApplication, WorkbenchApp.StopApplication, WorkbenchDialog.Results, WorkbenchDialog.RunHistory, WorkbenchDialog.OpenOutput], Commands(2));
             Assert.Equal([WorkbenchDialog.BaselineBrowse, WorkbenchDialog.ReviewCandidates, WorkbenchDialog.CompareResult], Commands(3));
@@ -111,7 +112,7 @@ public sealed class ScenariosMenuUxTests
             Assert.Equal([WorkbenchTestExplorer.Command, WorkbenchDialog.ManageScenarios,
                 WorkbenchDialog.ProgressWindow, WorkbenchDialog.Results, WorkbenchApp.ComparisonWindow, WorkbenchApp.MessagesWindow,
                 Views.cmNext, Views.cmPrev, Views.cmResize, Views.cmZoom, Views.cmClose], Commands(5));
-            Assert.Equal([Keys.kbCtrlN, Keys.kbCtrlO, Keys.kbCtrlS, Keys.kbNoKey, Keys.kbNoKey, Keys.kbNoKey, Keys.kbAltX], KeyCodes(0));
+            Assert.Equal([Keys.kbCtrlN, Keys.kbCtrlO, Keys.kbNoKey, Keys.kbCtrlS, Keys.kbNoKey, Keys.kbNoKey, Keys.kbNoKey, Keys.kbAltX], KeyCodes(0));
             Assert.Equal([Keys.kbNoKey, Keys.kbF5, Keys.kbNoKey, Keys.kbCtrlF9, Keys.kbCtrlF2, Keys.kbF6, Keys.kbNoKey, Keys.kbNoKey], KeyCodes(2));
             app.Idle();
             Assert.False(TView.CommandEnabled(WorkbenchDialog.CancelRun));

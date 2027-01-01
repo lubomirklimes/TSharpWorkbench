@@ -137,7 +137,6 @@ public sealed class ExternalDocumentFreshnessTests
         foreach (string file in Directory.GetFiles(Path.GetDirectoryName(Target)!)) File.Copy(file, Path.Combine(copy, Path.GetFileName(file)));
         string exe = Path.Combine(copy, Path.GetFileName(Target)), hidden = exe + ".hidden";
         string path = SaveProject(root, "fresh.twproj", new WorkbenchProject { Name = "Fresh", Target = exe, OutputRoot = runs, ScenarioFiles = [a, b], ScreenSizes = ["80x25"] });
-        string targetName = Path.GetFileNameWithoutExtension(Target);
         var lines = new List<string>();
         await Drive(140, 40, root, home, async (app, bridge) =>
         {
@@ -148,10 +147,10 @@ public sealed class ExternalDocumentFreshnessTests
 
             // 1. External edit after the catalog loaded (same ID): Run is refused, nothing is launched, no run folder.
             File.WriteAllText(a, FixtureDocument("ext/a", "Notes idle A (edited)")); File.SetLastWriteTimeUtc(a, DateTime.UtcNow.AddSeconds(5));
-            int before = Running(targetName);
+            int before = Running(exe);
             string refusal = await Refused(app, bridge, main, "ext/a");
             Assert.Contains("'ext/a': a.scenario.json was edited on disk after the catalog was loaded", refusal);
-            Assert.Equal(before, Running(targetName)); Assert.False(Directory.Exists(runs) && Directory.GetDirectories(runs, "run-*").Length > 0);
+            Assert.Equal(before, Running(exe)); Assert.False(Directory.Exists(runs) && Directory.GetDirectories(runs, "run-*").Length > 0);
             lines.Add("edited: " + refusal);
 
             // 2. Refresh (F2) loads the current document; the unchanged catalog runs.
@@ -180,10 +179,10 @@ public sealed class ExternalDocumentFreshnessTests
                 Assert.Contains("Notes idle B", main.TestList.Strings);   // stale catalog entry, not reloaded
             });
             File.Move(hidden, exe);
-            before = Running(targetName);
+            before = Running(exe);
             string detached = await Refused(app, bridge, main, "ext/b");
             Assert.Contains("'ext/b': b.scenario.json is no longer attached to the project", detached);
-            Assert.Equal(before, Running(targetName));
+            Assert.Equal(before, Running(exe));
             Assert.Single(Directory.GetDirectories(runs, "run-*"));   // only the passing run of step 2
             lines.Add("removed, reload not done: " + detached);
 
@@ -359,7 +358,15 @@ public sealed class ExternalDocumentFreshnessTests
         for (int i = 0; i < main.TestList.range; i++) { main.TestList.sel = i; if (main.TestList.Current?.Id == id) return; }
         throw new InvalidOperationException(id + " is not listed.");
     }
-    private static int Running(string name) => Process.GetProcessesByName(name).Length;
+    // Only the target of this test, by its full path: other runs on the computer may have a SampleTarget of their own.
+    private static int Running(string exe) => Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)).Count(p =>
+    {
+        using (p)
+        {
+            try { return string.Equals(p.MainModule?.FileName, exe, StringComparison.OrdinalIgnoreCase); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { return false; } // it has just ended
+        }
+    });
     private static void Evidence(string name, IEnumerable<string> lines)
     {
         if (Environment.GetEnvironmentVariable("TSWB_EXTERNAL_DOCUMENT_EVIDENCE") is not { Length: > 0 } root) return;

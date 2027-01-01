@@ -92,6 +92,7 @@ public static class ExternalScenarios
             if (backend == "proxy-logical" && plan.Any(x => x.Kind == ScenarioStep.Action || (x.Kind == ScenarioStep.Mouse && InputSteps.TryParseMouse(x.Name, out var mouse) && mouse.At.Name is not null)))
                 throw new ArgumentException("Proxy scenarios do not support compiled actions or named points.");
             if (backend != "proxy-logical" && plan.Any(x => x.Semantic is not null)) throw new ArgumentException("Steps perform and expect require the backend proxy-logical.");
+            if (backend != "proxy-logical" && plan.Any(x => x.Session is not null)) throw new ArgumentException("Steps clipboard, dropFiles and restart require the backend proxy-logical.");
             var checkpointIds = new HashSet<string>(StringComparer.Ordinal);
             foreach (var step in scenario.Steps)
             {
@@ -241,6 +242,8 @@ public static class ExternalScenarios
         var (w, h) = ScenarioSelection.ParseSize(size);
         foreach (var step in scenario.Steps)
         {
+            if (step.Kind == SessionSteps.Restart) (w, h) = ScenarioSelection.ParseSize(size); // starts again at the size of the run
+            if (step.Session is { X: { } column, Y: { } row } && (column >= w || row >= h)) throw new ExternalScenarioException(scenario.External.Source, $"Drop cell outside {w}x{h}: {step.Name}.");
             if (step.Kind == ScenarioStep.Resize) (w, h) = ScenarioSelection.ParseSize(step.Name);
             if (step.Kind == ScenarioStep.Mouse && InputSteps.TryParseMouse(step.Name, out var mouse) && mouse.At.Name is null)
             {
@@ -257,6 +260,7 @@ public static class ExternalScenarios
     {
         string kind = Text(s, "kind");
         if (SemanticSteps.Kinds.Contains(kind)) return ParseSemantic(s, kind);
+        if (SessionSteps.Kinds.Contains(kind)) return ParseSession(s, kind);
         string[] specific = kind switch
         {
             "key" or "keyDown" or "keyUp" => ["key"], "text" => ["text"], "modifiers" => ["modifier", "state"],
@@ -290,17 +294,38 @@ public static class ExternalScenarios
         return new(kind, step.Describe(), Optional(s, "note")) { Semantic = step };
     }
 
+    /// <summary>Also the editor's check of such a step, so both accept the same.</summary>
+    internal static ScenarioStep ParseSession(JsonElement s, string kind)
+    {
+        var step = ReadSession(s, kind);
+        if (SessionSteps.Problem(step) is { } problem) throw new ArgumentException(problem);
+        return new(kind, step.Describe(), Optional(s, "note")) { Session = step };
+    }
+
+    internal static SessionStep ReadSession(JsonElement s, string kind)
+    {
+        Fields(s, "step", ["kind", "note", .. kind switch { SessionSteps.Clipboard => new[] { "action", "text" }, SessionSteps.DropFiles => ["files", "x", "y"], _ => [] }]);
+        return kind switch
+        {
+            // An empty text is meaningful: an empty clipboard.
+            SessionSteps.Clipboard => new(kind, Text(s, "action"), s.TryGetProperty("text", out var text) ? text.GetString() ?? throw new ArgumentException("Null 'text'.") : null),
+            SessionSteps.DropFiles => new(kind, Files: Strings(s.GetProperty("files")), X: Number(s, "x"), Y: Number(s, "y")),
+            _ => new(kind)
+        };
+    }
+
     // The step as written; its values are not checked yet.
     internal static SemanticStep ReadSemantic(JsonElement s, string kind)
     {
         bool perform = kind == SemanticSteps.Perform;
-        Fields(s, "step", ["kind", "note", "target", "outcome", .. perform ? new[] { "action", "text", "identity", "completion" } : ["value", "states", "modal", "timeoutMilliseconds"]]);
+        Fields(s, "step", ["kind", "note", "target", "outcome", .. perform ? new[] { "action", "text", "identity", "completion" } : ["value", "states", "items", "modal", "timeoutMilliseconds"]]);
         // An empty text or value is meaningful: it clears a field, or expects an empty one.
         static string? Value(JsonElement e, string key) => e.TryGetProperty(key, out var v) ? v.GetString() ?? throw new ArgumentException("Null '" + key + "'.") : null;
         return new SemanticStep(kind, s.TryGetProperty("target", out var target) ? Selector(target, "target") : null, Value(s, "action"), Value(s, "text"),
             Value(s, "outcome") ?? (perform ? SemanticSteps.Success : SemanticSteps.Found), Value(s, "identity") ?? SemanticSteps.Exact,
             Value(s, "completion") ?? SemanticSteps.Settled, Value(s, "value"), s.TryGetProperty("states", out var states) ? Strings(states) : null,
-            Value(s, "modal"), s.TryGetProperty("timeoutMilliseconds", out _) ? Number(s, "timeoutMilliseconds") : 0);
+            Value(s, "modal"), s.TryGetProperty("timeoutMilliseconds", out _) ? Number(s, "timeoutMilliseconds") : 0)
+            { Items = s.TryGetProperty("items", out var items) ? ReadItems(items) : null };
 
         static SemanticSelector Selector(JsonElement e, string at)
         {
@@ -308,6 +333,23 @@ public static class ExternalScenarios
             return new(Value(e, "name"), Value(e, "role"), Value(e, "text"), Value(e, "type"), Value(e, "key"),
                 e.TryGetProperty("within", out var scope) ? Selector(scope, at + ".within") : null);
         }
+    }
+
+    /// <summary>The 'items' of an expect step as written; its values are not checked yet.</summary>
+    internal static SemanticItems ReadItems(JsonElement e)
+    {
+        Fields(e, "items", "count", "scope", "listed", "occurrences", "sequence", "focused", "focusedIndex", "selected");
+        int? Whole(string key) => e.TryGetProperty(key, out _) ? Number(e, key) : null;
+        SemanticOccurrence[]? occurrences = null;
+        if (e.TryGetProperty("occurrences", out var list))
+            occurrences = list.EnumerateArray().Select((o, i) =>
+            {
+                Fields(o, $"items.occurrences[{i}]", "text", "times");
+                if (!o.TryGetProperty("times", out _)) throw new ArgumentException($"items.occurrences[{i}] requires 'times'.");
+                return new SemanticOccurrence(Optional(o, "text") ?? throw new ArgumentException($"items.occurrences[{i}] requires 'text'."), Number(o, "times"));
+            }).ToArray();
+        return new(Whole("count"), Optional(e, "scope"), Whole("listed"), occurrences, e.TryGetProperty("sequence", out var sequence) ? Strings(sequence) : null,
+            Optional(e, "focused"), Whole("focusedIndex"), Optional(e, "selected"));
     }
 
     // Explicit finite assertion contract. The JSON format never deserializes a ScenarioStep or CLR type name.
@@ -320,7 +362,7 @@ public static class ExternalScenarios
             "within-view" or "disjoint" => ["view", "other"], "aligned" => ["view", "other", "edge"],
             "spacing" => ["view", "other", "edge", "min", "max"], "shadow" => ["view", "value"],
             "menu-depth" or "status-context" => ["value"], "menu-selected" => ["text", "level"],
-            "menu-item-state" => ["text", "state", "level"], "submenu-open" or "status-hint" or "screen-contains" => ["text"],
+            "menu-item-state" => ["text", "state", "level"], "submenu-open" or "status-hint" or "screen-contains" or "screen-not-contains" => ["text"],
             "status-item" => ["text", "state"], "text-at" => ["x", "y", "text"], "attribute-at" => ["x", "y", "width", "value"],
             AssertionKinds.LayoutAudit => ["view", "profile", "rules", "suppress"],
             _ => throw new ArgumentException("Unknown assertion kind '" + kind + "'.")
