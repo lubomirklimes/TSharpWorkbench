@@ -4,9 +4,9 @@
     "net10.0": {
       "TSharpVision": {
         "type": "Direct",
-        "requested": "[2.0.0-rc.1, )",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "T/i0r2GJ3Qe5FKotBqVebqIwV4oWWgLZ7w7rlSscv/ya+vUUHL/zik7O6SXJIfw3CsYmg/B55I30N9HXUYR4sA=="
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "GsZRJwhTivEzyO7INkpwecHmjlnAl3YoTiXaQR0nRksLg3/1GUy2w/9yMlzeosweqnpXZLyT4gdvpNaDNLztuA=="
       }
     }
   }

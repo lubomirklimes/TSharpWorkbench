@@ -17,7 +17,7 @@
   <!-- TSharpVision comes from nuget.org at this version. An unpublished build is used only on explicit request
        (UseLocalTSharpVision=true, as a property or environment variable) after scripts/use-local-tsharpvision.ps1
        wrote the file imported here; there is no automatic fallback in either direction. -->
-  <PropertyGroup><TSharpVisionVersion>2.0.0-rc.1</TSharpVisionVersion></PropertyGroup>
+  <PropertyGroup><TSharpVisionVersion>2.0.0</TSharpVisionVersion></PropertyGroup>
   <Import Project="$(MSBuildThisFileDirectory)artifacts/local-tsharpvision/local.props" Condition="'$(UseLocalTSharpVision)' == 'true'" />
   <PropertyGroup>
     <!-- TSharpVision.Automation exists from 2.0 on. Without it the semantic steps are not advertised and are refused. -->

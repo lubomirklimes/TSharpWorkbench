@@ -78,6 +78,43 @@ public sealed class ConsoleHostTests
         owned.Dispose();
     }
 
+    // The exit code of a terminated target is visible some time before the process ends and lets go of its working directory. A
+    // debugger that does not acknowledge the termination keeps the target between the two for as long as the test needs. (The
+    // folder of a debugged process can be deleted even then, so this checks the order of end and deletion, not the sharing violation.)
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task FolderIsRemovedOnlyAfterTheTerminatedTargetReallyEnded(bool ends)
+    {
+        var session=Session(); string root=Path.GetDirectoryName(session.Fixture)!;
+        var hello=await session.ConnectAsync();
+        using var owned=Process.GetProcessById(hello.Target!.Console!.ProcessId); _=owned.Handle;
+        using var hold=new HeldProcessExit(owned);
+        Task stop;
+        try
+        {
+            await session.SendAsync(Protocol.Operations.Start,Protocol.States.Started);
+            await session.SendAsync(Protocol.Operations.Input,Protocol.States.Routed,input:new("key","kbF7"));
+            await Assert.ThrowsAsync<TimeoutException>(()=>session.SendAsync(Protocol.Operations.Checkpoint,Protocol.States.Captured,"blocked"));
+        }
+        finally { stop=session.DisposeAsync().AsTask(); }
+        await hold.Exiting.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(owned.HasExited); Assert.False(owned.WaitForExit(0)); // an exit code, but no end yet
+        if(ends)
+        {
+            Assert.NotSame(stop,await Task.WhenAny(stop,Task.Delay(500)));
+            Assert.True(Directory.Exists(session.StateDirectory));
+            hold.Release(); await stop.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(session.Cleanup,session.CleanupFailure); Assert.False(Directory.Exists(root));
+            Assert.Equal("owned target terminated after grace timeout",session.StopOutcome);
+            return;
+        }
+        await stop.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.False(session.Cleanup); Assert.Contains("did not end within 5 s",session.CleanupFailure); Assert.Contains(root,session.CleanupFailure);
+        Assert.True(Directory.Exists(session.StateDirectory)); Assert.True(Directory.Exists(session.Fixture));
+        hold.Release(); Assert.True(owned.WaitForExit(5000)); Directory.Delete(root,true);
+    }
+
     [Fact]
     public async Task IdleWaitHasBoundedCpuAndLogicalInputWakesBothLoops()
     {

@@ -68,6 +68,13 @@ if ($pick.tag -cne 'v2.10.0' -or $pick.commit -cne $stable2) { throw 'Stable can
 $pick = Select-FrameworkFixtureTag @("$sha`trefs/tags/v2.0.0-preview.1", "$stable2`trefs/tags/v2.0.0") '2.0.0' '2.0.0-preview.1'
 if ($pick.tag -cne 'v2.0.0') { throw 'A stable product must never take a prerelease fixture.' }; $checks++
 Check-Throws { Select-FrameworkFixtureTag @("$sha`trefs/tags/v3.0.0", "$sha`trefs/tags/v1.5.0") '2.0.0' '2.0.0' }
+# A prerelease product on a stable dependency takes the latest stable tag of the major, never a prerelease of that dependency.
+$released = @($candidates + "$sha`trefs/tags/v2.0.0" + "$stable2`trefs/tags/v2.0.0^{}" + "$sha`trefs/tags/v2.1.0-rc.1" + "$sha`trefs/tags/v3.0.0")
+$pick = Select-FrameworkFixtureTag $released '2.0.0-rc.1' '2.0.0'
+if ($pick.tag -cne 'v2.0.0' -or $pick.commit -cne $stable2 -or $pick.policy -cne 'latest-stable-matching-major') { throw 'A prerelease product did not take the stable tag of its stable dependency.' }; $checks++
+$pick = Select-FrameworkFixtureTag $released '2.0.0-rc.1' '2.0.0-rc.1'
+if ($pick.tag -cne 'v2.0.0-rc.1' -or $pick.policy -cne 'exact-prerelease-dependency') { throw 'The stable release displaced the exact tag of a prerelease dependency.' }; $checks++
+Check-Throws { Select-FrameworkFixtureTag $candidates '2.0.0-rc.1' '2.0.0' }
 $exact = [pscustomobject]@{ repository = 'https://github.com/lubomirklimes/TSharpVision.git'; tag = 'v2.0.0-preview.1'; commit = $previewPeeled;
     discoveredUtc = '2026-12-29T00:00:00Z'; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'exact-prerelease-dependency' }
 Assert-FixtureSelection $exact '2.0.0-preview.1' '2.0.0-preview.1'; $checks++
@@ -78,6 +85,82 @@ Check-Throws { Assert-FixtureSelection ([pscustomobject]@{ repository = $exact.r
     discoveredUtc = $exact.discoveredUtc; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'latest-stable-matching-major' }) '2.0.0-preview.1' '2.0.0-preview.1' }
 Check-Throws { Assert-FixtureSelection ([pscustomobject]@{ repository = $exact.repository; tag = 'v2.0.0-preview.1'; commit = 'main';
     discoveredUtc = $exact.discoveredUtc; appVersion = '2.0.0-preview.1'; frameworkVersion = '2.0.0-preview.1'; policy = 'exact-prerelease-dependency' }) '2.0.0-preview.1' '2.0.0-preview.1' }
+# A stable dependency qualifies the latest stable tag of its major, whatever the product version; the fixture then uses the packages of that tag.
+$pick = Select-FrameworkFixtureTag @($released + "$sha`trefs/tags/v2.3.1" + "$sha`trefs/tags/v2.3.0") '2.0.0-rc.1' '2.0.0'
+if ($pick.tag -cne 'v2.3.1' -or (Get-FixtureFrameworkVersion $pick) -cne '2.3.1' -or (Get-FixtureFrameworkVersion $exact) -cne '2.0.0-preview.1') { throw 'The fixture packages must have the version of the selected tag.' }; $checks++
+function Check-Refused([scriptblock]$Body, [string]$Reason) {
+    $message = ''
+    try { & $Body | Out-Null } catch { $message = $_.Exception.Message }
+    if ($message -notmatch $Reason) { throw "Expected a refusal matching '$Reason', got: '$message'" }
+    $script:checks++
+}
+$fixtureRoot = Join-Path $testRoot 'tvdemo-packages'
+if (Test-Path -LiteralPath $fixtureRoot) { Remove-Item -LiteralPath $fixtureRoot -Recurse -Force }
+$sampleSource = Join-Path $fixtureRoot 'source/samples/TSharpVision.Samples.TVDemo'; New-Item -ItemType Directory -Force $sampleSource | Out-Null
+$sampleProject = Join-Path $sampleSource 'TSharpVision.Samples.TVDemo.csproj'
+$sampleText = @'
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\TSharpVision.Graphics\TSharpVision.Graphics.csproj" />
+    <ProjectReference Include="../../extensions/TSharpVision.HexView/TSharpVision.HexView.csproj" />
+  </ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets\TVDemo-*.png" LogicalName="%(Filename)%(Extension)" /></ItemGroup>
+</Project>
+'@
+$sampleText | Set-Content $sampleProject
+$packageProject = New-TvDemoPackageProject $sampleProject (Join-Path $fixtureRoot 'package') (Join-Path $fixtureRoot 'packages') '2.3.1'
+[xml]$generated = Get-Content -LiteralPath $packageProject -Raw
+$packageReferences = @($generated.SelectNodes('//PackageReference') | ForEach-Object { "$($_.Include) $($_.Version)" })
+if ($generated.SelectNodes('//ProjectReference').Count -or ($packageReferences -join '; ') -cne 'TSharpVision.Graphics [2.3.1]; TSharpVision.HexView [2.3.1]' -or
+    $generated.SelectNodes('//EmbeddedResource').Count -ne 1) { throw 'Framework project references must become exact packages, with the rest of the project kept.' }; $checks++
+# Without the packages the fixture fails; the framework sources beside it are not a substitute.
+$emptyFeed = Join-Path $fixtureRoot 'empty-feed'; New-Item -ItemType Directory $emptyFeed | Out-Null
+$feedConfig = Join-Path $fixtureRoot 'empty.config'
+"<configuration><packageSources><clear /><add key=`"empty`" value=`"$emptyFeed`" /></packageSources></configuration>" | Set-Content $feedConfig
+Check-Refused { Restore-TvDemoPackages $packageProject (Join-Path $fixtureRoot 'build') '2.3.1' $feedConfig } 'published TSharpVision 2\.3\.1 packages of TVDemo cannot be restored'
+$sampleText.Replace('TSharpVision.HexView', 'Other.Library') | Set-Content $sampleProject
+Check-Refused { New-TvDemoPackageProject $sampleProject (Join-Path $fixtureRoot 'foreign') (Join-Path $fixtureRoot 'packages') '2.3.1' } 'not a published framework package: Other\.Library'
+# The evidence of a restored and built fixture, and each way in which it can be wrong.
+$evidenceRoot = Join-Path $fixtureRoot 'evidence'; $assetsFile = Join-Path $evidenceRoot 'project.assets.json'; $outputFolder = Join-Path $evidenceRoot 'output'
+function Set-FixtureEvidence([hashtable]$Change = @{}) {
+    if (Test-Path -LiteralPath $evidenceRoot) { Remove-Item -LiteralPath $evidenceRoot -Recurse -Force }
+    New-Item -ItemType Directory -Force $outputFolder | Out-Null
+    $libraries = @{}; $cache = Join-Path $evidenceRoot 'packages'
+    foreach ($id in 'TSharpVision', 'TSharpVision.Graphics', 'TSharpVision.HexView') {
+        if ($id -ceq $Change['missing']) { continue }
+        $version = if ($id -ceq $Change['otherVersion']) { '2.0.0-rc.1' } else { '2.3.1' }
+        $folder = Join-Path $cache "$($id.ToLowerInvariant())/$version"; New-Item -ItemType Directory -Force (Join-Path $folder 'lib/net10.0') | Out-Null
+        "package $id" | Set-Content (Join-Path $folder "lib/net10.0/$id.dll")
+        @{ source = $(if ($id -ceq $Change['otherSource']) { 'C:\local-feed' } else { 'https://api.nuget.org/v3/index.json' }) } | ConvertTo-Json | Set-Content (Join-Path $folder '.nupkg.metadata')
+        $from = if ($id -ceq $Change['otherCommit']) { $peeled } else { $sha }
+        "<package><metadata><repository type=`"git`" commit=`"$from`" /></metadata></package>" | Set-Content (Join-Path $folder "$($id.ToLowerInvariant()).nuspec")
+        $libraries["$id/$version"] = @{ type = $(if ($id -ceq $Change['project']) { 'project' } else { 'package' }); path = "$($id.ToLowerInvariant())/$version"; sha512 = 'x'; files = @("lib/net10.0/$id.dll") }
+        "$(if ($id -ceq $Change['sourceBuilt']) { 'built from source' } else { 'package' }) $id" | Set-Content (Join-Path $outputFolder "$id.dll")
+    }
+    if ($Change['extra']) { 'extra' | Set-Content (Join-Path $outputFolder $Change['extra']) }
+    @{ packageFolders = @{ $cache = @{} }; libraries = $libraries; project = @{ frameworks = @{ 'net10.0' = @{ dependencies = @{ 'TSharpVision.Graphics' = @{}; 'TSharpVision.HexView' = @{} } } } } } |
+        ConvertTo-Json -Depth 8 | Set-Content $assetsFile
+}
+Set-FixtureEvidence
+'application' | Set-Content (Join-Path $outputFolder 'TSharpVision.Samples.TVDemo.dll')
+$evidence = Get-TvDemoPackageEvidence $assetsFile $outputFolder '2.3.1' $sha
+if (@($evidence).Count -ne 3 -or @($evidence | Where-Object { $_.version -cne '2.3.1' -or $_.commit -cne $sha }).Count) { throw 'Package evidence of a correct fixture was not accepted.' }; $checks++
+'built from source' | Set-Content (Join-Path $outputFolder 'TSharpVision.dll')
+Check-Refused { Assert-TvDemoFramework $outputFolder $evidence } 'TSharpVision\.dll of TVDemo is not the file of the published package'
+Check-Refused { Assert-TvDemoFramework $outputFolder @() } 'No package evidence'
+$runFile = Join-Path $evidenceRoot 'run.json'; $published = @(@{ id = 'TSharpVision'; productVersion = "2.3.1+$sha" })
+@{ targetIdentity = @{ frameworkVersion = "2.3.1+$sha" } } | ConvertTo-Json | Set-Content $runFile
+if ((Assert-TvDemoLoadedFramework $runFile $published) -cne "2.3.1+$sha") { throw 'The framework reported by the target was not accepted.' }; $checks++
+@{ targetIdentity = @{ frameworkVersion = '2.0.0-rc.1' } } | ConvertTo-Json | Set-Content $runFile
+Check-Refused { Assert-TvDemoLoadedFramework $runFile $published } "ran with TSharpVision '2\.0\.0-rc\.1'"
+foreach ($case in @(@{ missing = 'TSharpVision.HexView' }, 'did not resolve TSharpVision\.HexView 2\.3\.1'), @(@{ missing = 'TSharpVision' }, 'did not resolve TSharpVision 2\.3\.1'),
+    @(@{ otherVersion = 'TSharpVision.Graphics' }, 'did not resolve TSharpVision\.Graphics 2\.3\.1'), @(@{ project = 'TSharpVision' }, 'not built from packages only'),
+    @(@{ otherSource = 'TSharpVision' }, 'does not come from https://api\.nuget\.org'), @(@{ otherCommit = 'TSharpVision' }, 'was published from commit'),
+    @(@{ sourceBuilt = 'TSharpVision.Graphics' }, 'is not the file of the published package'), @(@{ extra = 'TSharpVision.TableView.dll' }, 'of no resolved package: TSharpVision\.TableView\.dll')) {
+    Set-FixtureEvidence $case[0]
+    Check-Refused { Get-TvDemoPackageEvidence $assetsFile $outputFolder '2.3.1' $sha } $case[1]
+}
 $batchFile = Join-Path $testRoot 'tvdemo-batch.json'
 @{ results = @() } | ConvertTo-Json | Set-Content $batchFile
 Check-Throws { Assert-TvDemoExecution $batchFile }

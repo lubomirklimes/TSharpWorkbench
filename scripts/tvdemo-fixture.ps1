@@ -75,22 +75,127 @@ function Resolve-TvDemoSelection([string]$AppVersion, [string]$FrameworkVersion,
     $selection | ConvertTo-Json | Set-Content -LiteralPath $Path
     return [pscustomobject]$selection
 }
+# TVDemo is compiled against the packages published for its own tag, never against the framework sources beside it.
+$script:TvDemoName = 'TSharpVision.Samples.TVDemo'
+$script:PublishedSource = 'https://api.nuget.org/v3/index.json'
+function Get-FixtureFrameworkVersion($Selection) { return "$($Selection.tag)".Substring(1) }
+# The application of the pinned source in a folder of its own: its project file as it is, except that each framework project
+# reference becomes the package of the same name in exactly this version (never a newer one that happens to exist).
+function New-TvDemoPackageProject([string]$SourceProject, [string]$Directory, [string]$PackagesDirectory, [string]$FrameworkVersion) {
+    Assert-AppVersion $FrameworkVersion
+    Copy-Item -LiteralPath (Split-Path $SourceProject -Parent) -Destination $Directory -Recurse
+    $path = Join-Path $Directory ([IO.Path]::GetFileName($SourceProject))
+    $xml = [System.Xml.XmlDocument]::new(); $xml.PreserveWhitespace = $true; $xml.Load($path)
+    $references = @($xml.SelectNodes('//ProjectReference'))
+    if (!$references.Count) { throw 'The pinned TVDemo project has no framework references.' }
+    foreach ($reference in $references) {
+        $name = [IO.Path]::GetFileNameWithoutExtension($reference.GetAttribute('Include').Replace('\', '/'))
+        if ($name -cnotmatch '^TSharpVision(\.[A-Za-z0-9]+)*$') { throw "TVDemo references a project that is not a published framework package: $name" }
+        $package = $xml.CreateElement('PackageReference')
+        $package.SetAttribute('Include', $name); $package.SetAttribute('Version', "[$FrameworkVersion]")
+        [void]$reference.ParentNode.ReplaceChild($package, $reference)
+    }
+    $xml.Save($path)
+    # The folder carries its own props, so neither this repository's nor the framework repository's apply.
+    @"
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework><LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <RestorePackagesPath>$([Security.SecurityElement]::Escape($PackagesDirectory))</RestorePackagesPath>
+  </PropertyGroup>
+</Project>
+"@ | Set-Content (Join-Path $Directory 'Directory.Build.props')
+    foreach ($file in 'Directory.Build.targets', 'Directory.Packages.props') { '<Project />' | Set-Content (Join-Path $Directory $file) }
+    return $path
+}
+# Only the given NuGet configuration counts, and the packages go to a folder of this fixture: no machine cache can stand in.
+function Restore-TvDemoPackages([string]$Project, [string]$ArtifactsDirectory, [string]$FrameworkVersion, [string]$ConfigFile) {
+    try { Invoke-Checked dotnet @('restore', $Project, '--configfile', $ConfigFile, '--artifacts-path', $ArtifactsDirectory, '-p:NuGetAudit=false') | Out-Host }
+    catch { throw "The published TSharpVision $FrameworkVersion packages of TVDemo cannot be restored; framework assemblies built from source are never used instead. $($_.Exception.Message)" }
+}
+# The restored graph and the built output: every framework library is the published package of this version and commit, and every
+# framework assembly of the application is the file of that package. Returns what Assert-TvDemoFramework compares later.
+function Get-TvDemoPackageEvidence([string]$AssetsFile, [string]$OutputDirectory, [string]$FrameworkVersion, [string]$Commit) {
+    $assets = Get-Content -LiteralPath $AssetsFile -Raw | ConvertFrom-Json -AsHashtable
+    $folders = @($assets.packageFolders.Keys)
+    if ($folders.Count -ne 1) { throw 'The TVDemo fixture must restore into exactly one package folder of its own.' }
+    $projects = @($assets.libraries.Keys | Where-Object { $assets.libraries[$_].type -cne 'package' })
+    if ($projects.Count) { throw "TVDemo is not built from packages only: $($projects -join ', ')" }
+    $declared = @($assets.project.frameworks.Values | ForEach-Object { $_.dependencies.Keys })
+    $names = @($assets.libraries.Keys | Where-Object { $_ -match '^TSharpVision[./]' })
+    foreach ($needed in @('TSharpVision') + $declared) {
+        if ($names -cnotcontains "$needed/$FrameworkVersion") { throw "TVDemo did not resolve $needed $FrameworkVersion. Resolved: $($names -join ', ')" }
+    }
+    $evidence = foreach ($name in $names | Sort-Object) {
+        $id, $version = $name.Split('/')
+        if ($version -cne $FrameworkVersion) { throw "TVDemo resolved $id $version instead of $FrameworkVersion." }
+        $folder = Join-Path $folders[0] $assets.libraries[$name].path
+        $source = (Get-Content -LiteralPath (Join-Path $folder '.nupkg.metadata') -Raw | ConvertFrom-Json).source
+        if ($source -cne $script:PublishedSource) { throw "$id $version does not come from $($script:PublishedSource): $source" }
+        $nuspec = [System.Xml.XmlDocument]::new(); $nuspec.Load((Join-Path $folder "$($id.ToLowerInvariant()).nuspec"))
+        $repository = $nuspec.SelectSingleNode("//*[local-name()='repository']")
+        $built = if ($repository) { $repository.GetAttribute('commit') } else { '' }
+        if ($built -cne $Commit) { throw "$id $version was published from commit '$built', not from the selected tag's $Commit." }
+        $library = @($assets.libraries[$name].files | Where-Object { $_ -cmatch "^lib/[^/]+/$([regex]::Escape($id))\.dll$" })
+        if ($library.Count -ne 1) { throw "$id $version does not contain exactly one $id.dll." }
+        @{ id = $id; version = $version; source = $source; commit = $built; contentHash = $assets.libraries[$name].sha512
+            assembly = "$id.dll"; sha256 = (Get-FileHash -LiteralPath (Join-Path $folder $library[0])).Hash.ToLowerInvariant()
+            productVersion = "$((Get-Item -LiteralPath (Join-Path $folder $library[0])).VersionInfo.ProductVersion)" }
+    }
+    Assert-TvDemoFramework $OutputDirectory @($evidence)
+    return @($evidence)
+}
+# The framework assemblies beside a TVDemo executable, as built or as prepared: all of the packages, unchanged, and no other.
+function Assert-TvDemoFramework([string]$Directory, $Packages) {
+    if (!@($Packages).Count) { throw 'No package evidence for the framework of TVDemo.' }
+    $found = @(Get-ChildItem -LiteralPath $Directory -Recurse -File -Filter 'TSharpVision*.dll' | Where-Object { $_.Name -cne "$($script:TvDemoName).dll" })
+    foreach ($package in $Packages) {
+        $files = @($found | Where-Object { $_.Name -ceq $package.assembly })
+        if ($files.Count -ne 1 -or $files[0].DirectoryName -ne (Get-Item -LiteralPath $Directory).FullName) { throw "TVDemo must have exactly one $($package.assembly), beside its executable." }
+        if ((Get-FileHash -LiteralPath $files[0].FullName).Hash.ToLowerInvariant() -cne $package.sha256) {
+            throw "$($package.assembly) of TVDemo is not the file of the published package $($package.id) $($package.version)."
+        }
+    }
+    $foreign = @($found | Where-Object { @($Packages | ForEach-Object { $_.assembly }) -cnotcontains $_.Name })
+    if ($foreign.Count) { throw "TVDemo has framework assemblies of no resolved package: $(@($foreign | ForEach-Object { $_.Name }) -join ', ')" }
+}
+# The framework version that the running target itself reported must be that of the package.
+function Assert-TvDemoLoadedFramework([string]$RunFile, $Packages) {
+    $loaded = (Get-Content -LiteralPath $RunFile -Raw | ConvertFrom-Json).targetIdentity.frameworkVersion
+    $expected = @($Packages | Where-Object { $_.id -ceq 'TSharpVision' })[0].productVersion
+    if (!$loaded -or $loaded -cne $expected) { throw "TVDemo ran with TSharpVision '$loaded' instead of the published '$expected'." }
+    return $loaded
+}
+function Get-TvDemoSourceProject([string]$Source) {
+    $projects = @(Get-ChildItem -LiteralPath $Source -Recurse -Filter "$($script:TvDemoName).csproj" -File)
+    if ($projects.Count -ne 1) { throw 'The pinned source must contain exactly one real TVDemo project.' }
+    return $projects[0].FullName
+}
+function Build-TvDemo([string]$Project, [string]$ArtifactsDirectory, [string]$Commit, [string[]]$Arguments = @()) {
+    Invoke-Checked dotnet (@('build', $Project, '-c', 'Release', '--artifacts-path', $ArtifactsDirectory, '-m:1',
+        '-p:NuGetAudit=false', "-p:SourceRevisionId=$Commit", '-p:EnableSourceControlManagerQueries=false') + $Arguments) | Out-Host
+    $executable = Join-Path $ArtifactsDirectory "bin/$($script:TvDemoName)/release/$($script:TvDemoName)$(if ($IsWindows) { '.exe' } else { '' })"
+    if (!(Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Real TVDemo executable missing after build.' }
+    return $executable
+}
 function Build-TvDemoFixture($Selection, [string]$Directory) {
+    if (Test-Path -LiteralPath $Directory) { throw 'The TVDemo fixture already exists; choose a fresh candidate output root.' }
+    $version = Get-FixtureFrameworkVersion $Selection
     $source = Join-Path $Directory 'source'
-    if (Test-Path -LiteralPath $source) { throw 'Fixture source already exists; choose a fresh candidate output root.' }
     New-Item -ItemType Directory -Force -Path $source | Out-Null
+    $Selection | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Directory 'selection.json')
     $archive = Join-Path $Directory 'source.tar.gz'
     # codeload pins the resolved commit, never a mutable branch or a tag re-resolution.
     Invoke-WebRequest -Uri "https://codeload.github.com/lubomirklimes/TSharpVision/tar.gz/$($Selection.commit)" -OutFile $archive
     Invoke-Checked tar @('-xzf', $archive, '--strip-components=1', '-C', $source) | Out-Host
-    $projects = @(Get-ChildItem -LiteralPath $source -Recurse -Filter 'TSharpVision.Samples.TVDemo.csproj' -File)
-    if ($projects.Count -ne 1) { throw 'The pinned source must contain exactly one real TVDemo project.' }
+    $sourceProject = Get-TvDemoSourceProject $source
+    $project = New-TvDemoPackageProject $sourceProject (Join-Path $Directory 'package') (Join-Path $Directory 'packages') $version
     $fixtureBuild = Join-Path $Directory 'build'
-    Invoke-Checked dotnet @('build', $projects[0].FullName, '-c', 'Release', '--artifacts-path', $fixtureBuild, '-m:1',
-        '-p:NuGetAudit=false', "-p:SourceRevisionId=$($Selection.commit)", '-p:EnableSourceControlManagerQueries=false') | Out-Host
-    $executable = Join-Path $fixtureBuild 'bin/TSharpVision.Samples.TVDemo/release/TSharpVision.Samples.TVDemo.exe'
-    if (!(Test-Path -LiteralPath $executable -PathType Leaf)) { throw 'Real TVDemo executable missing after build.' }
-    return @{ target = $executable; project = [IO.Path]::GetRelativePath($source, $projects[0].FullName);
+    Restore-TvDemoPackages $project $fixtureBuild $version (Join-Path $PSScriptRoot '../NuGet.Config')
+    $executable = Build-TvDemo $project $fixtureBuild $Selection.commit @('--no-restore')
+    $packages = Get-TvDemoPackageEvidence (Join-Path $fixtureBuild "obj/$($script:TvDemoName)/project.assets.json") (Split-Path $executable -Parent) $version $Selection.commit
+    return @{ target = $executable; project = [IO.Path]::GetRelativePath($source, $sourceProject); packages = $packages
         sourceArchiveSha256 = (Get-FileHash -LiteralPath $archive).Hash.ToLowerInvariant() }
 }
 function Assert-TvDemoExecution([string]$ResultsPath) {

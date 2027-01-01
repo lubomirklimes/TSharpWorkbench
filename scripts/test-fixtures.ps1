@@ -5,7 +5,8 @@ Provisions the external inputs of the full test suite and writes environment.ps1
 Needs a finished Release build of TSharpWorkbench.slnx in -Build. Everything is written below -Output, a fresh folder
 under artifacts/. The original application folders stay unprepared; each prepared target is a separate copy made by the
 Workbench itself. TVDemo comes from the public TSharpVision source at the exact commit scripts/tvdemo-fixture.ps1 selects,
-built twice: with its own project references (another build of the framework version) and against the published packages.
+built twice: against the published packages, as for the release gate, and with its own project references (another build of the
+framework version).
 Commander is not provisioned: its tests stay skipped unless their variables are set.
 .EXAMPLE
 ./scripts/test-fixtures.ps1 -Build artifacts/full -Output artifacts/full-fixtures
@@ -15,7 +16,7 @@ Commander is not provisioned: its tests stay skipped unless their variables are 
 param(
     [Parameter(Mandatory)][string]$Build,
     [Parameter(Mandatory)][string]$Output,
-    # A folder made earlier by the Fixture phase of ci-workbench.ps1 (source/ and build/), used instead of a new download.
+    # The tvdemo folder made earlier by the Fixture phase of ci-workbench.ps1, used instead of a new download.
     [string]$TvDemo,
     [switch]$SkipTvDemo
 )
@@ -58,39 +59,12 @@ if (!$SkipTvDemo -and $IsWindows) {
         $fixture = Join-Path $out 'tvdemo'
         $null = Build-TvDemoFixture (Resolve-TvDemoSelection $appVersion $framework (Join-Path $out 'fixture-selection.json')) $fixture
     }
-    $local = Join-Path $fixture 'build/bin/TSharpVision.Samples.TVDemo/release/TSharpVision.Samples.TVDemo.exe'
-    $sample = Join-Path $fixture 'source/samples/TSharpVision.Samples.TVDemo'
-    foreach ($required in $local, $sample) { if (!(Test-Path -LiteralPath $required)) { throw "TVDemo fixture is incomplete: $required" } }
-    # The same sources against the published packages. The folder carries its own props, so the repository's do not apply.
-    $package = Join-Path $out 'tvdemo-package'
-    Copy-Item -LiteralPath $sample -Destination $package -Recurse
-    Remove-Item -LiteralPath (Join-Path $package 'TSharpVision.Samples.TVDemo.csproj')
-    $references = foreach ($name in 'TSharpVision', 'TSharpVision.Graphics', 'TSharpVision.Drivers.SDL', 'TSharpVision.Drivers.Console',
-        'TSharpVision.Drivers.Terminal', 'TSharpVision.CodeEditor', 'TSharpVision.HexView', 'TSharpVision.TableView', 'TSharpVision.Terminal') {
-        "    <PackageReference Include=`"$name`" Version=`"$framework`" />"
-    }
-    '<Project />' | Set-Content (Join-Path $package 'Directory.Build.props')
-    '<Project />' | Set-Content (Join-Path $package 'Directory.Packages.props')
-    @"
-<Project Sdk="Microsoft.NET.Sdk">
-  <PropertyGroup>
-    <OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><LangVersion>latest</LangVersion>
-    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
-    <AssemblyName>TSharpVision.Samples.TVDemo</AssemblyName><RootNamespace>TSharpVision.Samples.TVDemo</RootNamespace>
-  </PropertyGroup>
-  <ItemGroup>
-$($references -join "`n")
-  </ItemGroup>
-  <ItemGroup>
-    <None Update="Help\tvdemo.hlp;Help\tvdemo.txt;TSharpVision.Samples.TVDemo.cfg" CopyToOutputDirectory="PreserveNewest" />
-    <EmbeddedResource Include="Assets\TVDemo-*.png" LogicalName="%(Filename)%(Extension)" />
-    <EmbeddedResource Include="Unicode\CharacterNames.txt.gz" LogicalName="TSharpVision.Samples.TVDemo.CharacterNames.txt.gz" />
-  </ItemGroup>
-</Project>
-"@ | Set-Content (Join-Path $package 'TVDemo.Package.csproj')
-    Invoke-Checked dotnet @('build', (Join-Path $package 'TVDemo.Package.csproj'), '-c', 'Release', '--artifacts-path', (Join-Path $out 'tvdemo-package-build'), '-nologo', '-v:q')
-    $original = Join-Path $out 'tvdemo-package-build/bin/TVDemo.Package/release/TSharpVision.Samples.TVDemo.exe'
-    if (!(Test-Path -LiteralPath $original)) { throw 'The package build of TVDemo is missing.' }
+    $original = Join-Path $fixture 'build/bin/TSharpVision.Samples.TVDemo/release/TSharpVision.Samples.TVDemo.exe'
+    foreach ($required in $original, (Join-Path $fixture 'selection.json')) { if (!(Test-Path -LiteralPath $required)) { throw "TVDemo fixture is incomplete: $required" } }
+    $selection = Get-Content -LiteralPath (Join-Path $fixture 'selection.json') -Raw | ConvertFrom-Json
+    Assert-FixtureSelection $selection $appVersion $framework
+    # The same sources with their own project references: the same framework version in another build, for the compatibility tests.
+    $local = Build-TvDemo (Get-TvDemoSourceProject (Join-Path $fixture 'source')) (Join-Path $out 'tvdemo-source-build') $selection.commit
     $preparedTvDemo = New-PreparedTarget $original
     # The checked-in project with the prepared copy as its target and absolute scenario paths.
     $source = Join-Path $repo 'tests/fixtures/tvdemo'

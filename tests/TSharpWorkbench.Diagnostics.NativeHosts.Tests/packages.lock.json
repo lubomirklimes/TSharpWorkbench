@@ -109,10 +109,10 @@
       },
       "TSharpVision.Graphics": {
         "type": "Transitive",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "ktXaZzqGv1FqOXxvP1eC90gD8LbrMOhQ8FPI7hSvrKrHFq/Yef8co1wJ1/mxt6GtRq4uiQq7BS0IYDpxU4NoUQ==",
+        "resolved": "2.0.0",
+        "contentHash": "pei1bdrZBLEWnb541kWfJOjsXwwuSaTlTgGi4UtyezAiV2P9u9dGRcqeykmfxB2AMUGCPDhL7u9eKUkPxIvEHQ==",
         "dependencies": {
-          "TSharpVision": "2.0.0-rc.1"
+          "TSharpVision": "2.0.0"
         }
       },
       "Validation": {
@@ -163,19 +163,19 @@
       "tsharpworkbench.diagnostics.driveroutput": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.Console": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.SDL": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.Terminal": "[2.0.0-rc.1, )",
+          "TSharpVision": "[2.0.0, )",
+          "TSharpVision.Drivers.Console": "[2.0.0, )",
+          "TSharpVision.Drivers.SDL": "[2.0.0, )",
+          "TSharpVision.Drivers.Terminal": "[2.0.0, )",
           "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
         }
       },
       "tsharpworkbench.diagnostics.nativehosts": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.Console": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.Terminal": "[2.0.0-rc.1, )",
+          "TSharpVision": "[2.0.0, )",
+          "TSharpVision.Drivers.Console": "[2.0.0, )",
+          "TSharpVision.Drivers.Terminal": "[2.0.0, )",
           "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0-rc.1, )",
           "TSharpWorkbench.Diagnostics.NativePixels": "[2.0.0-rc.1, )",
           "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
@@ -184,8 +184,8 @@
       "tsharpworkbench.diagnostics.nativepixels": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1, )",
-          "TSharpVision.Drivers.SDL": "[2.0.0-rc.1, )",
+          "TSharpVision": "[2.0.0, )",
+          "TSharpVision.Drivers.SDL": "[2.0.0, )",
           "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0-rc.1, )",
           "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
         }
@@ -193,29 +193,29 @@
       "tsharpworkbench.testing": {
         "type": "Project",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1, )"
+          "TSharpVision": "[2.0.0, )"
         }
       },
       "TSharpVision": {
         "type": "CentralTransitive",
-        "requested": "[2.0.0-rc.1, )",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "T/i0r2GJ3Qe5FKotBqVebqIwV4oWWgLZ7w7rlSscv/ya+vUUHL/zik7O6SXJIfw3CsYmg/B55I30N9HXUYR4sA=="
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "GsZRJwhTivEzyO7INkpwecHmjlnAl3YoTiXaQR0nRksLg3/1GUy2w/9yMlzeosweqnpXZLyT4gdvpNaDNLztuA=="
       },
       "TSharpVision.Drivers.Console": {
         "type": "CentralTransitive",
-        "requested": "[2.0.0-rc.1, )",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "4DNakql2f+5f8UDmyVLzlehF7s6cBb0UguWWwA8B7u/AdaeIwHOHZdO3+rJxCIve7xatAwrf0fLR1iDPL6kv/g==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "nmOxCvWJL35wjKR9Au5C8K9yWKKtPVqRMLBNY3/Muxmgj6+aySMy1Yy8lK+VmjnUAJZIWJiJ/AbUvfFGuJaqOQ==",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1]"
+          "TSharpVision": "[2.0.0]"
         }
       },
       "TSharpVision.Drivers.SDL": {
         "type": "CentralTransitive",
-        "requested": "[2.0.0-rc.1, )",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "4mWNmbvTjvgHy7UV/Y1cKzSSRgIeiGjMnYPN+hw60hwqcpTppBZ4YNxg7aT+/kCOf05hpM/dstJNZNZaCtvkOQ==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "K26vSLCcxjZ72i0OqrD+aElhB6ChuKC1Bu8jiFPZu+rj6z7wBIuYyI2rl4OiEVnVv6f82WesUqAP2MxUxcqsXw==",
         "dependencies": {
           "SDL3-CS": "3.4.10.2",
           "SDL3-CS.Linux": "3.4.10.2",
@@ -227,17 +227,17 @@
           "SDL3-CS.Windows": "3.4.10.2",
           "SDL3-CS.Windows.Shadercross": "3.0.0.2",
           "SDL3-CS.Windows.TTF": "3.2.2.2",
-          "TSharpVision": "[2.0.0-rc.1]",
-          "TSharpVision.Graphics": "[2.0.0-rc.1]"
+          "TSharpVision": "[2.0.0]",
+          "TSharpVision.Graphics": "[2.0.0]"
         }
       },
       "TSharpVision.Drivers.Terminal": {
         "type": "CentralTransitive",
-        "requested": "[2.0.0-rc.1, )",
-        "resolved": "2.0.0-rc.1",
-        "contentHash": "23nX2CIomY1cgrlrAi0easG95dydBHLCvhtW223JDJHMxwCeObLirKAiHDS4XfJKeLGEXhzx6tJJZoWerbLrTg==",
+        "requested": "[2.0.0, )",
+        "resolved": "2.0.0",
+        "contentHash": "L0tybHFK6Pn/AKTyNMvQeXUuFf+lxdff6vS/lZw6jO/aAQ4FDP+R/UgblpIJdHg4ufI1Dgkv0rLpgtkGWvc0WQ==",
         "dependencies": {
-          "TSharpVision": "[2.0.0-rc.1]"
+          "TSharpVision": "[2.0.0]"
         }
       }
     }

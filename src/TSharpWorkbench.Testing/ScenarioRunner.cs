@@ -727,6 +727,7 @@ internal sealed class TargetSession : IAsyncDisposable
     // order: a target may answer (Shutdown always does) and exit before the reply is read. The transport orders the
     // reply before its own EOF, so an exit only bounds the remaining read; it never cancels it outright.
     private readonly CancellationTokenSource exchange;
+    private static readonly TimeSpan EndLimit = TimeSpan.FromSeconds(5);
     internal TimeSpan ExitDrain { get; init; } = TimeSpan.FromSeconds(2);
     private readonly CancellationToken external;
     private NamedPipeClientStream? pipe;
@@ -972,20 +973,27 @@ internal sealed class TargetSession : IAsyncDisposable
             if (consoleOwner is not null) await consoleOwner.WaitForWindowReleaseAsync();
             return;
         }
-        if (child.HasExited) StopOutcome = "already exited";
+        string outcome;
+        if (child.HasExited) outcome = "already exited";
         else
         {
             try
             {
                 using var grace = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                await child.WaitForExitAsync(grace.Token); StopOutcome = "graceful EOF exit";
+                await child.WaitForExitAsync(grace.Token); outcome = "graceful EOF exit";
             }
             catch (OperationCanceledException)
             {
-                if (consoleOwner is not null) consoleOwner.Terminate(); else child.Kill(true); using var killed = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-                await child.WaitForExitAsync(killed.Token); StopOutcome = "owned target terminated after grace timeout";
+                if (consoleOwner is not null) consoleOwner.Terminate(); else child.Kill(true);
+                outcome = "owned target terminated after grace timeout";
             }
         }
+        // HasExited and WaitForExitAsync are satisfied by the exit code, which Windows sets when the termination begins. Until the
+        // process has really ended it keeps its handles, the working directory in the session's folder among them. Only the wait
+        // with a limit waits for the process itself.
+        if (!await Task.Run(() => child.WaitForExit(EndLimit)))
+            throw new TimeoutException($"The target (process {child.Id}) did not end within {EndLimit.TotalSeconds:0} s ({outcome}); its temporary folder is kept: {root}");
+        StopOutcome = outcome;
         ExitCode = terminalOwner is null ? child.ExitCode : await terminalOwner.ExitCodeAsync();
         consoleOwner?.Dispose();
         if (consoleOwner is not null) await consoleOwner.WaitForWindowReleaseAsync();

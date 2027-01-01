@@ -162,7 +162,7 @@ switch ($Phase) {
         try {
             $fixture = Build-TvDemoFixture $selection (Join-Path $out 'tvdemo')
             $record.target = $fixture.target; $record.project = $fixture.project
-            $record.sourceArchiveSha256 = $fixture.sourceArchiveSha256
+            $record.sourceArchiveSha256 = $fixture.sourceArchiveSha256; $record.packages = $fixture.packages
             $record.status = 'PROVISIONED'; $record.reason = ''
         } catch { $record.reason = $_.Exception.Message; throw }
         finally { $record | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $out 'fixture.json') }
@@ -176,6 +176,9 @@ switch ($Phase) {
             $record.selection = $fixture.selection
             $record.sourceArchiveSha256 = $fixture.sourceArchiveSha256
             if ($fixture.status -cne 'PROVISIONED' -or !(Test-Path -LiteralPath $fixture.target -PathType Leaf)) { throw 'The pinned real TVDemo fixture is not provisioned.' }
+            # The published packages, in the target as built, after the preparation, and still after the run.
+            $packages = @($fixture.packages); $record.packages = $packages
+            Assert-TvDemoFramework (Split-Path $fixture.target -Parent) $packages
             $cli = Join-Path $build 'bin/TSharpWorkbench/release/TSharpWorkbench.exe'
             $preparedRoot = Join-Path $out 'prepared-tvdemo'
             $prepareOutput = @(& $cli prepare $fixture.target --root $preparedRoot --execute 2>&1)
@@ -186,6 +189,7 @@ switch ($Phase) {
             if ($preparedLine.Count -ne 1) { throw 'Preparation did not report exactly one prepared TVDemo executable.' }
             $prepared = "$($preparedLine[0])".Substring('Prepared executable: '.Length)
             if (!(Test-Path -LiteralPath $prepared -PathType Leaf)) { throw 'Prepared TVDemo executable missing.' }
+            Assert-TvDemoFramework (Split-Path $prepared -Parent) $packages
             $scenario = Join-Path $repo 'tests/fixtures/tvdemo-about.scenario.json'
             $record.target = $prepared; $record.scenario = $scenario
             $project = Join-Path $out 'tvdemo.twproj'
@@ -195,6 +199,8 @@ switch ($Phase) {
             $results = Join-Path $out 'tvdemo-batch.json'
             Invoke-Checked $cli @('run', $project, '--scenario', 'release/tvdemo-about', '--size', '80x25', '--timeout', '5000', '--scenario-timeout', '30', '--results', $results)
             $record.execution = Assert-TvDemoExecution $results
+            Assert-TvDemoFramework (Split-Path $prepared -Parent) $packages
+            $record.loadedFramework = Assert-TvDemoLoadedFramework (Join-Path $record.execution.runRoot 'run.json') $packages
             $record.status = 'PASSED'; $record.reason = ''; $record.commit = (& git rev-parse HEAD).Trim()
         } catch { $record.reason = $_.Exception.Message; throw }
         finally { $record | ConvertTo-Json -Depth 8 | Set-Content (Join-Path $out 'release-gate.json') }
