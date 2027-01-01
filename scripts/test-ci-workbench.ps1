@@ -119,6 +119,7 @@ $emptyFeed = Join-Path $fixtureRoot 'empty-feed'; New-Item -ItemType Directory $
 $feedConfig = Join-Path $fixtureRoot 'empty.config'
 "<configuration><packageSources><clear /><add key=`"empty`" value=`"$emptyFeed`" /></packageSources></configuration>" | Set-Content $feedConfig
 Check-Refused { Restore-TvDemoPackages $packageProject (Join-Path $fixtureRoot 'build') '2.3.1' $feedConfig } 'published TSharpVision 2\.3\.1 packages of TVDemo cannot be restored'
+$global:LASTEXITCODE = 0 # the refused restore was expected; a CI step ends with the exit code of its last program
 $sampleText.Replace('TSharpVision.HexView', 'Other.Library') | Set-Content $sampleProject
 Check-Refused { New-TvDemoPackageProject $sampleProject (Join-Path $fixtureRoot 'foreign') (Join-Path $fixtureRoot 'packages') '2.3.1' } 'not a published framework package: Other\.Library'
 # The evidence of a restored and built fixture, and each way in which it can be wrong.
