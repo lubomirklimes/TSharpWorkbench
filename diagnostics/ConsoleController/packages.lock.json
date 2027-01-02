@@ -76,7 +76,7 @@
           "TSharpVision.Drivers.Console": "[2.0.0, )",
           "TSharpVision.Drivers.SDL": "[2.0.0, )",
           "TSharpVision.Drivers.Terminal": "[2.0.0, )",
-          "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
+          "TSharpWorkbench.Testing": "[2.0.0, )"
         }
       },
       "tsharpworkbench.testing": {

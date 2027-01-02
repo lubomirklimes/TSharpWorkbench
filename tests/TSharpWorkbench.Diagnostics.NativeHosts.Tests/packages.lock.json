@@ -167,7 +167,7 @@
           "TSharpVision.Drivers.Console": "[2.0.0, )",
           "TSharpVision.Drivers.SDL": "[2.0.0, )",
           "TSharpVision.Drivers.Terminal": "[2.0.0, )",
-          "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
+          "TSharpWorkbench.Testing": "[2.0.0, )"
         }
       },
       "tsharpworkbench.diagnostics.nativehosts": {
@@ -176,9 +176,9 @@
           "TSharpVision": "[2.0.0, )",
           "TSharpVision.Drivers.Console": "[2.0.0, )",
           "TSharpVision.Drivers.Terminal": "[2.0.0, )",
-          "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0-rc.1, )",
-          "TSharpWorkbench.Diagnostics.NativePixels": "[2.0.0-rc.1, )",
-          "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
+          "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0, )",
+          "TSharpWorkbench.Diagnostics.NativePixels": "[2.0.0, )",
+          "TSharpWorkbench.Testing": "[2.0.0, )"
         }
       },
       "tsharpworkbench.diagnostics.nativepixels": {
@@ -186,8 +186,8 @@
         "dependencies": {
           "TSharpVision": "[2.0.0, )",
           "TSharpVision.Drivers.SDL": "[2.0.0, )",
-          "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0-rc.1, )",
-          "TSharpWorkbench.Testing": "[2.0.0-rc.1, )"
+          "TSharpWorkbench.Diagnostics.DriverOutput": "[2.0.0, )",
+          "TSharpWorkbench.Testing": "[2.0.0, )"
         }
       },
       "tsharpworkbench.testing": {
