@@ -197,7 +197,7 @@ Přes **Compatibility…** zobrazíte porovnání knihoven targetu s podporou Wo
 
 <p align="center"><img src="target-windows/target-compatibility.png" alt="Target Compatibility — porovnání verzí a sestav knihoven" width="1000"></p>
 
-Report vysvětluje, zda odpovídá deklarovaná verze TSharpVision, které knihovny chybějí a které údaje o sestavách jsou pouze informativní. Rozdílná sestava stejné podporované verze vyžaduje ověření skutečného spojení; pouhý rozdíl identifikátoru sestavy sám nepotvrzuje provozní chybu. Nezaměňujte knihovny ručně jen podle názvů souborů.
+Report vysvětluje, zda verze TSharpVision patří do podporované hlavní verze, které knihovny chybějí a které údaje o sestavách jsou pouze informativní. Jiná hlavní verze je odmítnuta. Jinou vedlejší nebo opravnou verzi i jinou sestavu podporované hlavní verze lze připravit, tím však není prokázáno, že funguje: spusťte **Verify target…** a své scénáře. Pouhý rozdíl identifikátoru sestavy sám nepotvrzuje provozní chybu. Nezaměňujte knihovny ručně jen podle názvů souborů.
 
 #### Test mode capabilities — dostupné režimy
 

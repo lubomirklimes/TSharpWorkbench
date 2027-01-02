@@ -133,7 +133,8 @@ public sealed class NativeProxyCaptureTests
     public async Task CaptureThenLifecycleFailureReleasesOwnedTarget(string backend,string mode)
     {
         using var cancelled=new CancellationTokenSource();
-        var session=new TargetSession(Target,null,"80x25",cancelled.Token,1000,20,backend,true);
+        // One second is what the timeout case tests (F6 blocks for two). The start of a real window needs most of it, so the others keep the default.
+        var session=new TargetSession(Target,null,"80x25",cancelled.Token,mode=="timeout"?1000:null,20,backend,true);
         try
         {
             var hello=await session.ConnectAsync();

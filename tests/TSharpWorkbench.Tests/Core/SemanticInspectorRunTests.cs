@@ -154,7 +154,10 @@ public sealed class SemanticInspectorRunTests
         Press(Keys.kbAltA); Press(Keys.kbAltE); await Settle(bridge);
         await bridge.Invoke(() => { Assert.Same(inspector, app.DeskTop!.TopView()); Assert.False(editor.Document.Dirty); });
         // The person ends the application in its own window.
-        await live()!.Target.SendAsync(Protocol.Operations.Input, Protocol.States.Routed, input: new("key", "kbAltX"));
+        // It may be gone before its answer to this key is written. Only its end, by itself, is accepted in place of the answer.
+        var ending = live()!.Target;
+        try { await ending.SendAsync(Protocol.Operations.Input, Protocol.States.Routed, input: new("key", "kbAltX")); }
+        catch (IOException) { await ending.Exited.WaitAsync(TimeSpan.FromSeconds(5)); }
         await Until(bridge, () => !inspector.Ready, 20); await bridge.Invoke(() => { Assert.Empty(inspector.Tree.Nodes); Assert.Equal("The target has ended.", inspector.StateText); });
         Press(Keys.kbEsc); await keys.Closed();
         await bridge.Invoke(() => Assert.False(editor.Document.Dirty));

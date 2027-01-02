@@ -80,7 +80,7 @@
     "Paragraphs": [
       "Settings > Target Diagnostics... reports readiness and compatibility. Verify target runs the target probe and reports what the installed target actually supports. Read the detailed finding before selecting a repair.",
       "Prepare a copy is the recommended mode: copy the entire application into a new or empty destination and deploy Workbench support there. Browse or New folder helps choose the destination. The original remains available.",
-      "Fix original target adds only missing Workbench files after explicit confirmation. It is not a general replacement or upgrade tool. Another framework version is refused; the same version from another build (FW003, informational) is accepted and checked by Verify.",
+      "Fix original target adds only missing Workbench files after explicit confirmation. It is not a general replacement or upgrade tool. A TSharpVision of another major version is refused. Another minor or patch version, or another build, of the supported major (FW003, informational) is accepted for checking: Verify target and the scenarios show whether it works.",
       "Compatibility explains the detected version. Do not manually mix framework assemblies to clear a warning. Resolve missing executable, unavailable output directory or missing dependencies and Verify again."
     ],
     "Links": [
@@ -336,8 +336,8 @@
       "Settings > Prepare Target Copy... / Fix Original Target...: one chooser, two modes. Prepare a copy (default) copies the",
       "  whole application elsewhere; Fix the original adds only missing Workbench files after confirmation.",
       "  Destination (Alt+E): edit the folder, Browse... (Alt+B) or New folder... (Alt+N); a new or empty folder only.",
-      "  Compatibility is decided by the TSharpVision version: the same version from another build (FW003, information)",
-      "  is prepared and fixed normally and confirmed by Verify target; another version is refused. Compatibility... (Alt+P).",
+      "  The TSharpVision major version decides what can be prepared: another major is refused; another minor, patch or build",
+      "  (FW003, information) is accepted, and Verify target and the scenarios show whether it works. Compatibility... (Alt+P).",
       "",
       "Dialogs",
       "  Enter  default button    Esc  Cancel    Tab  next field    Space  toggle a check box",

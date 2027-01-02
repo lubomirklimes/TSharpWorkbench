@@ -98,7 +98,7 @@ internal static class TargetDiagnostics
     internal const string ProxyFile = "TSharpWorkbench.Proxy.dll", TestingFile = "TSharpWorkbench.Testing.dll";
     internal const string PrepareAction = "Prepare the application for Proxy testing: Settings > Prepare Target Copy... (also in Project Properties and Run Tests) "
         + "creates a prepared copy with TSharpWorkbench.Proxy.dll, TSharpWorkbench.Testing.dll and their dependencies, without modifying the original. "
-        + "The scripts (scripts/prepare-tvdemo.ps1, scripts/prepare-proxy-ordinary.ps1) remain available for CI.";
+        + "On the command line: TSharpWorkbench prepare <application> --execute.";
     // The preparation service whose prepared-deployment status the diagnostics report (PREP findings). The
     // Workbench replaces it once its settings are known; tests install their own isolated instance.
     internal static TargetPreparationService Preparation { get; set; } = new();

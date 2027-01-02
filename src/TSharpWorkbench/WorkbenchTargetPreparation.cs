@@ -282,8 +282,8 @@ internal static class PreparationVerdict
     internal static bool NeedsRebuild(string kind) => kind.StartsWith(DifferentBuild, StringComparison.Ordinal) || kind.StartsWith(VersionMismatch, StringComparison.Ordinal);
 
     internal static string RebuildAdvice(string version) =>
-        $"Rebuild the application against the public TSharpVision {version} package (package mode, e.g. scripts/prepare-tvdemo.ps1), "
-        + "or build the Workbench and the application from the same framework source (docs/framework-build-workflow.md). Nothing is replaced.";
+        $"Rebuild the application with a TSharpVision version of the supported major (this Workbench's Proxy is built with {version}), "
+        + "or use a Workbench for the application's TSharpVision major. Nothing is replaced.";
 
     // Whether the application's deps.json names a library as a project reference (built from source), not a package.
     internal static bool ProjectReferenced(string depsPath, string package)

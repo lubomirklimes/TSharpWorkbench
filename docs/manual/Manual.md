@@ -197,7 +197,7 @@ The confirmation summarizes the actual files to change and the files that will b
 
 <p align="center"><img src="target-windows/target-compatibility.png" alt="Target Compatibility — comparison of library versions and builds" width="1000"></p>
 
-The report explains whether the declared TSharpVision version matches, which libraries are missing, and which assembly details are merely informational. A different build of the same supported version requires verifying the actual connection; a mere difference in the build identifier does not by itself confirm an operational error. Do not swap libraries manually based only on file names.
+The report explains whether the TSharpVision version belongs to the supported major, which libraries are missing, and which assembly details are merely informational. Another major version is refused. Another minor or patch version, or another build, of the supported major can be prepared, but that does not prove that it works: run **Verify target…** and your scenarios. A mere difference in the build identifier does not by itself confirm an operational error. Do not swap libraries manually based only on file names.
 
 #### Test mode capabilities — available modes
 

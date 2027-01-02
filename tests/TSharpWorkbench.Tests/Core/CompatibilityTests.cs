@@ -137,6 +137,62 @@ public sealed class CompatibilityTests
         Assert.Contains("never replaced", FrameworkCompatibility.Policy);
     }
 
+    // The boundaries of the rule. Arguments: informational version, assembly version, deps.json version, expected result.
+    [Theory]
+    [InlineData("2.0.0+other", "2.0.0.0", "2.0.0", "SameVersion")]
+    [InlineData("2.0.1", "2.0.1.0", "2.0.1", "SameMajor")]
+    [InlineData("2.1.0", "2.1.0.0", "2.1.0", "SameMajor")]
+    [InlineData("2.0.0", "2.1.0.0", "2.0.0", "SameMajor")]           // same label, another assembly version: not the same version
+    [InlineData("2.1.0-preview.1+abc", "2.1.0.0", null, "SameMajor")]
+    [InlineData("2.1.0", "2.1.0.0", "2.0.0", "SameMajor")]           // the deployed assembly counts, deps.json only for its major
+    [InlineData(null, "2.1.0.0", null, "SameMajor")]                  // no informational version: the assembly version decides
+    [InlineData("1.9.9", "1.9.9.0", "1.9.9", "DifferentVersion")]
+    [InlineData("3.0.0-preview.1", "3.0.0.0", "3.0.0-preview.1", "DifferentVersion")]
+    [InlineData("20.0.0", "20.0.0.0", "20.0.0", "DifferentVersion")]
+    [InlineData("2.0.0", "2.0.0.0", "3.0.0", "DifferentVersion")]
+    [InlineData("2.0.0", "2.0.0.0", "unknown", "DifferentVersion")]
+    [InlineData("2.0.0", "1.0.0.0", "2.0.0", "DifferentVersion")]
+    [InlineData("0.9.0", "0.9.0.0", "0.9.0", "Unknown")]
+    [InlineData("nightly", "2.0.0.0", "2.0.0", "Unknown")]
+    public void TheEligibilityBoundariesAreExact(string? informational, string assembly, string? deps, string expected)
+    {
+        var references = new Dictionary<string, Version?>();
+        var payload = new AssemblyFacts("TSharpVision", "", new Version(2, 0, 0, 0), "2.0.0+reference", references);
+        var result = FrameworkCompatibility.Compare(new("TSharpVision", "", Version.Parse(assembly), informational, references), deps, payload, "2.0.0", "a", "b");
+        Assert.True(Enum.Parse<FrameworkMatch>(expected) == result.Match, $"{result.Match}: {result.Reason}");
+        Assert.Equal(expected is "SameVersion" or "SameMajor", result.Compatible);
+        // What is only eligible is never described as working.
+        if (result.Match == FrameworkMatch.SameMajor) Assert.Contains("must establish runtime compatibility", result.Describe());
+    }
+
+    [Fact]
+    public void AnUnreadableOrMissingFrameworkIsNeverEligible()
+    {
+        var references = new Dictionary<string, Version?>();
+        var payload = new AssemblyFacts("TSharpVision", "", new Version(2, 0, 0, 0), "2.0.0", references);
+        var native = new AssemblyFacts("TSharpVision", "", null, null, references, "not a .NET assembly (no metadata)");
+        foreach (var application in new[] { native, null })
+        {
+            var result = FrameworkCompatibility.Compare(application, "2.0.0", payload, "2.0.0", "same", "same");
+            Assert.Equal(FrameworkMatch.Unknown, result.Match);
+            Assert.False(result.Compatible);
+        }
+    }
+
+    [Fact]
+    public void FrameworkFamilyFilesOfAnotherMajorOrIdentityAreRefused()
+    {
+        AssemblyFacts Facts(string name, string version, string assembly, string? problem = null) =>
+            new(name, "", Version.Parse(assembly), version, new Dictionary<string, Version?>(), problem);
+        const string sdl = "TSharpVision.Drivers.SDL";
+        var payload = Facts(sdl, "2.0.0", "2.0.0.0");
+        Assert.Null(FrameworkCompatibility.FamilyProblem(Facts(sdl, "2.1.0", "2.1.0.0"), payload));
+        Assert.Contains("major", FrameworkCompatibility.FamilyProblem(Facts(sdl, "1.5.0", "1.5.0.0"), payload));
+        Assert.Contains("major", FrameworkCompatibility.FamilyProblem(Facts(sdl, "2.0.0", "1.5.0.0"), payload));
+        Assert.Contains("identity", FrameworkCompatibility.FamilyProblem(Facts("TSharpVision", "2.0.0", "2.0.0.0"), payload));
+        Assert.Contains("unreadable", FrameworkCompatibility.FamilyProblem(Facts(sdl, "2.0.0", "2.0.0.0", "broken"), payload));
+    }
+
     // ── same version, same hash ──────────────────────────────────────────────────────────
 
     [FixtureFact(Needs.Payload | Needs.Ordinary)]
@@ -322,6 +378,21 @@ public sealed class CompatibilityTests
                 Assert.Contains(plan.Problems, p => p.Contains(otherMajor) && p.Contains("major"));
                 Assert.Equal(PreparationVerdict.RequiresRebuild, PreparationVerdict.For(plan, service.Payload!.FrameworkVersion).Outcome);
             }
+            // The command line decides the same and says why; nothing is written.
+            string? configured = Environment.GetEnvironmentVariable(ProxyPayload.EnvironmentOverride);
+            Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, service.Payload!.Directory);
+            try
+            {
+                foreach (string[] mode in new[] { Array.Empty<string>(), ["--in-place"] })
+                {
+                    var printed = new StringWriter();
+                    Assert.Equal(2, await Cli.RunAsync(["prepare", exe, "--root", Path.Combine(root, "cli"), "--execute", .. mode], printed, printed));
+                    Assert.Contains(otherMajor, printed.ToString());
+                    Assert.Contains(PreparationVerdict.VersionMismatch, printed.ToString());
+                }
+            }
+            finally { Environment.SetEnvironmentVariable(ProxyPayload.EnvironmentOverride, configured); }
+            Assert.False(Directory.Exists(Path.Combine(root, "cli")));
             var fix = Repair(service).Plan(exe, report);
             Assert.False(fix.CanRepair);
             Assert.True(fix.RequiresRebuild);
